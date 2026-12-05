@@ -38,8 +38,11 @@ health: ## /health of every service
 
 test: test-ml test-api test-web ## all unit and integration tests
 
-test-ml: ## pytest unit + integration (real Postgres, migrated from scratch)
-	$(COMPOSE) --profile test run --rm --build ml-test
+TEST_PROJECT = rag-eval-lab-test
+
+test-ml: ## pytest unit + integration on a throwaway Postgres (own compose project and volume, migrated from scratch)
+	$(COMPOSE) -p $(TEST_PROJECT) --profile test run --rm --build ml-test; status=$$?; \
+	  $(COMPOSE) -p $(TEST_PROJECT) --profile test down -v; exit $$status
 
 test-api: ## Jest unit + supertest e2e (ml and db faked)
 	cd apps/api && npm ci && npm test && npm run test:e2e
