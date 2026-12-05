@@ -1,0 +1,9 @@
+node_modules
+.next
+coverage
+*.md
+Dockerfile
+.dockerignore
+.env*
+lib/**/*.test.ts
+vitest.config.ts
