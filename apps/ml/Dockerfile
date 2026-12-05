@@ -1,7 +1,7 @@
 # ml-serve image (ADR-027: no torch). Build context: apps/ml, plus the named context
 # `fixtures` = data/fixtures (compose sets it; with plain docker build pass
 # --build-context fixtures=../../data/fixtures).
-FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
+FROM python:3.15.2-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
