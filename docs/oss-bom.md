@@ -97,20 +97,20 @@ from `requirements*.in`, installed with `pip install --require-hashes`).
 | pytest (dev) | MIT | 9.2.0 | https://github.com/pytest-dev/pytest |
 | Ruff (dev) | MIT | 0.17.6 | https://github.com/astral-sh/ruff |
 | httpx (dev, for FastAPI's TestClient) | BSD-3-Clause | 0.29.0 | https://github.com/encode/httpx |
-| pyarrow (maintainer tool: fixture builder only, in no image) | Apache-2.0 | 26.0.1 | https://github.com/apache/arrow |
+| pyarrow (fixture builder; ml-cli for the dataset Parquet) | Apache-2.0 | 26.0.1 (>= 14.0.1, SC-7) | https://github.com/apache/arrow |
 | uv (lock compilation only: `make lock`, `apps/ml/Dockerfile.uv`) | MIT OR Apache-2.0 | 0.13.13, image `ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f4...27af` copied into the pinned Python image | https://github.com/astral-sh/uv |
 | pip-audit, pip-licenses (CI only, `requirements-ci.lock`) | Apache-2.0, MIT | 2.10.1, 6.0.1 | https://github.com/pypa/pip-audit, https://github.com/raimon49/pip-licenses |
-| ONNX Runtime (CPU) | MIT | M2 | https://github.com/microsoft/onnxruntime |
-| tokenizers (HF, Rust) | Apache-2.0 | M2 | https://github.com/huggingface/tokenizers |
-| optimum (only if the bge repo has no ONNX export at the pinned revision) | Apache-2.0 | to pin if used | https://github.com/huggingface/optimum |
-| pgvector (Python adapter) | MIT | M2 | https://github.com/pgvector/pgvector-python |
-| PyTorch (CPU wheels) | BSD-3-Clause | M2 (CPU index download.pytorch.org/whl/cpu) | https://github.com/pytorch/pytorch |
-| transformers | Apache-2.0 | M2 (must support ModernBERT for granite r2) | https://github.com/huggingface/transformers |
-| sentence-transformers | Apache-2.0 | M2 | https://github.com/UKPLab/sentence-transformers |
-| huggingface_hub | Apache-2.0 | M2 (anonymous downloads, no token) | https://github.com/huggingface/huggingface_hub |
-| pandas | BSD-3-Clause | M2 | https://github.com/pandas-dev/pandas |
-| numpy | BSD-3-Clause | M2 | https://github.com/numpy/numpy |
-| ranx | MIT | M2 | https://github.com/AmenRa/ranx |
+| ONNX Runtime (CPU) | MIT | 1.32.0 (ml-serve and ml-cli; bge fp32) | https://github.com/microsoft/onnxruntime |
+| tokenizers (HF, Rust) | Apache-2.0 | 0.23.3 (bge query/doc tokenization, token counts) | https://github.com/huggingface/tokenizers |
+| optimum | Apache-2.0 | not used: the pinned bge revision ships `onnx/model.onnx` | https://github.com/huggingface/optimum |
+| pgvector (Python adapter) | MIT | 0.5.1 | https://github.com/pgvector/pgvector-python |
+| PyTorch (CPU wheels, ml-cli only) | BSD-3-Clause (PyPI metadata lists bundled third-party licenses: Apache-2.0, BSD-2/3, BSL-1.0, ISC, MIT, Zlib) | 2.15.0+cpu from download.pytorch.org/whl/cpu, hash-locked; not auditable by pip-audit (not on PyPI) | https://github.com/pytorch/pytorch |
+| transformers (ml-cli only) | Apache-2.0 | 5.26.0 (ModernBERT for granite r2) | https://github.com/huggingface/transformers |
+| sentence-transformers (ml-cli only) | Apache-2.0 | 6.3.0 | https://github.com/UKPLab/sentence-transformers |
+| huggingface_hub, hf-xet (dependencies of tokenizers; our downloads use the stdlib, `ml fetch`) | Apache-2.0 | 2.6.0, 1.8.0 | https://github.com/huggingface/huggingface_hub |
+| pandas (ml-cli, via ranx) | BSD-3-Clause | 3.1.2 | https://github.com/pandas-dev/pandas |
+| numpy | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 (bundled components) | 2.5.5 | https://github.com/numpy/numpy |
+| ranx (ml-cli only) | MIT | 0.3.21; pulls (licenses as reported by pip-licenses on the ml-cli venv) numba (BSD), llvmlite (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception), scipy (BSD), ir-datasets (MIT), seaborn (BSD), matplotlib (matplotlib license, PSF-based), pillow (MIT-CMU), fastparquet (Apache-2.0), orjson (MPL-2.0 AND (Apache-2.0 OR MIT)), lz4 (BSD), cbor2, rich, tabulate (MIT) | https://github.com/AmenRa/ranx |
 | Typer (CLI) | MIT | not used: the CLI uses argparse (stdlib) | https://github.com/fastapi/typer |
 | bm25s (eval-only reference) | MIT | to pin in M3 | https://github.com/xhluca/bm25s |
 | mypy | MIT | not used yet | https://github.com/python/mypy |
@@ -121,8 +121,9 @@ from `requirements*.in`, installed with `pip install --require-hashes`).
 |---|---|---|---|---|
 | ibm-granite/granite-4.0-micro-GGUF, file Q4_K_M (~2.1 GB) | generator (live) | Apache-2.0 | commit + sha256, to pin at implementation | https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF |
 | Generator fallback candidates (ADR-028, only if the 3B fails the memory/latency rule): ibm-granite/granite-4.0-1b, Qwen/Qwen3-1.7B, HuggingFaceTB/SmolLM2-1.7B-Instruct | generator (live, fallback) | expected Apache-2.0 for all three, **to verify on the model cards** | commit + sha256, to pin if used | https://huggingface.co/ibm-granite, https://huggingface.co/Qwen, https://huggingface.co/HuggingFaceTB |
-| BAAI/bge-small-en-v1.5 (384 dims), ONNX fp32 export | primary embedder (live + eval; same ONNX file for ingest and query) | MIT | commit + ONNX file sha256, to pin | https://huggingface.co/BAAI/bge-small-en-v1.5 |
-| ibm-granite/granite-embedding-small-english-r2 (384 dims) | comparison embedder (eval) | Apache-2.0 | commit, to pin | https://huggingface.co/ibm-granite/granite-embedding-small-english-r2 |
+| BAAI/bge-small-en-v1.5 (384 dims), `onnx/model.onnx` fp32 (+ `model.safetensors` for the parity test) | primary embedder (live + eval; same ONNX file for ingest and query) | MIT | commit `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`; ONNX sha256 `828e1496...0cf35`, every file in `apps/ml/src/rag_eval_ml/pins.py` | https://huggingface.co/BAAI/bge-small-en-v1.5 |
+| ibm-granite/granite-embedding-small-english-r2 (384 dims, ModernBERT) | comparison embedder (eval only, torch, offline) | Apache-2.0 | commit `2ab6fa8ea2d674564defd37171ae19079b864b33`; safetensors sha256 `dcbfaf2e...9ebb5f` (no `.bin` pinned) | https://huggingface.co/ibm-granite/granite-embedding-small-english-r2 |
+| ibm-granite/granite-4.0-micro, `tokenizer.json` only | generator tokenizer for `chunk.n_tokens_gen` (the GGUF is pinned in M4) | Apache-2.0 | commit `56111ae135df9c53a78c99028e7bc24035a9e979`, sha256 `e2bad664...599253` | https://huggingface.co/ibm-granite/granite-4.0-micro |
 | ibm-granite/granite-embedding-reranker-english-r2 | reranker (eval only, offline; not live on the VPS, ADR-027) | Apache-2.0 | commit, to pin | https://huggingface.co/ibm-granite/granite-embedding-reranker-english-r2 |
 | vectara/hallucination_evaluation_model (HHEM-2.1-Open) | faithfulness (eval only, `trust_remote_code`) | Apache-2.0 | commit, to pin; remote code reviewed | https://huggingface.co/vectara/hallucination_evaluation_model |
 | google/flan-t5-base (tokenizer/config pulled by HHEM) | dependency of HHEM | Apache-2.0 | commit, to pin | https://huggingface.co/google/flan-t5-base |
@@ -131,7 +132,7 @@ from `requirements*.in`, installed with `pip install --require-hashes`).
 
 | Dataset | Use | License | Pin | Source |
 |---|---|---|---|---|
-| HotpotQA, `distractor` config, validation split | corpus, questions, gold labels | CC BY-SA 4.0 | revision `1908d6afbbead072334abe2965f91bd2709910ab`, file `distractor/validation-00000-of-00001.parquet`, sha256 `c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6`. M1 used it once to build the committed `ci` fixture (`data/fixtures/ci/`) | https://huggingface.co/datasets/hotpotqa/hotpot_qa, project page https://hotpotqa.github.io |
+| HotpotQA, `distractor` config, validation split | corpus, questions, gold labels | CC BY-SA 4.0 | revision `1908d6afbbead072334abe2965f91bd2709910ab`, file `distractor/validation-00000-of-00001.parquet` (27,452,575 bytes), sha256 `c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6`. M1 built the committed `ci` fixture from it; M2 downloads it with `ml fetch` (never committed) for `dev2000` and `full` | https://huggingface.co/datasets/hotpotqa/hotpot_qa, project page https://hotpotqa.github.io |
 | Wikipedia text (inside HotpotQA paragraphs) | corpus text | CC BY-SA (Wikipedia terms) | via HotpotQA | https://en.wikipedia.org |
 | kubernetes/website docs (stretch only) | second corpus | CC BY 4.0 (docs content) | commit, to pin if used | https://github.com/kubernetes/website |
 
@@ -147,7 +148,7 @@ CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
 | GitHub Container Registry (public images; hosting exception, deploy-time only, ADR-023) | service | n/a | https://ghcr.io |
 | GitHub Releases (release bundles of CC BY-SA data; hosting exception, deploy-time only, ADR-022) | service | n/a | https://docs.github.com/repositories/releasing-projects-on-github |
 | llama-bench (part of llama.cpp, `full` image variant; VPS measurement only) | MIT | same build as llama-server | https://github.com/ggml-org/llama.cpp |
-| actions/checkout, setup-node, setup-python, upload-artifact | MIT | v7.0.1, v7.2.0, v7.1.0, v7.0.2, pinned by commit SHA in `ci.yml` | https://github.com/actions |
+| actions/checkout, setup-node, setup-python, upload-artifact, cache | MIT | v7.0.1, v7.2.0, v7.1.0, v7.0.2, v6.1.0, pinned by commit SHA in `ci.yml` | https://github.com/actions |
 | docker/build-push-action, setup-buildx-action | Apache-2.0 | not used in M1 (`docker compose build`) | https://github.com/docker |
 | Trivy | Apache-2.0 | 0.77.0, image `aquasec/trivy@sha256:6c905f47...4a36` | https://github.com/aquasecurity/trivy |
 | gitleaks | MIT | v8.30.1, image `zricethezav/gitleaks@sha256:c00b6bd0...b7f` (binary, no license key) | https://github.com/gitleaks/gitleaks |
@@ -171,6 +172,13 @@ CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
   exporter are installed, so it is a no-op and sends nothing.
 - Next.js telemetry is disabled (`NEXT_TELEMETRY_DISABLED=1`) in the image build and CI.
 - k6 is AGPL-3.0: used as a standalone tool only, no obligation for project code.
+- numpy declares a compound license for bundled components (`BSD-3-Clause AND 0BSD AND
+  MIT AND Zlib AND CC0-1.0`); CC0-1.0 is a public-domain dedication (FSF-free, not an
+  OSI license). protobuf reports "3-Clause BSD License", tqdm "MPL-2.0 AND MIT",
+  packaging "Apache-2.0 OR BSD-2-Clause". These exact strings are on the pip-licenses
+  allowlist in CI.
+- ml-cli image (3.1 GB, never deployed): torch, transformers, sentence-transformers,
+  ranx and their dependency tree are in `apps/ml/requirements-cli.lock` with hashes.
 - HHEM requires `trust_remote_code=True`: pin the commit and review the code; eval only.
 - Exact parameter counts of the granite reranker r2 and HHEM are to be read from the model
   cards at implementation (they feed the RAM budget).

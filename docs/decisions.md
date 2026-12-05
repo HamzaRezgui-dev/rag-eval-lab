@@ -625,3 +625,80 @@ Numbers marked "est." are estimates, not measurements.
   allowlist, which would hide readiness from the UI for no gain once it is rate limited.
 - Clients without a usable `X-Client-IP` share one bucket across all routes (review N3,
   `generateKey` override); known clients keep per-route buckets.
+
+## ADR-032: ml-cli as a second image target with its own hash-locked venv; downloads in a credential-free `fetch` one-shot
+- Date: 2026-12-06
+- Status: Accepted (M2, data-engineer)
+- Context: M2 needs torch (granite-embedding-small-english-r2, the parity reference),
+  sentence-transformers, ranx and pyarrow, none of which may enter ml-serve (ADR-027).
+  The dataset and models must be downloaded from the Hub, but the process that writes to
+  the database should not also have internet access (threat model EXP-5, SC-4).
+- Options considered:
+  1. `cli` target in the same Dockerfile, `requirements-cli.lock` compiled by `make lock`
+     with `uv --torch-backend cpu` (torch from the PyTorch CPU index, every file
+     hash-checked by pip); a `fetch` service (ml-serve image, `egress` network, no DB
+     credentials) fills a `models` volume that `ml-cli` (backend network only, `ops`
+     role) mounts read-only. Pros: same source tree and lock flow as ml-serve, one ONNX
+     Runtime version in both images, least privilege. Cons: a 3.1 GB image; two commands
+     instead of one.
+  2. Install torch etc. on the host (venv) and run the CLI there. Pros: no image build.
+     Cons: host-dependent results, unpinned system libraries, the run's `host` would be
+     whatever the laptop has.
+  3. One `ops` image with egress + DB write + torch. Pros: simplest. Cons: write
+     credentials and internet in one process; torch would be in the deployable ops image.
+- Decision: Option 1. CI does not build the 3.1 GB image: the `ml-cli` job installs the
+  same lock on the runner (pip cache) and caches the pinned bge snapshot keyed by
+  `pins.py`.
+- Consequences: `make lock` compiles five locks; `pip-audit` cannot audit `torch+cpu`
+  (not on PyPI) and says so; the `fetch` step must run before ingest/embed.
+- Revisit when: a CPU-only torch wheel lands on PyPI (then the extra index goes away).
+
+## ADR-033: HNSW indexes are built by `ops` through SECURITY DEFINER functions
+- Date: 2026-12-06
+- Status: Accepted (M2, data-engineer)
+- Context: The partial HNSW index per embedder (ADR-006) should be built after the bulk
+  load (faster, and the build time is a measured number). `ops` loads data but has no
+  DDL rights (DB-1), and the tables belong to `rag_owner`, which only `migrate` uses.
+- Options considered:
+  1. Pre-create the partial indexes in the migration. Pros: no new privilege. Cons: every
+     insert updates the graph (slow bulk load), no clean "build time" to measure, a new
+     embedder needs a migration.
+  2. Let `ml-cli` connect as `rag_owner`. Pros: simple. Cons: the owner password in a
+     second service; full DDL for a batch job.
+  3. `rag.build_embedding_index(embedder, m, ef_construction)` and
+     `rag.drop_embedding_index(embedder)`, SECURITY DEFINER, owned by `rag_owner`,
+     `SET search_path = rag, public, pg_temp`, EXECUTE granted to `ops` only. The
+     embedder must exist in the registry (its id is pattern-checked by a CHECK
+     constraint), identifiers and literals go through `format(%I / %L)`, m and
+     ef_construction are bounded.
+- Decision: Option 3.
+- Why: least privilege holds (ops can build exactly one kind of index, nothing else),
+  and the index is built after the load with a measured time.
+- Consequences: integration tests check that ops cannot `CREATE INDEX` directly, that
+  unknown ids and out-of-range parameters are refused, and that runtime roles cannot
+  call the functions.
+- Revisit when: the release import (ADR-022, M5) needs broader DDL in `ops`; then fold
+  this into the import's privilege model.
+
+## ADR-034: Eval depth 100, gold ranks stored, ranx fed rank-derived scores
+- Date: 2026-12-06
+- Status: Accepted (M2, data-engineer)
+- Context: plan.md section 9 wants MRR with a cutoff of 100 "or retrieval depth", keeps
+  ranked lists to depth 20, and wants ranx and the own module to see the same ranking.
+  FTS (`ts_rank_cd`) produces many tied scores.
+- Options considered:
+  1. Retrieve to depth 100; store ranked ids/scores to depth 20 and the rank of each gold
+     chunk to depth 100 (`gold_ranks`, NULL beyond). Feed ranx scores derived from the
+     final rank (depth - position), so its sort cannot reorder ties. Pros: every metric
+     is reproducible from the stored row (binary relevance: gold ranks determine all
+     metrics), small rows. Cons: the full list beyond 20 is not kept.
+  2. Store the full depth-100 lists. Pros: complete. Cons: ~5x the rows' size, and the
+     bundle ships every run (ADR-022).
+  3. Give ranx the raw scores. Cons: measured with ranx 0.3.21: with a tie it put the
+     other document first (MRR 0.5 instead of 1.0 under the SQL rule), so the two
+     implementations would disagree on FTS for reasons unrelated to the metrics.
+- Decision: Option 1. HNSW configs must have `ef_search >= depth` (pgvector returns at
+  most ef_search rows from an index scan), enforced by config validation.
+- Consequences: the recorded-run test replays a real run from `gold_ranks` only and
+  checks own == ranx == stored metrics.
+- Revisit when: the failure explorer (M3) needs the full lists beyond rank 20.
