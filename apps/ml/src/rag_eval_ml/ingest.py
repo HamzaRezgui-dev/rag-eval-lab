@@ -1,13 +1,18 @@
 """Load a corpus subset into Postgres (runs as the `ops` role, never as ml-serve).
 
-Idempotent: one transaction deletes the existing (corpus name, subset) and reloads it,
-so a crash leaves the previous state and a re-run gives the same rows.
+Idempotent (system-design 6.3): the corpus gets a `corpus_hash` over its documents,
+questions, gold labels, adapter version, dataset revision and subset. If a ready corpus
+with the same hash exists, ingest is a no-op. Otherwise one transaction deletes the
+existing (corpus name, subset) and reloads it, so a crash leaves the previous state and
+a re-run gives the same rows. Deleting a corpus also deletes its embeddings and eval
+runs (cascade); the report says how many runs went.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,10 +20,35 @@ from typing import Any
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from rag_eval_ml.adapters.base import LabeledQuestion, SourceDocument
 from rag_eval_ml.adapters.hotpotqa import ADAPTER_VERSION, HotpotQAAdapter, load_jsonl
+from rag_eval_ml.embedders.registry import document_text
 from rag_eval_ml.subsets import SUBSET_SEED, SUBSET_SIZES, QuestionRef, select_subset
+from rag_eval_ml.tokens import TokenCounter, TokenCounts, token_report
+
+log = logging.getLogger("rag_eval_ml.ingest")
 
 CI_FIXTURE_DIR = "ci"
+
+EXISTING_SQL = """
+SELECT c.id, c.corpus_hash, c.status,
+       EXISTS (SELECT 1 FROM chunk ch WHERE ch.corpus_id = c.id AND ch.n_tokens_gen IS NULL),
+       (SELECT count(*) FROM eval_run r WHERE r.corpus_id = c.id),
+       c.n_documents, c.n_chunks
+FROM corpus c WHERE c.name = %(name)s AND c.subset = %(subset)s
+"""
+DELETE_SQL = "DELETE FROM corpus WHERE name = %(name)s AND subset = %(subset)s"
+INSERT_CORPUS_SQL = """
+INSERT INTO corpus (name, adapter, source_url, license_spdx, attribution,
+                    dataset_revision, subset, corpus_hash, status)
+VALUES (%(name)s, %(adapter)s, %(source_url)s, %(spdx)s, %(attribution)s,
+        %(revision)s, %(subset)s, %(corpus_hash)s, 'loading')
+RETURNING id
+"""
+READY_SQL = """
+UPDATE corpus SET n_documents = %(n_documents)s, n_chunks = %(n_chunks)s, status = 'ready'
+WHERE id = %(corpus_id)s
+"""
 
 
 class FixtureIntegrityError(Exception):
@@ -58,31 +88,129 @@ def select_records(records: list[dict[str, Any]], subset: str) -> list[dict[str,
     return [by_id[i] for i in ids]
 
 
-def ingest(conn: Connection, source: Source, subset: str) -> dict[str, Any]:
+def chunk_uid(title: str, content_hash: str, ordinal: int) -> str:
+    """Stable content key. The migration backfills existing rows with the same formula."""
+    return hashlib.sha256(f"{title}\x1f{content_hash}\x1f{ordinal}".encode()).hexdigest()
+
+
+def compute_corpus_hash(
+    adapter_id: str,
+    dataset_revision: str,
+    subset: str,
+    docs: list[SourceDocument],
+    questions: list[LabeledQuestion],
+) -> str:
+    h = hashlib.sha256()
+    h.update(f"adapter={adapter_id}\nrevision={dataset_revision}\nsubset={subset}\n".encode())
+    for line in sorted(f"D\x1f{d.external_ref}\x1f{d.content_hash}" for d in docs):
+        h.update(line.encode() + b"\n")
+    q_lines = sorted(
+        json.dumps(
+            [
+                q.external_id,
+                q.text,
+                q.answer,
+                q.qtype,
+                q.level,
+                sorted([g.document_ref, list(g.sent_ids)] for g in q.gold),
+            ],
+            ensure_ascii=False,
+        )
+        for q in questions
+    )
+    for line in q_lines:
+        h.update(b"Q" + line.encode() + b"\n")
+    return h.hexdigest()
+
+
+def ingest(
+    conn: Connection | None,
+    source: Source,
+    subset: str,
+    token_counter: TokenCounter | None = None,
+) -> dict[str, Any]:
     records = select_records(source.records, subset)
     adapter = HotpotQAAdapter(records)
     lic = adapter.license
+    adapter_id = f"{type(adapter).__name__}/{ADAPTER_VERSION}"
+    docs = list(adapter.documents())
+    questions = list(adapter.questions())
+    corpus_hash = compute_corpus_hash(adapter_id, source.dataset_revision, subset, docs, questions)
+    chunks = [c for d in docs for c in adapter.chunk(d)]
+    doc_by_ref = {d.external_ref: d for d in docs}
+    counts: TokenCounts | None = None
+    if token_counter is not None:
+        counts = token_counter.count([document_text(c.title, c.text) for c in chunks])
+
+    report: dict[str, Any] = adapter.report.as_dict()
+    report.update(
+        {
+            "subset": subset,
+            "seed": SUBSET_SEED,
+            "dataset_revision": source.dataset_revision,
+            "corpus_hash": corpus_hash,
+            "differing_text_titles": adapter.differing_text_titles,
+            "tokens": token_report(counts) if counts else None,
+            "tokenizer_revisions": token_counter.revisions if token_counter else None,
+        }
+    )
+    if conn is None:  # dry run: the report only
+        report.update(
+            {
+                "dry_run": True,
+                "skipped": None,
+                "corpus_id": None,
+                "n_chunks": len(chunks),
+                "n_gold_links": sum(len(q.gold) for q in questions),
+                "deleted_runs": 0,
+            }
+        )
+        return report
+    key = {"name": adapter.name, "subset": subset}
     with conn.transaction(), conn.cursor() as cur:
-        cur.execute("DELETE FROM corpus WHERE name = %s AND subset = %s", (adapter.name, subset))
+        cur.execute(EXISTING_SQL, key)
+        existing = cur.fetchone()
+        if existing is not None:
+            ex_id, ex_hash, ex_status, ex_missing_tokens, ex_runs, _, ex_chunks = existing
+            if (
+                ex_hash == corpus_hash
+                and ex_status == "ready"
+                and (counts is None or not ex_missing_tokens)
+            ):
+                report.update(
+                    {
+                        "corpus_id": ex_id,
+                        "skipped": "same corpus_hash, already ready",
+                        "n_chunks": ex_chunks,
+                        "n_gold_links": sum(len(q.gold) for q in questions),
+                        "deleted_runs": 0,
+                    }
+                )
+                return report
+            if ex_runs:
+                log.warning(
+                    json.dumps(
+                        {"event": "ingest_replaces_corpus", "corpus_id": ex_id, "runs": ex_runs}
+                    )
+                )
+            report["deleted_runs"] = int(ex_runs)
+        else:
+            report["deleted_runs"] = 0
+        cur.execute(DELETE_SQL, key)
         cur.execute(
-            """
-            INSERT INTO corpus (name, adapter, source_url, license_spdx, attribution,
-                                dataset_revision, subset)
-            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
-            """,
-            (
-                adapter.name,
-                f"{type(adapter).__name__}/{ADAPTER_VERSION}",
-                lic.source_url,
-                lic.spdx,
-                lic.attribution,
-                source.dataset_revision,
-                subset,
-            ),
+            INSERT_CORPUS_SQL,
+            {
+                **key,
+                "adapter": adapter_id,
+                "source_url": lic.source_url,
+                "spdx": lic.spdx,
+                "attribution": lic.attribution,
+                "revision": source.dataset_revision,
+                "corpus_hash": corpus_hash,
+            },
         )
         corpus_id = cur.fetchone()[0]
 
-        docs = list(adapter.documents())
         with cur.copy(
             "COPY document (corpus_id, external_ref, title, url, content_hash, metadata) FROM STDIN"
         ) as copy:
@@ -93,23 +221,25 @@ def ingest(conn: Connection, source: Source, subset: str) -> dict[str, Any]:
         cur.execute("SELECT external_ref, id FROM document WHERE corpus_id = %s", (corpus_id,))
         doc_ids = dict(cur.fetchall())
 
-        n_chunks = 0
         with cur.copy(
-            "COPY chunk (corpus_id, document_id, ordinal, title, text, sentences) FROM STDIN"
+            "COPY chunk (corpus_id, document_id, ordinal, title, text, sentences, uid, "
+            "n_tokens_embedder, n_tokens_gen) FROM STDIN"
         ) as copy:
-            for d in docs:
-                for c in adapter.chunk(d):
-                    copy.write_row(
-                        (
-                            corpus_id,
-                            doc_ids[c.document_ref],
-                            c.ordinal,
-                            c.title,
-                            c.text,
-                            Jsonb(list(c.sentences)),
-                        )
+            for i, c in enumerate(chunks):
+                d = doc_by_ref[c.document_ref]
+                copy.write_row(
+                    (
+                        corpus_id,
+                        doc_ids[c.document_ref],
+                        c.ordinal,
+                        c.title,
+                        c.text,
+                        Jsonb(list(c.sentences)),
+                        chunk_uid(d.title, d.content_hash, c.ordinal),
+                        counts.bge[i] if counts else None,
+                        counts.gen[i] if counts else None,
                     )
-                    n_chunks += 1
+                )
         # One chunk per document for HotpotQA (ADR-007): gold maps document -> chunk 0.
         cur.execute(
             "SELECT d.external_ref, c.id FROM chunk c JOIN document d ON d.id = c.document_id "
@@ -118,7 +248,6 @@ def ingest(conn: Connection, source: Source, subset: str) -> dict[str, Any]:
         )
         chunk_by_doc = dict(cur.fetchall())
 
-        questions = list(adapter.questions())
         with cur.copy(
             "COPY question (corpus_id, external_id, text, answer, qtype, level, subsets) FROM STDIN"
         ) as copy:
@@ -141,18 +270,10 @@ def ingest(conn: Connection, source: Source, subset: str) -> dict[str, Any]:
                     n_gold += 1
 
         cur.execute(
-            "UPDATE corpus SET n_documents = %s, n_chunks = %s WHERE id = %s",
-            (len(docs), n_chunks, corpus_id),
+            READY_SQL,
+            {"n_documents": len(docs), "n_chunks": len(chunks), "corpus_id": corpus_id},
         )
-    cur_report = adapter.report.as_dict()
-    cur_report.update(
-        {
-            "corpus_id": corpus_id,
-            "subset": subset,
-            "seed": SUBSET_SEED,
-            "n_chunks": n_chunks,
-            "n_gold_links": n_gold,
-            "dataset_revision": source.dataset_revision,
-        }
+    report.update(
+        {"corpus_id": corpus_id, "skipped": None, "n_chunks": len(chunks), "n_gold_links": n_gold}
     )
-    return cur_report
+    return report

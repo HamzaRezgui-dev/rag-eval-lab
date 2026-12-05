@@ -82,6 +82,7 @@ class HotpotQAAdapter:
         self.report = IngestReport()
         self._docs: dict[str, SourceDocument] = {}
         self._questions: list[LabeledQuestion] = []
+        self.differing_text_titles: list[str] = []  # titles seen with 2+ different texts
         self._build(records)
 
     def _build(self, records: Iterable[dict[str, Any]]) -> None:
@@ -142,9 +143,8 @@ class HotpotQAAdapter:
             self.report.n_questions += 1
             self.report.by_type[qtype] = self.report.by_type.get(qtype, 0) + 1
         self.report.n_documents = len(self._docs)
-        self.report.titles_with_differing_text = sum(
-            1 for hashes in texts_by_title.values() if len(hashes) > 1
-        )
+        self.differing_text_titles = sorted(t for t, h in texts_by_title.items() if len(h) > 1)
+        self.report.titles_with_differing_text = len(self.differing_text_titles)
 
     def documents(self) -> Iterator[SourceDocument]:
         return iter(self._docs.values())
