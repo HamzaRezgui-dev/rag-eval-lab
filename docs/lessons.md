@@ -299,3 +299,20 @@ and settings (threads, context size, k).
 - Consequence: FTS is a weak baseline for the wrong reason; the M3 bm25s reference run
   will show how much of the gap is the missing IDF. Its latency is also the slowest
   live config, which matters for the 300 ms search target on the VPS.
+
+### 2026-12-05: a "rolled back" test committed a corrupted corpus
+- Milestone: M2 (test hardening)
+- What happened: two new integration tests re-ingested a modified `ci` corpus inside
+  `try: ... finally: conn.rollback()`. A later, unrelated test
+  (`test_reingest_reproduces_identical_content_and_gold`) then failed: the active corpus
+  had the modified gold labels.
+- Root cause: `ingest()` opens `with conn.transaction()`. In psycopg 3, on a
+  non-autocommit connection with no transaction in progress, that block is the
+  outermost transaction and COMMITS on exit; it is only a savepoint if a transaction is
+  already open. The older tests happened to run a statement first; the new ones called
+  `ingest()` first.
+- Fix: the outer block is `with conn.transaction(force_rollback=True):`, so everything
+  inside, including nested `transaction()` blocks, is a savepoint of one transaction
+  that is always rolled back. Noted in `docs/test-strategy.md`.
+- Lesson: "I call rollback at the end" does not mean nothing was committed. Make the
+  rollback structural, and let a later test that checks the shared state catch leaks.
