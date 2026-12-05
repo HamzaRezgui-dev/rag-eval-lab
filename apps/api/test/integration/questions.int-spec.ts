@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { Pool } from 'pg';
+import { Client, type Pool } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/configure-app';
@@ -112,6 +112,33 @@ describeDb('api against real Postgres (api_ro)', () => {
     const res = await get(`/api/questions/${'f'.repeat(24)}`);
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ code: 'not_found', message: 'Not found.' });
+  });
+
+  // Regression (first CI run, ml-serve): a database restart drops pooled connections.
+  // api_ro may terminate its own sessions; only this test process's backends are killed
+  // (same client address), not those of a running api container.
+  it('recovers right after its pooled connections are killed by the server', async () => {
+    expect(
+      (await request(app.getHttpServer()).get('/health').set('x-client-ip', '198.51.100.250'))
+        .status,
+    ).toBe(200);
+    const killer = new Client({ application_name: 'api-int-killer' });
+    await killer.connect();
+    try {
+      const killed = await killer.query<{ n: number }>(
+        `SELECT count(pg_terminate_backend(pid))::int AS n FROM pg_stat_activity
+         WHERE usename = 'api_ro' AND application_name = 'api'
+           AND client_addr = inet_client_addr() AND pid <> pg_backend_pid()`,
+      );
+      expect(killed.rows[0].n).toBeGreaterThanOrEqual(1);
+    } finally {
+      await killer.end();
+    }
+    const health = await request(app.getHttpServer())
+      .get('/health')
+      .set('x-client-ip', '198.51.100.251');
+    expect(health.status).toBe(200);
+    expect((await get(`/api/questions/${KNOWN_QID}`)).status).toBe(200);
   });
 
   it('runs as a read-only role', async () => {
