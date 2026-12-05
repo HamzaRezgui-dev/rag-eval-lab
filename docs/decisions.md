@@ -1,0 +1,553 @@
+# Decisions (ADRs)
+
+Format: `adr` skill. Newest at the bottom. "Accepted" means the user fixed it in the
+approved scope; "Proposed" means the architect recommends it and it awaits approval.
+Numbers marked "est." are estimates, not measurements.
+
+## ADR-001: Service boundaries, retrieval lives in the Python `ml` service
+- Date: 2026-12-05
+- Status: Proposed
+- Context: The stack is fixed (NestJS API, Next.js UI, Python FastAPI eval service,
+  Postgres + pgvector, llama.cpp). The eval must measure exactly the retrieval that
+  serves the live demo; two implementations of RRF or reranking would drift.
+- Options considered:
+  1. Retrieval in Python `ml` (FTS, dense, RRF, rerank); NestJS calls `POST /retrieve`;
+     the eval CLI imports the same module in-process. Pros: one implementation, IR code
+     next to its pytest tests and ranx; models already live in Python. Cons: an extra
+     network hop on the live path; NestJS becomes an orchestrator rather than owning retrieval.
+  2. Retrieval in NestJS, Python only embeds and reranks over HTTP. Pros: "TypeScript
+     backend owns the core logic". Cons: eval of 7,405 questions must go through HTTP;
+     RRF and SQL in TS but metrics in Python; retrieval logic split across two languages.
+  3. Python does everything including generation; NestJS is a thin proxy. Pros: fewest
+     hops. Cons: NestJS adds little and the stack choice looks decorative.
+- Decision: Option 1. NestJS owns the public API, validation, rate limiting, prompt
+  building, generation and SSE; Python owns ingestion, embeddings, retrieval and eval.
+- Why: single source of truth per stage, and the measured pipeline equals the served one.
+- Consequences: one extra internal HTTP call per request (cost to be measured, expected
+  small next to generation); generation eval calls NestJS `/internal/answer` so the prompt
+  also has one implementation.
+- Revisit when: the internal hop shows up as a meaningful share of measured latency.
+
+## ADR-002: Query-time embedding in Python, not in NestJS or llama.cpp
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Queries must be embedded with exactly the same model, revision, prefix
+  ("Represent this sentence for searching relevant passages: " for bge), normalization
+  and truncation as documents, or retrieval quality silently drops.
+- Options considered:
+  1. Python (sentence-transformers) in `ml`, same code as ingest. Pros: no skew,
+     covers bge, granite r2 and the cross-encoder reranker. Cons: torch CPU image is large.
+  2. transformers.js / onnxruntime-node in NestJS. Pros: no extra hop. Cons: second
+     implementation of tokenization and pooling, ModernBERT (granite r2) support uncertain,
+     numeric differences hard to detect; reranker still needs a home.
+  3. llama.cpp in embedding mode (GGUF of bge). Pros: fast C++ runtime. Cons: needs a
+     second llama-server instance, different quantization than ingest unless ingest also
+     goes through it, reranker and HHEM still need Python.
+- Decision: Option 1.
+- Why: correctness (no train/serve skew) beats saving one hop; one runtime covers all
+  encoder models.
+- Consequences: `ml` is on the request path and must be kept warm; its image is the
+  heaviest. A test asserts that ingest and query embedding use the same registry entry.
+- Revisit when: image size or RAM becomes the binding constraint (then ONNX, see ADR-013).
+- Amendment (2026-12-05, system-designer): the decision (Python in `ml`, one
+  implementation for ingest and query) stands. The runtime for bge changes to ONNX Runtime
+  fp32, used by both ingest and query, because the RAM constraint was hit (ADR-019,
+  ADR-027). sentence-transformers remains for the eval-only models.
+
+## ADR-003: llama.cpp server as LLM runtime, Ollama as documented fallback
+- Date: 2026-12-05
+- Status: Accepted (user scope), recorded here with reasons
+- Context: CPU-only VPS, 3B model in GGUF, need streaming, JSON-schema constrained output,
+  per-request timings, and reproducible pinned builds.
+- Options considered:
+  1. llama.cpp `llama-server` (MIT), pinned build tag. Pros: direct control of threads,
+     context, slots, prompt cache; returns prompt/generation timings; JSON schema support;
+     official container image. Cons: flags change between builds; we manage model download.
+  2. Ollama (MIT). Pros: simple model pulls, popular. Cons: extra layer over llama.cpp,
+     model pulls from its own registry with tags rather than pinned HF commits, less direct
+     control and visibility of timings and settings.
+  3. Hugging Face transformers or vLLM on CPU. Pros: Python only. Cons: much slower and
+     heavier on CPU than GGUF quantized inference.
+- Decision: llama.cpp server, pinned build; Ollama documented as fallback for local dev.
+- Why: control and observability matter for honest latency numbers.
+- Consequences: we write a GGUF download step with sha256; we pin and test flags.
+- Revisit when: a llama.cpp change breaks us repeatedly, or Ollama exposes the same control.
+
+## ADR-004: pgvector in PostgreSQL rather than Qdrant
+- Date: 2026-12-05
+- Status: Accepted (user scope), recorded here with reasons
+- Context: ~70k vectors (est.) per embedder, two embedders, plus full-text search, gold
+  labels and eval runs that need joins.
+- Options considered:
+  1. pgvector. Pros: one database for text, FTS, vectors, labels and runs; SQL joins for
+     failure analysis; one backup; less RAM than an extra service. Cons: fewer vector
+     features than a dedicated engine; HNSW memory competes with shared_buffers.
+  2. Qdrant (Apache-2.0). Pros: strong filtering, quantization, good performance. Cons: a
+     second datastore to run and keep consistent, extra RAM on a tight box, FTS still in
+     Postgres so hybrid needs two systems.
+- Decision: pgvector.
+- Why: at this scale a dedicated vector DB adds operations cost without a measurable need.
+- Consequences: HNSW tuning happens through Postgres settings.
+- Revisit when: corpus grows by an order of magnitude or filtered vector search becomes slow.
+
+## ADR-005: HNSW index (m=16, ef_construction=64) with measured ef_search
+- Date: 2026-12-05
+- Status: Proposed
+- Context: The eval must not confuse approximate-search loss with retrieval-model quality.
+- Options considered:
+  1. HNSW. Pros: good recall/latency, can be built on an empty table, no training step.
+     Cons: slower build and more memory than IVFFlat.
+  2. IVFFlat. Pros: faster build, smaller. Cons: needs data before building, `lists` and
+     `probes` tuning, recall drops if data changes after build.
+  3. No index (exact search). Pros: perfect recall, simplest; viable at 70k rows. Cons:
+     query cost grows linearly; does not show index tuning skills.
+- Decision: HNSW with pgvector defaults for build; `ef_search` chosen in M2 by measuring
+  HNSW top-k vs exact top-k on dev2000. CI uses exact search for determinism.
+- Why: the ANN-vs-exact measurement turns the index into an explainable, verified choice.
+- Consequences: index size and build time measured and recorded; `halfvec` not used yet.
+- Revisit when: memory is tight (try `halfvec`) or exact search proves fast enough to drop the index.
+
+## ADR-006: Embeddings in one table keyed by embedder, partial HNSW index per embedder
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Two embedders now (both 384 dims), possibly more later.
+- Options considered:
+  1. `chunk_embedding(chunk_id, embedder_id, embedding)` with one partial HNSW index per
+     embedder (`WHERE embedder_id = ...`). Pros: adding a model is data, not schema;
+     registry table records revision and prefixes. Cons: queries must repeat the exact
+     predicate or the planner skips the index; one more join.
+  2. One column per embedder on `chunk`. Pros: simplest SQL. Cons: schema change per
+     model; wide rows; dims fixed per column anyway.
+- Decision: Option 1, with an integration test that checks `EXPLAIN` uses the index.
+- Why: the comparison of embedders is the point of the lab; it should be cheap to add one.
+- Consequences: planner behavior is tested, not assumed.
+- Revisit when: a model with different dims arrives (needs another table or a typed column).
+
+## ADR-007: Chunking = whole HotpotQA paragraph, title-prefixed
+- Date: 2026-12-05
+- Status: Proposed
+- Context: HotpotQA paragraphs are short Wikipedia intro paragraphs, and gold labels are
+  at paragraph (title) and sentence level.
+- Options considered:
+  1. One chunk per paragraph, text = "title. paragraph". Pros: 1:1 mapping to gold labels,
+     exact metrics, titles carry the entity names multi-hop questions need. Cons: chunk
+     length varies; long ones may be truncated by the embedder (counted at ingest).
+  2. Fixed-size token windows with overlap. Pros: standard generic RAG practice. Cons:
+     gold mapping becomes fuzzy (a chunk partially covers a paragraph), metrics need
+     arbitrary rules, more vectors.
+  3. Sentence-level chunks. Pros: maps to supporting sentences. Cons: loses context,
+     many more vectors, more prompt assembly logic.
+- Decision: Option 1; the adapter interface allows other strategies for other corpora.
+- Why: exact evaluation is the core of the project.
+- Consequences: truncation count reported; a title-prefix ablation is a cheap experiment
+  (and doubles as the CI gate sanity check).
+- Revisit when: the Kubernetes docs adapter (stretch) needs heading-based splitting.
+
+## ADR-008: Lexical baseline = PostgreSQL full-text search, named honestly
+- Date: 2026-12-05
+- Status: Proposed
+- Context: The scope asks for a "BM25-like" lexical baseline. Postgres `ts_rank_cd` is
+  not BM25 (no IDF term, different length normalization).
+- Options considered:
+  1. Postgres FTS (`tsvector`, GIN, `websearch_to_tsquery`, `ts_rank_cd`). Pros: built in,
+     no extra service. Cons: not BM25; ranking quality may be lower.
+  2. ParadeDB `pg_search` (AGPL-3.0, real BM25 in Postgres). Pros: true BM25. Cons: custom
+     Postgres image and extension, more moving parts, AGPL obligations to note.
+  3. bm25s or rank_bm25 in Python (MIT/Apache-2.0), in memory. Pros: true BM25, easy.
+     Cons: second lexical index outside the DB; RAM in `ml`.
+- Decision: Option 1 for the live system, always labeled "Postgres FTS". Option 3 as an
+  optional eval-only reference (open question 10).
+- Why: boring and enough as a baseline; honesty about the label costs nothing.
+- Consequences: if FTS is weak, hybrid gains may look larger than against true BM25; the
+  optional reference run addresses this.
+- Revisit when: the reference run shows a large gap that changes conclusions.
+
+## ADR-009: Hybrid fusion by Reciprocal Rank Fusion
+- Date: 2026-12-05
+- Status: Proposed
+- Context: FTS and cosine scores are on different scales.
+- Options considered:
+  1. RRF (k=60, top 50 from each retriever, initial values). Pros: rank-based, no score
+     normalization, one parameter, well known. Cons: ignores score margins.
+  2. Weighted sum of min-max normalized scores. Pros: uses score magnitude. Cons: weight
+     tuning on the eval set risks overfitting; normalization is per-query and brittle.
+- Decision: RRF.
+- Why: simple, robust, easy to explain and to test with fixed lists.
+- Consequences: candidate depth and k are config fields stored with each run.
+- Revisit when: a measured weighted variant beats RRF on a held-out subset (not dev2000 itself).
+
+## ADR-010: Retrieval metrics with ranx plus an own implementation, no Ragas
+- Date: 2026-12-05
+- Status: Accepted (user scope), recorded here with reasons
+- Context: Headline numbers must be deterministic, explainable and trusted.
+- Options considered:
+  1. ranx (MIT) + own small module, cross-checked in pytest. Pros: library correctness
+     plus proof of understanding; own code adds both_hit@k. Cons: two code paths to keep aligned.
+  2. pytrec_eval. Pros: trec_eval reference. Cons: C extension builds, less pleasant API.
+  3. Ragas. Pros: popular RAG metrics. Cons: many metrics rely on an LLM judge,
+     non-deterministic, depends on judge quality; not suitable for headline numbers.
+- Decision: Option 1.
+- Why: deterministic, cheap, and the cross-check is a strong interview point.
+- Consequences: tie-breaking rule must be identical in both (by chunk id).
+- Revisit when: never for headline numbers; Ragas could be an extra, labeled, side view.
+
+## ADR-011: Generation metrics without LLM-as-judge
+- Date: 2026-12-05
+- Status: Accepted (user scope), recorded here with reasons
+- Context: CPU generation is slow; a 3B judge would be weak and add cost.
+- Options considered:
+  1. HotpotQA EM/F1 + HHEM-2.1-Open + citation precision/recall + format compliance.
+     Pros: deterministic, official definitions, faithfulness from a small classifier.
+     Cons: EM/F1 punish correct paraphrases; HHEM is weak on short-span answers.
+  2. LLM-as-judge with the local model. Pros: tolerant of paraphrase. Cons: a 3B judge is
+     unreliable and slow; results hard to defend.
+- Decision: Option 1 on a fixed `gen200` sample.
+- Why: measurable and defensible with known caveats stated.
+- Consequences: caveats appear next to the numbers in UI and README.
+- Revisit when: a small open model is shown to correlate well with human labels here.
+
+## ADR-012: Structured answer via JSON-schema constrained decoding
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Citations must be parsed reliably from a 3B model, and HotpotQA EM needs short answers.
+- Options considered:
+  1. llama.cpp `response_format` with a JSON schema `{answer, citations[]}`. Pros:
+     always parseable, short output (fast on CPU), citations as indices. Cons: streaming
+     JSON to the UI needs a small partial parser; constraints may slightly change quality.
+  2. Free text with `[n]` markers parsed by regex. Pros: natural streaming. Cons: format
+     failures, long answers, unreliable citation extraction.
+- Decision: Option 1, temperature 0, fixed seed.
+- Why: reliable metrics and short generations matter more than streaming prose.
+- Consequences: compliance rate still measured (schema-valid but out-of-range citations).
+- Revisit when: measurement shows constrained output hurts EM/F1 versus free text.
+
+## ADR-013: sentence-transformers on PyTorch CPU rather than ONNX/fastembed
+- Date: 2026-12-05
+- Status: Partially superseded by ADR-027 (the serving path uses ONNX Runtime; torch stays
+  in the offline `ml-cli` image for granite r2, the reranker and HHEM)
+- Context: `ml` runs two embedders, a cross-encoder reranker and (eval only) HHEM, which
+  needs `transformers` with custom code.
+- Options considered:
+  1. sentence-transformers + transformers + torch CPU wheels. Pros: covers every model,
+     official usage on model cards, one stack. Cons: large image, higher RAM.
+  2. fastembed / ONNX Runtime. Pros: smaller, faster on CPU. Cons: model coverage for
+     granite r2 and the reranker uncertain; HHEM still needs torch; two runtimes.
+- Decision: Option 1.
+- Why: correctness and coverage first; optimize when measured.
+- Consequences: image size and RAM documented; build may need swap on the VPS.
+- Revisit when: VPS RAM or rerank latency is the bottleneck (export bge and the reranker to ONNX).
+
+## ADR-014: Heavy eval runs offline; production Eval lab is read-only
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Full-corpus embedding and generation eval compete with the live demo for CPU
+  and RAM on a shared box.
+- Options considered:
+  1. Eval CLI on the dev machine or CI; runs stored in Postgres and shipped to prod with
+     the corpus. Pros: protects the live demo; no admin surface. Cons: prod runs must be
+     loaded (dump/restore); host differs, so latency in eval runs is labeled by host.
+  2. On-demand eval jobs in prod via an admin endpoint. Pros: everything visible live.
+     Cons: needs auth, a job queue, and risks OOM on the VPS.
+- Decision: Option 1. VPS latency is measured separately in M5 with a dedicated script.
+- Why: simplest safe option; no admin endpoints to secure.
+- Consequences: every run records its host; the UI shows it.
+- Revisit when: a second machine is available (more VPS RAM is ruled out, ADR-019).
+- Refined by ADR-022 (how corpus, vectors and runs reach production).
+
+## ADR-015: SQL migrations with dbmate, owned by `ml`; NestJS uses `pg` with plain SQL
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Two languages access one schema; only one should own it.
+- Options considered:
+  1. dbmate (MIT), plain SQL files in `db/migrations/`, run by `ml` at startup; NestJS
+     reads with `pg` (node-postgres) and parameterized SQL. Pros: language-neutral,
+     pgvector DDL written directly, no ORM magic. Cons: no generated types in TS (write
+     small typed row mappers).
+  2. Prisma or TypeORM in NestJS owning migrations. Pros: typed client. Cons: the writer
+     is Python; pgvector is not native in Prisma; the schema would be owned by the reader.
+  3. Alembic in Python. Pros: mature. Cons: Python-only tooling for a shared schema.
+- Decision: Option 1, with a read-only DB role for NestJS (plus INSERT on `request_timing`).
+- Why: one boring owner of the schema; least privilege for the public-facing service.
+- Consequences: integration tests run migrations from scratch.
+- Amendment (2026-12-05, system-designer): migrations are run by a one-shot `migrate`
+  service (dbmate image + `db/migrations`) before `api` and `ml-serve` start, not by `ml`
+  at startup. `ml-serve` gets a read-only role like `api`. Reason: the serving process on
+  the public request path should not hold DDL credentials. `api` also gets DELETE on
+  `request_timing` for the 30-day retention.
+- Revisit when: the NestJS side grows many write paths.
+
+## ADR-016: Single public origin, Next.js proxies `/api/*` to NestJS
+- Date: 2026-12-05
+- Status: Proposed
+- Context: The UI and API must be reachable from the browser; only one domain is planned.
+- Options considered:
+  1. Only `web` is public; a Next.js route handler proxies an allowlist of `/api/*`
+     paths to `api` on the internal network, streaming SSE through. Pros: no CORS, one
+     domain, internal routes never exposed. Cons: SSE buffering must be tested; one more hop;
+     client IP must be forwarded explicitly.
+  2. Traefik path routing (`/api` to `api`) on the same domain. Pros: no proxy code. Cons:
+     depends on Coolify path-routing behavior; `/internal` exposure must be blocked separately.
+  3. Separate `api.` subdomain. Pros: simple routing. Cons: CORS, two public surfaces.
+- Decision: Option 1.
+- Why: smallest public surface and works identically in compose and Coolify.
+- Consequences: an integration test checks SSE events arrive incrementally through `web`.
+- Revisit when: the proxy hop shows measurable cost or buffering problems.
+
+## ADR-017: Dataset source pinned by revision, committed CI fixture
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Ingest must be reproducible and CI must not depend on external downloads of the data.
+- Options considered:
+  1. HF Hub `hotpotqa/hotpot_qa` Parquet files at a pinned commit via `huggingface_hub`
+     (no token needed), fallback to the original HotpotQA JSON; committed `ci` fixture.
+     Pros: reproducible, no account. Cons: the Hub layout may change (mitigated by pin and fallback).
+  2. `datasets.load_dataset` at runtime. Pros: one line. Cons: loading-script deprecations
+     and cache behavior make it less predictable.
+- Decision: Option 1 (exact files and revision chosen at implementation).
+- Why: reproducibility and offline CI.
+- Consequences: the fixture carries a CC BY-SA 4.0 notice and attribution.
+- Revisit when: the Hub layout changes.
+
+## ADR-018: Rate limiting and generation backpressure in memory, no Valkey
+- Date: 2026-12-05
+- Status: Proposed
+- Context: One public instance, one generation slot on CPU.
+- Options considered:
+  1. `@nestjs/throttler` in memory + a bounded in-process queue (1 running, ~3 waiting).
+     Pros: no extra service, enough for one instance. Cons: state lost on restart; does not
+     scale to several replicas.
+  2. Valkey-backed limiter and queue (BullMQ). Pros: survives restarts, multi-replica.
+     Cons: another container and RAM for no current need.
+- Decision: Option 1.
+- Why: single instance by design; the simplest thing that protects the CPU.
+- Consequences: documented as a known limit. Admission rules are detailed in ADR-021.
+- Revisit when: running more than one `api` replica.
+
+## ADR-019: Fixed hardware envelope: 4 vCPU, 7.7 GB RAM, no swap, no upgrade
+- Date: 2026-12-05
+- Status: Accepted (facts reported and constraint confirmed by Hamza)
+- Context: The plan assumed 12 GB RAM and an unknown core count. The real VPS has
+  4 vCPU (AMD EPYC-Milan, KVM, 1 thread per core, AVX2/FMA/F16C, no AVX-512), 7,757 MB
+  RAM with 5,851 MB available while Coolify runs, and no swap. Hamza confirmed it will
+  not be upgraded.
+- Options considered:
+  1. Design permanently for this envelope: about 5.5 GB for the whole stack, every
+     container limited, heavy work off the box. Pros: honest, deployable now, a strong
+     "engineering under constraints" story. Cons: no live reranker; a smaller generator
+     may be needed; little room for other projects.
+  2. Keep the 12 GB design and plan an upgrade. Pros: simpler sizing. Cons: ruled out by
+     the owner; the design would not run.
+  3. Move generation off the VPS to a hosted API. Pros: frees the most RAM. Cons:
+     violates the oss-only rule (no hosted inference).
+- Decision: Option 1. Every sizing decision is checked against this envelope.
+- Why: it is the real, permanent target, and the hard constraints exclude option 3.
+- Consequences: ADR-020 to ADR-028 follow from it. The design has no "upgrade later" path;
+  growth beyond the box is documented as a limit, not as a plan.
+- Revisit when: never for this project, unless the owner changes the hosting decision.
+
+## ADR-020: CPU pinning, explicit thread counts and memory limits per container
+- Date: 2026-12-05
+- Status: Proposed
+- Context: All runtimes (llama.cpp, ONNX Runtime, torch, tokenizers, Postgres parallel
+  workers) default to the host core count, and llama.cpp's barrier-synchronized threads
+  slow down sharply when one of them is preempted. With 4 cores, ~5.5 GB available and no
+  swap, both CPU and memory need explicit bounds.
+- Options considered:
+  1. cpuset split: llm on cores 1-3 (`-t 3 -tb 3`); ml-serve 1 thread on core 0;
+     db/api/web unpinned; memory limits llm 3.0 GB, ml 512 MB, db 768 MB, api and web
+     256 MB each (sum 4.75 GB, est.); llm `--no-mmap`, no swap for llm and db;
+     `oom_score_adj` protects llm and db. Pros: two predictable lanes, fixed footprint,
+     failures visible. Cons: prompt processing cannot use the 4th core when idle
+     (est. up to ~25% slower pp).
+  2. No pinning, llm `-tb 4`, others share. Pros: fastest idle prompt processing.
+     Cons: any search or housekeeping stalls all llm threads at the next barrier.
+  3. Runtime defaults, no limits. Pros: zero config. Cons: oversubscription; any
+     container can exhaust RAM, and without swap that means OOM kills.
+- Decision: Option 1, with option 2 measured against it in M5 (llama-bench sweep plus a
+  TTFT test under parallel search load); the faster option under load wins.
+- Why: predictable latency and memory matter more than peak idle speed on a shared box
+  with no swap.
+- Consequences: flags and limits are part of the compose file and are tested. mmap is
+  off because, under memory pressure without swap, mmap'd weights are evicted silently and
+  generation slows to disk speed while health checks stay green. A 2 GB swapfile with
+  `vm.swappiness=10` is a safety net for spikes. Decided 2026-12-05: Hamza delegated the
+  call and it was judged necessary for the project's lifetime (no swap means any spike,
+  e.g. a deploy overlapping a generation, ends in an OOM kill). Hamza adds it on the VPS
+  himself before M5 (step in the Coolify deploy guide); llm and db never swap either way.
+- Revisit when: M5 measurements show option 2 is faster under load, or Coolify does not
+  apply cpuset (then llama.cpp `--cpu-range`).
+
+## ADR-021: Admission control and backpressure for `/api/ask`
+- Date: 2026-12-05
+- Status: Proposed
+- Context: One CPU generation slot, jobs of est. 10 to 30 s, bursty portfolio traffic.
+  llama-server queues extra requests internally with no cap or deadline that we control.
+- Options considered:
+  1. `api` is the only gatekeeper: per-IP rate limit and per-IP in-flight limit of 1
+     (429); global in-flight cap 1 running + 3 waiting, plus adaptive admission (503 with
+     Retry-After = estimated wait when it exceeds 45 s); retrieval runs before the slot
+     so passages show while queued; SSE `queued` events and heartbeats; cancellation
+     propagated to llama-server; always stream to llama-server. Pros: bounded wait, honest
+     status, rejected requests cost nothing. Cons: more states to test.
+  2. Acquire the slot first, fixed queue of 3, `busy` SSE event (plan). Pros: simpler.
+     Cons: slower perceived latency; one client can fill the queue; rejection and
+     queueing are mixed in one event; no wait estimate.
+- Decision: Option 1.
+- Why: under bursts it degrades with clear answers instead of long silent waits.
+- Consequences: the API contract changes (503/429 before the stream, `queued` event, ask
+  `k` max 5). Tests cover queue, timeout, disconnect and circuit-breaker paths with a
+  fake llm.
+- Revisit when: more than one `api` replica (then ADR-018's Valkey option).
+
+## ADR-022: Release bundles imported into versioned schemas, activated by role search_path
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Corpus, vectors and runs are produced on the dev machine. Production must serve
+  exactly the evaluated vectors, and must be updated without downtime.
+- Options considered:
+  1. `ml bundle export` writes gzip-compressed CSV COPY files + a manifest with hashes;
+     `ml bundle import` loads them into a new schema `rag_rN`, builds indexes, verifies
+     counts, hashes and ANN parity against a stored run, then activates the release with
+     `ALTER ROLE ... SET search_path` while pools roll over (60 s max connection lifetime).
+     Pros: zero downtime, instant rollback, reproducible, testable in CI on the `ci` subset.
+     Cons: own code (~a small CLI); two releases on disk during a switch.
+  2. pg_dump/pg_restore of the whole database. Pros: the most boring tool. Cons: cannot
+     target a new schema name, so staging needs a second database and a restart of `api`
+     and `ml` to switch.
+  3. Re-ingest and re-embed on the VPS. Pros: no artifact to ship. Cons: hours of CPU on a
+     4-core box that serves the demo, and the served vectors would not be the evaluated ones.
+- Decision: Option 1. Bundles are published as GitHub Release assets (deploy-time only)
+  with the CC BY-SA attribution; granite vectors are not shipped.
+- Why: reproducibility (served = evaluated) and no downtime, at low operational cost.
+- Consequences: schema gains `corpus_hash`, `embedding_set`, `question_embedding`,
+  `run_key`; HNSW is rebuilt on the VPS at import (a quiet-hour task), and the parity
+  check measures the effect.
+- Revisit when: imports become frequent enough that a pipeline should run them.
+
+## ADR-023: Build images in GitHub Actions and pull them from GHCR
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Coolify builds on the VPS by default. The VPS has 7.7 GB RAM, no swap and a
+  stack using ~4 GB; torch images are large (`ml-cli` est. 1.8 to 3 GB).
+- Options considered:
+  1. GitHub Actions builds, tests and scans the images, pushes `sha-<gitsha>` tags to
+     GHCR (public), Coolify pulls them. Pros: no build spikes on the VPS; the deployed
+     image is the tested one; free for public repos. Cons: packages must be made public;
+     deploys need a tag bump or manual redeploy; GHCR availability at deploy time.
+  2. Coolify builds on the VPS. Pros: no registry. Cons: build memory spikes can OOM-kill
+     live containers or fail with exit 137; CPU contention with the demo.
+- Decision: Option 1. `docker-compose.prod.yml` references images only; the local compose
+  keeps `build:` so the project still runs without GHCR.
+- Why: on this box, a VPS build is an outage risk.
+- Consequences: a CI job pushes images; digests recorded in `docs/deploy.md`.
+- Revisit when: never on this VPS.
+
+## ADR-024: Postgres as a service in the compose resource, not a Coolify database resource
+- Date: 2026-12-05
+- Status: Proposed
+- Context: Postgres needs specific flags (small `shared_buffers`, `jit` off, no parallel
+  workers), `shm_size`, a memory limit, read-only roles and a defined startup order.
+- Options considered:
+  1. `db` service in the same Docker Compose resource. Pros: all settings in version
+     control, identical locally and on Coolify. Cons: no Coolify one-click backups.
+  2. Coolify standalone PostgreSQL resource with the pgvector image. Pros: UI-managed,
+     scheduled backups. Cons: settings live in the UI, not in git; `shm_size`, limits
+     and ordering are harder to control.
+- Decision: Option 1.
+- Why: prod data is reproducible from release bundles (ADR-022), so Coolify's backups add
+  little; control over a tight memory envelope adds a lot.
+- Consequences: `request_timing` (disposable) has an optional weekly dump; restore drill
+  in M5.
+- Revisit when: prod starts holding data that cannot be rebuilt from bundles.
+
+## ADR-025: Encoder model baked into the image, GGUF downloaded into a volume by a one-shot
+- Date: 2026-12-05
+- Status: Proposed
+- Context: The serving encoder (bge ONNX, ~0.13 GB) and the generator GGUF (~2.1 GB, or
+  ~1 GB for the fallback) need to reach the VPS reproducibly.
+- Options considered:
+  1. bge baked into `ml-serve` (own layer, offline at runtime); GGUF downloaded at first
+     boot by `llm-init` (pinned commit, `.part` file, sha256, atomic rename) into a volume.
+     Pros: the search path restarts without network; the llm image stays upstream; the
+     generator can change without a rebuild. Cons: two mechanisms.
+  2. Bake both. Pros: one mechanism, fully immutable. Cons: a 2 GB layer to build, push and
+     pull; a custom llm image.
+  3. Download both at boot. Pros: small images. Cons: the search path depends on the
+     Hugging Face Hub at restart.
+- Decision: Option 1.
+- Why: each model goes where its size and restart path make sense.
+- Consequences: `llm-init` reuses the `ml-serve` image; checksum failures stop llm but
+  leave search working.
+- Revisit when: the GGUF changes often enough that baking is simpler.
+
+## ADR-026: Generation context budget: k_gen 3, 768-token passage budget, ctx 1536
+- Date: 2026-12-05
+- Status: Proposed
+- Context: On CPU, prompt processing dominates time to first token and grows linearly with
+  prompt tokens; the single slot is held for that time; KV memory grows with ctx.
+- Options considered:
+  1. k_gen 3 default (max 5), passages filled into a 768-token budget (generator tokens),
+     each capped at 256 tokens at a sentence boundary; ctx 1536; prompt size checked in
+     `api` using `n_tokens_gen`. Pros: bounded latency and memory. Cons: may cut the
+     second gold paragraph for some multi-hop questions.
+  2. k up to 10, ctx 4096 (plan). Pros: higher recall ceiling. Cons: est. 18 to 72 s TTFT
+     at k 10 on this CPU; more KV memory on a box without spare RAM.
+- Decision: Option 1. The default moves to k_gen 5 only if the M4 eval shows an F1 gain
+  beyond noise and VPS TTFT p50 at k_gen 5 stays under 15 s.
+- Why: the demo must stay responsive and inside memory.
+- Consequences: new column `chunk.n_tokens_gen` (generator tokenizer).
+- Revisit when: measured `both_hit@3` is far below `both_hit@5` for the live config.
+
+## ADR-027: Serving path without torch: bge via ONNX Runtime, reranker offline only
+- Date: 2026-12-05
+- Status: Proposed
+- Context: With ~5.5 GB available, torch (est. 0.4 to 0.8 GB runtime) plus the granite
+  reranker r2 (est. ~0.6 GB, and est. 3.5 to 15 s of CPU per 20-pair rerank on 1 to 2
+  cores) do not fit next to a 3B generator.
+- Options considered:
+  1. `ml-serve` uses ONNX Runtime fp32 for bge-small (also used by ingest, so no skew);
+     the reranker, granite embedder and HHEM run only offline in `ml-cli`; their results
+     appear in the Eval lab. Pros: ml-serve est. 0.2 to 0.35 GB; search stays fast.
+     Cons: `hybrid_rerank` is not a live config; a second runtime to keep in parity
+     (tested).
+  2. Keep torch + sentence-transformers live with the reranker (plan). Pros: one runtime,
+     every config live. Cons: est. 1 to 1.4 GB more RAM and seconds of CPU per rerank;
+     does not fit.
+  3. int8 ONNX reranker live. Pros: est. ~0.15 to 0.3 GB, faster than fp32. Cons: still
+     est. seconds of CPU on one core, int8 scores differ from the evaluated fp32 ones, and
+     the RAM headroom is small.
+- Decision: Option 1. Option 3 stays an optional, measured experiment after M5, only if
+  measured headroom exceeds 1 GB.
+- Why: fits the envelope, and every config is still evaluated and explained.
+- Consequences: a CI parity test (ONNX vs sentence-transformers embeddings, cosine above
+  0.9999); `embedder.runtime` recorded; the UI says why rerank is offline only.
+- Revisit when: measured headroom on the VPS allows option 3.
+
+## ADR-028: Generator: granite-4.0-micro Q4_K_M if it fits, smaller Apache-2.0 fallback
+- Date: 2026-12-05
+- Status: Proposed
+- Context: The 3B Q4_K_M model is est. 2.45 to 2.75 GB RSS at ctx 1536 and may be slow on
+  3 AVX2 cores. The budget (ADR-020) fits it with modest headroom, but this is unmeasured.
+- Options considered:
+  1. Keep granite-4.0-micro Q4_K_M (Apache-2.0) as default, with a measured switch rule:
+     switch if llm peak RSS > 2.9 GB, or `free -m` available < 0.5 GB under test load, or
+     VPS TTFT p50 at k_gen 3 > 15 s. Pros: best answer quality that fits. Cons: tight.
+  2. Always use a ~1 to 1.7B model. Pros: est. ~1 GB weights, roughly double the speed.
+     Cons: weaker multi-hop answers, without evidence that 3B fails.
+  3. Lower-bit quantization of the 3B (e.g. Q3_K_M or IQ4_XS). Pros: same model, est.
+     0.2 to 0.4 GB less. Cons: quality loss to measure, no speed gain to count on; kept
+     as an intermediate lever.
+- Decision: Option 1. Fallback candidates, in order (every license **to verify on the
+  model card at pin time**; no web check was possible in this pass):
+  a. `ibm-granite/granite-4.0-1b` (Granite 4.0 Nano family, expected Apache-2.0; same
+     family and template style as the default).
+  b. `Qwen/Qwen3-1.7B` (expected Apache-2.0; thinking mode must be disabled).
+  c. `HuggingFaceTB/SmolLM2-1.7B-Instruct` (expected Apache-2.0).
+  Excluded for license reasons: Llama 3.x (Llama community license), Gemma (Gemma terms),
+  Qwen2.5-3B (Qwen research license, not Apache-2.0).
+- Why: measure first, then keep the 3B only if it meets the memory and latency rules.
+- Consequences: GGUF of the fallback pinned by commit and sha256 (official GGUF if
+  published, otherwise converted in CI with llama.cpp's converter and recorded); generation
+  eval on `gen200` for both models gives a "model size vs EM/F1 vs latency" result either
+  way; `n_tokens_gen` recomputed with the chosen generator's tokenizer.
+- Revisit when: M4 (dev, with VPS limits) and M5 (VPS) measurements are in.

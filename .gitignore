@@ -1,0 +1,35 @@
+# Secrets and local env (only .env.example is committed)
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+
+# Test output
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/
+
+# Data downloads (M2+); the committed ci fixture lives in data/fixtures/
+data/raw/
+data/cache/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
