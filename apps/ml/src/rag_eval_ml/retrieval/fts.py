@@ -23,6 +23,17 @@ ORDER BY score DESC, c.id ASC
 LIMIT %(k)s::int
 """
 
+# Same query and ranking, scoped to one corpus (eval runs; the database can hold several
+# corpora, e.g. ci and dev2000).
+FTS_CORPUS_SQL = """
+WITH q AS (SELECT or_tsquery(%(query)s::text, %(max_lexemes)s::int) AS tsq)
+SELECT c.id, c.title, c.text, c.sentences, ts_rank_cd(c.tsv, q.tsq) AS score
+FROM chunk c, q
+WHERE c.corpus_id = %(corpus_id)s::int AND c.tsv @@ q.tsq
+ORDER BY score DESC, c.id ASC
+LIMIT %(k)s::int
+"""
+
 # Same ranking, but with AND semantics (plainto_tsquery). Kept only for the
 # AND-vs-OR comparison recorded in docs/lessons.md; not used on the request path.
 FTS_AND_SQL = """
@@ -64,15 +75,24 @@ class Hit:
 
 
 def fts_search(
-    conn: Connection, query: str, k: int, max_lexemes: int = 32, mode: str = "or"
+    conn: Connection,
+    query: str,
+    k: int,
+    max_lexemes: int = 32,
+    mode: str = "or",
+    corpus_id: int | None = None,
 ) -> list[Hit]:
+    """Top-k by ts_rank_cd, ties by chunk id. corpus_id=None: the active corpus."""
     if not query:
         return []
+    params = {"query": query, "k": k, "max_lexemes": max_lexemes, "corpus_id": corpus_id}
     with conn.cursor() as cur:
-        cur.execute(
-            FTS_SQL if mode == "or" else FTS_AND_SQL,
-            {"query": query, "k": k, "max_lexemes": max_lexemes},
-        )
+        if corpus_id is not None:
+            if mode != "or":
+                raise ValueError("corpus-scoped search supports mode='or' only")
+            cur.execute(FTS_CORPUS_SQL, params)
+        else:
+            cur.execute(FTS_SQL if mode == "or" else FTS_AND_SQL, params)
         rows = cur.fetchall()
     return [
         Hit(

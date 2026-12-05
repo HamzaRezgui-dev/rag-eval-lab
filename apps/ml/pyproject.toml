@@ -20,5 +20,9 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "N", "BLE", "RUF"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-markers = ["integration: needs a migrated Postgres (PGHOST and role passwords in env)"]
+markers = [
+  "integration: needs a migrated Postgres (PGHOST and role passwords in env)",
+  "cli: needs the ml-cli venv (torch, sentence-transformers, ranx, pyarrow); REQUIRE_CLI_TESTS=1 turns a skip into a failure",
+  "models: needs the pinned model files in MODELS_DIR (ml fetch); REQUIRE_MODEL_TESTS=1 turns a skip into a failure",
+]
 addopts = "-ra --strict-markers -p no:cacheprovider"
