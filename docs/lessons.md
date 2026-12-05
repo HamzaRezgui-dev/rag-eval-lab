@@ -20,5 +20,125 @@ and settings (threads, context size, k).
 
 | Date | Host | What | Value | Settings | Commit |
 |---|---|---|---|---|---|
+| 2026-12-05 | dev machine (WSL2, Docker Desktop 4.87 / Engine 29.7.2, 16 threads) | ci ingest | 100 questions, 994 paragraph slots, 992 documents (2 duplicates merged), 0 titles with differing text, 200 gold links, 0 missing gold titles | `ops ingest --subset ci` | ed09813 |
+| 2026-12-05 | dev machine | FTS OR, median query time over the 100 ci questions | 11.1 ms (k=10), 8.5 ms (k=5) | `compare-fts`, ml container, cpuset 0, 992 chunks | ed09813 |
+| 2026-12-05 | dev machine | FTS AND (plainto_tsquery), median query time | 3.0 ms (k=10) | same | ed09813 |
+| 2026-12-05 | dev machine | first search through api -> ml -> db (cold) | fts 168 ms, ml total 258 ms | one request, cold pool | 78bfcb1 |
 
 ## Entries
+
+### 2026-12-05: FTS with AND semantics finds nothing for 95 of 100 questions
+- Milestone: M1
+- What happened: the plan asked to compare `plainto_tsquery` (AND of all terms) with an
+  OR query built from the question's lexemes. Measured on the ingested `ci` subset
+  (100 questions, 992 paragraphs), `compare-fts`, same `ts_rank_cd` ranking:
+
+  | k=10 | AND (`plainto_tsquery`) | OR (`or_tsquery`) |
+  |---|---|---|
+  | questions with zero results | 95 / 100 | 0 / 100 |
+  | mean rows matched per query | 0.1 | 231.5 |
+  | hit@10 overall | 0.04 | 0.89 |
+  | both_hit@10 overall | 0.01 | 0.43 |
+  | recall@10 overall | 0.025 | 0.66 |
+  | MRR@10 overall | 0.04 | 0.569 |
+  | hit@10 bridge / comparison | 0.05 / 0.00 | 0.875 / 0.95 |
+  | both_hit@10 bridge / comparison | 0.0125 / 0.00 | 0.40 / 0.55 |
+
+  At k=5 (OR): hit 0.73, both_hit 0.20, recall 0.465, MRR 0.547.
+- Root cause: a multi-hop question has 10 to 20 content words; no single paragraph
+  contains all of them, so an AND query almost never matches.
+- Fix: `rag.or_tsquery(question, 32)` in migration 20261205120000: lexemes from
+  `to_tsvector('english', question)` in question order, at most 32, each quoted with
+  tsquery's own rules, joined with `|`, cast to `tsquery`. The question is the only bind
+  parameter; no application code builds query syntax (static test `test_sql_safety.py`,
+  hostile-input fixture in `test_hostile_fts.py`). Commit 37e5753.
+- Evidence: the table above (`docker compose exec ml python -m rag_eval_ml compare-fts`).
+  These are preliminary numbers from a 100-question subset; the M2 metrics module
+  (cross-checked with ranx) replaces them.
+- Lesson: check the semantics of the convenience function before using it as a baseline;
+  a weak baseline for the wrong reason inflates every later "improvement".
+
+### 2026-12-05: `ts_rank_cd` has no IDF, so a common word can outrank a rare name
+- Milestone: M1
+- What happened: for "Are both Delmer Daves and Jean-Pierre Jeunet film directors?" the
+  gold "Jean-Pierre Jeunet" paragraph ranks 2nd, but the gold "Delmer Daves" paragraph is
+  not in the top 14. Above it are film articles ("Broken Arrow (1950 film)", "3:10 to Yuma
+  (1957 film)") that repeat "film" several times.
+- Root cause: `ts_rank_cd` scores cover density of matched terms, with no inverse
+  document frequency: "film" (in most paragraphs) counts like "delmer" (in one). The short
+  Delmer Daves paragraph contains "director" but not "film".
+- Fix: none in M1, by design: this is the documented "BM25-like but not BM25" limit
+  (ADR-008). The integration test pins the behavior so a later change is visible. The M3
+  bm25s reference run will show how much of the gap is IDF.
+- Lesson: keep a known failure as a test fixture; it is the best explanation of why hybrid
+  retrieval exists.
+
+### 2026-12-05: Next.js 16.5 sets X-Forwarded-For only when it is absent (threat model V2)
+- Milestone: M1
+- What happened: the rate-limit key depends on whether the Next.js standalone server
+  rewrites `X-Forwarded-For` before the route handler reads it.
+- Root cause / evidence: `next/dist/server/base-server.js` line 620:
+  `req.headers['x-forwarded-for'] ??= socket.remoteAddress`. Probed through the running
+  stack: 31 searches with `X-Forwarded-For: 203.0.113.50` -> the 31st is 429; the same
+  rightmost entry with a forged left entry is still 429; a different rightmost entry gets
+  its own bucket (200); a client-sent `X-Client-IP` is overwritten (still 429); with no
+  XFF at all, Next fills in the socket address (31st request 429, not the 10/min unknown
+  bucket).
+- Fix: none needed. Behind Traefik, which always sets XFF, Next leaves it untouched, so
+  the rightmost entry is the peer Traefik saw. Rule stays "rightmost", not "second from
+  the right". M5 must still confirm Traefik's `forwardedHeaders` setting (V1).
+- Lesson: read the framework source of the pinned version for header handling; docs
+  rarely say "only if absent".
+
+### 2026-12-05: Docker CLI missing in WSL; files from containers came out root-owned
+- Milestone: M1
+- What happened: `docker` in WSL printed "could not be found in this WSL 2 distro"
+  (Docker Desktop's WSL integration is off for this distro). Lock files written by a
+  container through a bind mount were owned by root.
+- Fix: used the Windows CLI (`docker.exe`) through WSL interop, which talks to the same
+  Docker Desktop engine; compose works with WSL paths. Containers that write into the repo
+  run with `--user 1000:1000`. The project itself only needs Docker Engine >= 24 and
+  Compose v2 (recommendation stands: Docker Engine inside WSL, plan.md open question 6).
+- Lesson: check `docker version` (client and server) before planning any run.
+
+### 2026-12-05: Newest majors were the wrong default (NestJS 12, TypeScript 7)
+- Milestone: M1
+- What happened: NestJS 12 is ESM-only (`"type": "module"`), and TypeScript 7 is outside
+  the peer ranges of ts-jest (`<7`), typescript-eslint (`<6.1`) and Nest CLI (`~6.0`).
+- Fix: NestJS 11.2.12 + TypeScript 6.0.3 (ADR-031). Checked with `npm view <pkg>
+  peerDependencies` before writing code.
+- Lesson: read `type` and peer ranges first; "latest" is not "compatible".
+
+### 2026-12-05: small breakages while building
+- psycopg_pool 3.3: `ConnectionPool(..., wait=False)` raised `TypeError` at startup (the
+  container restarted). `wait` belongs to `open()`, not the constructor. Removed it; the
+  ml container's health check caught it within seconds.
+- pytest in the image: `conftest.py` used `Path(__file__).parents[3]`, which does not
+  exist under `/app/tests`. Fixed by checking the depth; fixtures dir comes from
+  `FIXTURES_DIR` in the image.
+- React hooks lint (`react-hooks/set-state-in-effect`) rejected an effect that called an
+  async loader. Restructured: the effect fetches, and state is set in the promise
+  callback with a cancellation flag.
+- Trivy's license scanner flagged LGPL as "restricted" (HIGH): psycopg and the libvips
+  binaries of sharp (optional dependency of next). LGPL is OSI-approved and allowed;
+  recorded in `trivy.yaml` with the reason. Compound SPDX expressions
+  ("Apache-2.0 AND LGPL-3.0-or-later") had to be listed separately.
+
+### 2026-12-05: freshly pinned base images still failed the image scan
+- Milestone: M1
+- What happened: Trivy 0.77.0 (`--severity HIGH,CRITICAL --ignore-unfixed`) on the first
+  builds found fixable findings in every image: api 25, web 25, ml 6, db 33, migrate 13.
+- Root cause: (1) Debian 12 / Alpine packages (pam, zstd, zlib, busybox, openssl) fixed
+  after the pinned upstream digests were built; (2) `tar` inside npm, which the Node images
+  ship but the runtime never uses; (3) `gosu` in the Postgres image, built with an old Go
+  standard library (never executed here: the container runs as `postgres`); (4) the
+  mariadb, sqlite and postgres CLI clients in the dbmate image, used only for schema dumps,
+  which are disabled.
+- Fix: OS package upgrades in each runtime stage, npm/corepack removed from the Node
+  runtimes, gosu removed and `USER postgres` set in the db image, unused clients removed
+  from the migrate image. Trade-off recorded in decisions.md (builds are not bit-for-bit
+  reproducible).
+- Evidence: rescan of all five rebuilt images: Trivy exit code 0 for each. The CI `images`
+  job runs the same scan and fails on any fixable HIGH/CRITICAL.
+- Lesson: pinning a digest freezes its CVEs too; scan what you build, and delete what the
+  runtime does not need instead of patching it.

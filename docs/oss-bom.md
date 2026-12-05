@@ -12,44 +12,62 @@ License scan in CI: `license-checker` (npm), `pip-licenses` (Python),
 
 | Component | Use | License | Version | Source |
 |---|---|---|---|---|
-| PostgreSQL | main database | PostgreSQL License | 17.x, to pin at implementation | https://www.postgresql.org |
-| pgvector | vector type, HNSW index | PostgreSQL License | 0.8.x (image `pgvector/pgvector:<0.8.x>-pg17`), to pin at implementation | https://github.com/pgvector/pgvector |
-| dbmate | SQL migrations | MIT | to pin at implementation | https://github.com/amacneil/dbmate |
+| PostgreSQL | main database | PostgreSQL License | 17.12 (inside the pgvector image below) | https://www.postgresql.org |
+| pgvector | vector type, HNSW index | PostgreSQL License | image `pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c485...bd8fd` (M1) | https://github.com/pgvector/pgvector |
+| dbmate | SQL migrations (one-shot `migrate`) | MIT | image `amacneil/dbmate:2.38.2@sha256:fb4fe7ca...e909` (M1) | https://github.com/amacneil/dbmate |
 | llama.cpp (`llama-server`) | LLM inference server | MIT | image `ghcr.io/ggml-org/llama.cpp:server-b<NNNN>`, build to pin at implementation (must support Granite 4.0) | https://github.com/ggml-org/llama.cpp |
 | Ollama | documented fallback runtime for local dev only | MIT | to pin if used | https://github.com/ollama/ollama |
-| Node.js | runtime for `api` and `web` | MIT | 24 LTS, to pin minor at implementation | https://nodejs.org |
-| Python | runtime for `ml` | PSF-2.0 | 3.12.x, to pin at implementation | https://www.python.org |
-| Docker Engine, Docker Compose | containers, local stack | Apache-2.0 | to pin at implementation | https://github.com/moby/moby, https://github.com/docker/compose |
+| Node.js | runtime for `api` and `web` | MIT | image `node:24.23.0-bookworm-slim@sha256:f3690d9d...b48f` (M1) | https://nodejs.org |
+| Python | runtime for `ml` | PSF-2.0 | image `python:3.12.16-slim-bookworm@sha256:44cf1793...e8c64` (M1) | https://www.python.org |
+| Docker Engine, Docker Compose | containers, local stack | Apache-2.0 | Engine >= 24 with Compose v2 (tested with Engine 29.7.2) | https://github.com/moby/moby, https://github.com/docker/compose |
 | Coolify | deployment platform (hosting exception, not a runtime dependency) | Apache-2.0 | v4 (owner's instance) | https://github.com/coollabsio/coolify |
 | Traefik | reverse proxy managed by Coolify | MIT | managed by Coolify | https://github.com/traefik/traefik |
 
 ## Backend `api` (NestJS, TypeScript)
 
+Exact versions in `apps/api/package-lock.json` (committed). Production dependency tree
+(131 packages): MIT, ISC, BSD-3-Clause, Apache-2.0 and 0BSD only.
+
 | Library | License | Version | Source |
 |---|---|---|---|
-| TypeScript | Apache-2.0 | 5.x, to pin | https://github.com/microsoft/TypeScript |
-| @nestjs/core, common, platform-express | MIT | 11.x, to pin | https://github.com/nestjs/nest |
-| @nestjs/throttler | MIT | to pin | https://github.com/nestjs/throttler |
-| @nestjs/swagger | MIT | to pin | https://github.com/nestjs/swagger |
-| @nestjs/config | MIT | to pin | https://github.com/nestjs/config |
-| class-validator | MIT | to pin | https://github.com/typestack/class-validator |
-| class-transformer | MIT | to pin | https://github.com/typestack/class-transformer |
-| pg (node-postgres) | MIT | 8.x, to pin | https://github.com/brianc/node-postgres |
-| nestjs-pino, pino | MIT | to pin | https://github.com/iamolegga/nestjs-pino, https://github.com/pinojs/pino |
-| Jest | MIT | to pin | https://github.com/jestjs/jest |
-| supertest | MIT | to pin | https://github.com/ladjs/supertest |
-| ESLint, Prettier | MIT | to pin | https://github.com/eslint/eslint, https://github.com/prettier/prettier |
+| TypeScript (dev) | Apache-2.0 | 6.0.3 (7.x not yet supported by ts-jest and typescript-eslint) | https://github.com/microsoft/TypeScript |
+| @nestjs/core, common, platform-express | MIT | 11.2.12 (12.x is ESM-only, see decisions.md) | https://github.com/nestjs/nest |
+| @nestjs/throttler | MIT | 6.8.0 | https://github.com/nestjs/throttler |
+| @nestjs/testing (dev) | MIT | 11.2.12 | https://github.com/nestjs/nest |
+| @nestjs/swagger | MIT | not used yet (contract test is M3) | https://github.com/nestjs/swagger |
+| @nestjs/config | MIT | not used (plain env parsing in `config.ts`) | https://github.com/nestjs/config |
+| class-validator | MIT | 0.15.1 | https://github.com/typestack/class-validator |
+| class-transformer | MIT | 0.5.1 | https://github.com/typestack/class-transformer |
+| pg (node-postgres) | MIT | 8.23.1 | https://github.com/brianc/node-postgres |
+| nestjs-pino, pino, pino-http | MIT | 5.3.2, 10.4.0, 11.0.0 | https://github.com/iamolegga/nestjs-pino, https://github.com/pinojs/pino |
+| reflect-metadata, rxjs | Apache-2.0 | 0.2.2, 7.8.2 | https://github.com/rbuckton/reflect-metadata, https://github.com/ReactiveX/rxjs |
+| Jest, ts-jest (dev) | MIT | 30.5.2, 29.4.15 | https://github.com/jestjs/jest, https://github.com/kulshekhar/ts-jest |
+| supertest (dev) | MIT | 7.3.2 | https://github.com/ladjs/supertest |
+| ESLint, @eslint/js, typescript-eslint (dev) | MIT | 9.39.5, 9.39.5, 8.74.0 | https://github.com/eslint/eslint |
+| Prettier (dev) | MIT | 3.10.2 | https://github.com/prettier/prettier |
 
 ## Frontend `web` (Next.js, TypeScript)
 
+Exact versions in `apps/web/package-lock.json` (committed).
+
 | Library | License | Version | Source |
 |---|---|---|---|
-| Next.js | MIT | latest stable at implementation, to pin | https://github.com/vercel/next.js |
-| React, React DOM | MIT | version required by Next.js, to pin | https://github.com/facebook/react |
-| openapi-typescript | MIT | to pin | https://github.com/openapi-ts/openapi-typescript |
-| Recharts (optional, charts in dashboard) | MIT | to pin if used | https://github.com/recharts/recharts |
-| Vitest (or Jest) | MIT | to pin | https://github.com/vitest-dev/vitest |
-| Playwright | Apache-2.0 | to pin | https://github.com/microsoft/playwright |
+| Next.js | MIT | 16.5.0 | https://github.com/vercel/next.js |
+| React, React DOM | MIT | 19.3.1 | https://github.com/facebook/react |
+| sharp + libvips (optional dependency of next, unused: `images.unoptimized`) | Apache-2.0 (sharp), LGPL-3.0-or-later (libvips binaries) | 0.35.6 | https://github.com/lovell/sharp |
+| caniuse-lite (browser data used by the Next.js build) | CC-BY-4.0 (data) | via next | https://github.com/browserslist/caniuse-lite |
+| eslint-config-next (dev) | MIT | 16.5.0 | https://github.com/vercel/next.js |
+| Vitest, Vite (dev) | MIT | 5.1.2, 8.4.1 | https://github.com/vitest-dev/vitest, https://github.com/vitejs/vite |
+| TypeScript, ESLint, Prettier (dev) | Apache-2.0, MIT, MIT | 6.0.3, 9.39.5, 3.10.2 | see api |
+| openapi-typescript | MIT | not used yet (M3) | https://github.com/openapi-ts/openapi-typescript |
+| Recharts (optional) | MIT | not used yet | https://github.com/recharts/recharts |
+
+## End-to-end tests `e2e`
+
+| Tool | License | Version | Source |
+|---|---|---|---|
+| Playwright (@playwright/test) | Apache-2.0 | 1.65.2 | https://github.com/microsoft/playwright |
+| Playwright image (with its browser builds) | Apache-2.0 (image); browsers under their own OSS licenses | `mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3...d2e5` | https://github.com/microsoft/playwright |
 
 ## ML and eval service `ml` (Python)
 
@@ -58,30 +76,38 @@ pgvector adapter, numpy, ONNX Runtime, tokenizers, huggingface_hub) and `ml-cli`
 and CI only: everything below, including PyTorch, transformers, sentence-transformers,
 ranx, pandas, pyarrow). No torch in production.
 
+Exact versions with hashes in `apps/ml/requirements*.lock` (compiled with uv 0.13.13
+from `requirements*.in`, installed with `pip install --require-hashes`).
+
 | Library | License | Version | Source |
 |---|---|---|---|
-| ONNX Runtime (CPU) | MIT | to pin | https://github.com/microsoft/onnxruntime |
-| tokenizers (HF, Rust) | Apache-2.0 | to pin | https://github.com/huggingface/tokenizers |
+| FastAPI | MIT | 0.165.1 (M1) | https://github.com/fastapi/fastapi |
+| Starlette (via FastAPI) | BSD-3-Clause | 1.10.0 | https://github.com/Kludex/starlette |
+| opentelemetry-api (via FastAPI; API only, no SDK or exporter, so a no-op) | Apache-2.0 | 1.46.1 | https://github.com/open-telemetry/opentelemetry-python |
+| Uvicorn | BSD-3-Clause | 0.55.0 (M1) | https://github.com/encode/uvicorn |
+| Pydantic | MIT | 2.14.4 (M1) | https://github.com/pydantic/pydantic |
+| psycopg 3 (+ psycopg-binary, psycopg-pool) | LGPL-3.0-only (OSI approved; used as an unmodified library) | 3.3.9, 3.3.9, 3.3.3 (M1) | https://github.com/psycopg/psycopg |
+| anyio, click, h11, idna, annotated-types, typing-extensions, typing-inspection, annotated-doc | MIT / BSD-3-Clause / PSF-2.0 | see lock | PyPI |
+| pytest (dev) | MIT | 9.2.0 | https://github.com/pytest-dev/pytest |
+| Ruff (dev) | MIT | 0.17.6 | https://github.com/astral-sh/ruff |
+| httpx (dev, for FastAPI's TestClient) | BSD-3-Clause | 0.29.0 | https://github.com/encode/httpx |
+| pyarrow (maintainer tool: fixture builder only, in no image) | Apache-2.0 | 26.0.1 | https://github.com/apache/arrow |
+| uv (lock compilation only) | MIT OR Apache-2.0 | 0.13.13 | https://github.com/astral-sh/uv |
+| pip-audit, pip-licenses (CI only, `requirements-ci.lock`) | Apache-2.0, MIT | 2.10.1, 6.0.1 | https://github.com/pypa/pip-audit, https://github.com/raimon49/pip-licenses |
+| ONNX Runtime (CPU) | MIT | M2 | https://github.com/microsoft/onnxruntime |
+| tokenizers (HF, Rust) | Apache-2.0 | M2 | https://github.com/huggingface/tokenizers |
 | optimum (only if the bge repo has no ONNX export at the pinned revision) | Apache-2.0 | to pin if used | https://github.com/huggingface/optimum |
-| FastAPI | MIT | to pin | https://github.com/fastapi/fastapi |
-| Uvicorn | BSD-3-Clause | to pin | https://github.com/encode/uvicorn |
-| Pydantic, pydantic-settings | MIT | v2, to pin | https://github.com/pydantic/pydantic |
-| psycopg 3 | LGPL-3.0 (OSI approved; used as an unmodified library) | to pin | https://github.com/psycopg/psycopg |
-| pgvector (Python adapter) | MIT | to pin | https://github.com/pgvector/pgvector-python |
-| PyTorch (CPU wheels) | BSD-3-Clause | to pin (CPU index download.pytorch.org/whl/cpu) | https://github.com/pytorch/pytorch |
-| transformers | Apache-2.0 | to pin (must support ModernBERT for granite r2) | https://github.com/huggingface/transformers |
-| sentence-transformers | Apache-2.0 | to pin | https://github.com/UKPLab/sentence-transformers |
-| huggingface_hub | Apache-2.0 | to pin (anonymous downloads, no token) | https://github.com/huggingface/huggingface_hub |
-| pyarrow | Apache-2.0 | to pin | https://github.com/apache/arrow |
-| pandas | BSD-3-Clause | to pin | https://github.com/pandas-dev/pandas |
-| numpy | BSD-3-Clause | to pin | https://github.com/numpy/numpy |
-| ranx | MIT | to pin | https://github.com/AmenRa/ranx |
-| httpx | BSD-3-Clause | to pin | https://github.com/encode/httpx |
-| Typer (CLI) | MIT | to pin | https://github.com/fastapi/typer |
-| bm25s (optional, eval-only reference, open question 10) | MIT | to pin if used | https://github.com/xhluca/bm25s |
-| pytest | MIT | to pin | https://github.com/pytest-dev/pytest |
-| Ruff | MIT | to pin | https://github.com/astral-sh/ruff |
-| mypy | MIT | to pin | https://github.com/python/mypy |
+| pgvector (Python adapter) | MIT | M2 | https://github.com/pgvector/pgvector-python |
+| PyTorch (CPU wheels) | BSD-3-Clause | M2 (CPU index download.pytorch.org/whl/cpu) | https://github.com/pytorch/pytorch |
+| transformers | Apache-2.0 | M2 (must support ModernBERT for granite r2) | https://github.com/huggingface/transformers |
+| sentence-transformers | Apache-2.0 | M2 | https://github.com/UKPLab/sentence-transformers |
+| huggingface_hub | Apache-2.0 | M2 (anonymous downloads, no token) | https://github.com/huggingface/huggingface_hub |
+| pandas | BSD-3-Clause | M2 | https://github.com/pandas-dev/pandas |
+| numpy | BSD-3-Clause | M2 | https://github.com/numpy/numpy |
+| ranx | MIT | M2 | https://github.com/AmenRa/ranx |
+| Typer (CLI) | MIT | not used: the CLI uses argparse (stdlib) | https://github.com/fastapi/typer |
+| bm25s (eval-only reference) | MIT | to pin in M3 | https://github.com/xhluca/bm25s |
+| mypy | MIT | not used yet | https://github.com/python/mypy |
 
 ## Models (weights from the Hugging Face Hub, downloaded anonymously, pinned by commit)
 
@@ -99,7 +125,7 @@ ranx, pandas, pyarrow). No torch in production.
 
 | Dataset | Use | License | Pin | Source |
 |---|---|---|---|---|
-| HotpotQA, `distractor` config, validation split | corpus, questions, gold labels | CC BY-SA 4.0 | dataset repo commit, to pin | https://huggingface.co/datasets/hotpotqa/hotpot_qa, project page https://hotpotqa.github.io |
+| HotpotQA, `distractor` config, validation split | corpus, questions, gold labels | CC BY-SA 4.0 | revision `1908d6afbbead072334abe2965f91bd2709910ab`, file `distractor/validation-00000-of-00001.parquet`, sha256 `c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6`. M1 used it once to build the committed `ci` fixture (`data/fixtures/ci/`) | https://huggingface.co/datasets/hotpotqa/hotpot_qa, project page https://hotpotqa.github.io |
 | Wikipedia text (inside HotpotQA paragraphs) | corpus text | CC BY-SA (Wikipedia terms) | via HotpotQA | https://en.wikipedia.org |
 | kubernetes/website docs (stretch only) | second corpus | CC BY 4.0 (docs content) | commit, to pin if used | https://github.com/kubernetes/website |
 
@@ -115,21 +141,29 @@ CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
 | GitHub Container Registry (public images; hosting exception, deploy-time only, ADR-023) | service | n/a | https://ghcr.io |
 | GitHub Releases (release bundles of CC BY-SA data; hosting exception, deploy-time only, ADR-022) | service | n/a | https://docs.github.com/repositories/releasing-projects-on-github |
 | llama-bench (part of llama.cpp, `full` image variant; VPS measurement only) | MIT | same build as llama-server | https://github.com/ggml-org/llama.cpp |
-| actions/checkout, setup-node, setup-python, cache | MIT | pin to major or SHA | https://github.com/actions |
-| docker/build-push-action, setup-buildx-action | Apache-2.0 | pin to major or SHA | https://github.com/docker |
-| Trivy | Apache-2.0 | to pin | https://github.com/aquasecurity/trivy |
-| gitleaks | MIT | to pin | https://github.com/gitleaks/gitleaks |
-| pip-audit | Apache-2.0 | to pin | https://github.com/pypa/pip-audit |
-| pip-licenses | MIT | to pin | https://github.com/raimon49/pip-licenses |
-| license-checker | BSD-3-Clause | to pin | https://github.com/davglass/license-checker |
-| k6 | AGPL-3.0 | to pin | https://github.com/grafana/k6 |
+| actions/checkout, setup-node, setup-python, upload-artifact | MIT | v7.0.1, v7.2.0, v7.1.0, v7.0.2, pinned by commit SHA in `ci.yml` | https://github.com/actions |
+| docker/build-push-action, setup-buildx-action | Apache-2.0 | not used in M1 (`docker compose build`) | https://github.com/docker |
+| Trivy | Apache-2.0 | 0.77.0, image `aquasec/trivy@sha256:6c905f47...4a36` | https://github.com/aquasecurity/trivy |
+| gitleaks | MIT | v8.30.1, image `zricethezav/gitleaks@sha256:c00b6bd0...b7f` (binary, no license key) | https://github.com/gitleaks/gitleaks |
+| actionlint (local workflow validation) | MIT | 1.7.12, image `rhysd/actionlint@sha256:b1934ee5...5667` | https://github.com/rhysd/actionlint |
+| pip-audit | Apache-2.0 | 2.10.1 | https://github.com/pypa/pip-audit |
+| pip-licenses | MIT | 6.0.1 | https://github.com/raimon49/pip-licenses |
+| license-checker | BSD-3-Clause | not used: npm licenses are covered by `trivy fs` (license scanner) over installed node_modules | https://github.com/davglass/license-checker |
+| Dependabot (GitHub, free) | service | `.github/dependabot.yml` | https://docs.github.com/code-security/dependabot |
+| k6 | AGPL-3.0 | to pin (M5) | https://github.com/grafana/k6 |
 
 ## Flags and uncertainties
 
 - CC BY-SA 4.0 and CC BY 4.0 are open data licenses, not OSI software licenses. They are
   allowed here (open, no key, no signup). ShareAlike applies to redistributed data
   (fixtures, DB dumps), not to the project code.
-- psycopg 3 is LGPL-3.0: fine for use as a dependency; noted for completeness.
+- LGPL (psycopg 3, and the libvips binaries of sharp, an unused optional dependency of
+  next): OSI-approved, used unmodified as dynamically linked libraries. Trivy classifies
+  LGPL as "restricted"; `trivy.yaml` lists these licenses as accepted, with this reason.
+- caniuse-lite (used by the Next.js build) is CC-BY-4.0 data, not code.
+- FastAPI 0.165 depends on `opentelemetry-api`: the API package only, no SDK and no
+  exporter are installed, so it is a no-op and sends nothing.
+- Next.js telemetry is disabled (`NEXT_TELEMETRY_DISABLED=1`) in the image build and CI.
 - k6 is AGPL-3.0: used as a standalone tool only, no obligation for project code.
 - HHEM requires `trust_remote_code=True`: pin the commit and review the code; eval only.
 - Exact parameter counts of the granite reranker r2 and HHEM are to be read from the model

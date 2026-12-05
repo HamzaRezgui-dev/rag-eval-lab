@@ -551,3 +551,69 @@ Numbers marked "est." are estimates, not measurements.
   eval on `gen200` for both models gives a "model size vs EM/F1 vs latency" result either
   way; `n_tokens_gen` recomputed with the chosen generator's tokenizer.
 - Revisit when: M4 (dev, with VPS limits) and M5 (VPS) measurements are in.
+
+## ADR-029: Ingest runs in an `ops` one-shot, not in the serving `ml` container
+- Date: 2026-12-05
+- Status: Accepted (M1, builder); changes the M1 acceptance command in plan.md
+- Context: plan.md M1 says `docker compose run --rm ml ingest --subset ci`. The same plan
+  (system design, ADR-015 amended, threat model DB-1/DB-5) says the serving `ml` process
+  holds a read-only role only. `docker compose run ml` inherits the `ml` service's
+  environment, so ingest there would need write credentials in the serving container.
+- Options considered:
+  1. Give `ml` the write role too. Pros: the plan's command works as written. Cons:
+     write credentials in the public request path, against DB-1 and DB-5.
+  2. Separate `ops` one-shot service (same image, `ops` role, profile `tools`). Pros:
+     matches the system design's `ops` one-shot, least privilege holds. Cons: the
+     command becomes `docker compose run --rm ops ingest --subset ci`.
+- Decision: Option 2.
+- Why: the security rule is the more fundamental one; the command is a one-word change.
+- Consequences: README, Makefile and CI use `ops`. In M2 `ops` needs egress for the
+  dataset download (today it sits on the internal network only).
+- Revisit when: never for the role split; the service name can change if Coolify needs it.
+
+## ADR-030: Thin `db` image (upstream pgvector + role init script), not a bind mount
+- Date: 2026-12-05
+- Status: Accepted (M1, builder)
+- Context: roles and their passwords must exist before `migrate` runs as `rag_owner`.
+  Creating roles needs superuser, so it belongs in the image's first-boot init. ADR-023
+  ships images from GHCR, where a bind mount of a repo file would not exist.
+- Options considered:
+  1. Upstream image + bind-mounted `db/init`. Pros: no build. Cons: needs the repo on
+     the VPS; differs between local and prod.
+  2. `FROM pgvector/pgvector@digest` + `COPY` of the init script. Pros: identical
+     everywhere, still upstream Postgres. Cons: one more image to build and scan.
+- Decision: Option 2. Postgres settings stay `command:` flags in compose (system design).
+  The image also applies OS security updates, deletes `gosu` (the container always runs
+  as `postgres`, so it is never needed) and sets `USER postgres`.
+- Consequences: CI builds and scans `db` like the other images.
+- Revisit when: the upstream image gains a supported way to run init SQL from env.
+
+## ADR-031: Framework versions: NestJS 11, TypeScript 6.0
+- Date: 2026-12-05
+- Status: Accepted (M1, builder)
+- Context: the latest releases at implementation time were NestJS 12.6 (ESM-only) and
+  TypeScript 7.0 (native compiler). The plan calls for Jest (NestJS default).
+- Options considered:
+  1. NestJS 12 + Vitest, TS 7. Pros: newest. Cons: ESM-only Nest needs an ESM test setup;
+     ts-jest (`<7`), typescript-eslint (`<6.1`) and Nest CLI (`~6.0`) do not support TS 7.
+  2. NestJS 11.2.12 (CommonJS, still maintained) + Jest, TypeScript 6.0.3. Pros: boring,
+     every tool supports it; matches the BOM's "11.x". Cons: one major behind.
+- Decision: Option 2, all versions exact in lockfiles; Dependabot proposes upgrades.
+- Revisit when: ts-jest and typescript-eslint support TS 7, or NestJS 11 leaves support.
+
+## M1 implementation notes (small choices, no ADR needed)
+- `question` is unique on `(corpus_id, external_id)`, not on `external_id` alone, so two
+  subsets can coexist in one database without conflicts.
+- "Active corpus" = the most recently created corpus (`max(corpus.id)`), until M2/M5 add
+  `corpus.status` and release schemas.
+- `POST /api/search` accepts an optional `questionId` (same field as `/api/ask`) so ml
+  returns gold flags with the results (system design 5.3). `GET /api/questions/:id` is
+  implemented in M1 because the UI needs the gold titles to name missed paragraphs.
+- Rate limits (threat model DOS-1/DOS-5): search 30/min per client, reads 120/min,
+  requests without `X-Client-IP` share one bucket of 10/min. All env-tunable.
+- CSP uses the per-request nonce pattern of the pinned Next.js 16.5 (`proxy.ts`), so no
+  `'unsafe-inline'` for scripts; `style-src 'self' 'unsafe-inline'` as the threat model allows.
+- Images apply OS package updates at build time (`apt-get upgrade` / `apk upgrade`) and
+  remove npm/corepack from the Node runtimes. Trade-off: rebuilds are not bit-for-bit
+  reproducible; in exchange, fixed CVEs do not wait for upstream digests.
+- LGPL (psycopg, libvips) is accepted in `trivy.yaml` with the reason; see oss-bom.md.

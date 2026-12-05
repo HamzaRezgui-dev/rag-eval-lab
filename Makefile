@@ -1,0 +1,49 @@
+# Developer shortcuts. Same commands as CI (.github/workflows/ci.yml).
+# Needs Docker Engine >= 24 with Compose v2, and Node 24 for the api/web targets.
+DOCKER ?= docker
+COMPOSE ?= $(DOCKER) compose
+WEB_PORT ?= 3000
+
+.PHONY: up down ingest health test test-ml test-api test-web e2e lint build compare-fts
+
+up: ## build and start the stack (web on http://localhost:3000)
+	$(COMPOSE) up -d --build --wait
+
+down: ## stop everything and delete the database volume
+	$(COMPOSE) --profile tools --profile test --profile e2e down -v
+
+ingest: ## load the committed HotpotQA ci fixture (ops role)
+	$(COMPOSE) run --rm ops ingest --subset ci
+
+health: ## /health of every service
+	curl -fsS http://127.0.0.1:$(WEB_PORT)/healthz
+	curl -fsS http://127.0.0.1:$(WEB_PORT)/api/health
+	$(COMPOSE) exec -T api node -e "fetch('http://127.0.0.1:3001/health').then(async r => console.log(r.status, await r.text()))"
+	$(COMPOSE) exec -T ml python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/health').read().decode())"
+	$(COMPOSE) exec -T db pg_isready -U postgres -d rag
+
+test: test-ml test-api test-web ## all unit and integration tests
+
+test-ml: ## pytest unit + integration (real Postgres, migrated from scratch)
+	$(COMPOSE) --profile test run --rm --build ml-test
+
+test-api: ## Jest unit + supertest e2e (ml and db faked)
+	cd apps/api && npm ci && npm test && npm run test:e2e
+
+test-web: ## Vitest unit
+	cd apps/web && npm ci && npm test
+
+e2e: ## Playwright against the running stack (run `make up ingest` first)
+	$(COMPOSE) --profile e2e run --rm --build e2e
+
+lint: ## ruff, eslint, prettier, tsc
+	$(COMPOSE) --profile test run --rm --build --no-deps --entrypoint ruff ml-test check .
+	$(COMPOSE) --profile test run --rm --no-deps --entrypoint ruff ml-test format --check .
+	cd apps/api && npm ci && npm run lint && npm run typecheck
+	cd apps/web && npm ci && npm run lint && npm run typecheck
+
+build: ## build all images
+	$(COMPOSE) build db migrate ml api web
+
+compare-fts: ## AND vs OR FTS comparison on the ingested questions
+	$(COMPOSE) exec -T ml python -m rag_eval_ml compare-fts --k 10
