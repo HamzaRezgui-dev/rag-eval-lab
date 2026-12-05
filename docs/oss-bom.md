@@ -5,8 +5,14 @@ Versions marked "to pin at implementation" must be pinned to an exact version (o
 hash / image digest) when the dependency is added, and this file updated.
 Verify each license again at implementation time; flags are listed at the bottom.
 
-License scan in CI: `license-checker` (npm), `pip-licenses` (Python),
-`trivy fs --scanners license .`.
+License and vulnerability scans in CI, and what each one covers:
+- npm (api, web): `trivy fs` (vulnerabilities + licenses, from the lockfiles and the
+  installed node_modules) and `npm audit --omit=dev`.
+- Python (ml): `pip-audit` (vulnerabilities, from the hash-locked requirements) and
+  `pip-licenses` (licenses, allowlist). `trivy fs` does not cover the Python
+  dependencies here: it does not read uv-compiled `requirements*.lock` files.
+- Images: `trivy image` on all five built images (OS packages and bundled binaries).
+- `license-checker` is not used (Trivy covers npm licenses).
 
 ## Runtime services and infrastructure
 

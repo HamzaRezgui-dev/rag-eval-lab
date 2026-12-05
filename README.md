@@ -72,6 +72,10 @@ docker compose exec -T db pg_isready -U postgres -d rag
 Ingest runs in the `ops` one-shot, not in the serving `ml` container: the serving
 processes hold read-only database roles only (ADR-015 amended, threat model DB-1).
 
+Role passwords are set once, when the database volume is first initialized. Changing
+them in `.env` later does not change the roles; `make down` (which deletes the volume)
+followed by `make up ingest` re-initializes everything with the new values.
+
 CPU pinning: `ml` is pinned to core 0 like on the VPS. Set `ML_CPUSET` in `.env` to any
 core list valid on your machine (for example `0-3`).
 
