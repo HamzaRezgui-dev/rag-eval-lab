@@ -350,18 +350,18 @@ describe('GET /api/questions', () => {
 
 describe('health and unknown routes', () => {
   it('/health is 200 with deps when db is up', async () => {
-    const res = await request(app.getHttpServer()).get('/health');
+    const res = await request(app.getHttpServer()).get('/health').set('x-client-ip', freshIp());
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok', deps: { db: 'ok', ml: 'ok', llm: 'not_configured' } });
   });
 
   it('/health is 503 when db is down, ml down is reported but not fatal', async () => {
     dbUp = false;
-    let res = await request(app.getHttpServer()).get('/health');
+    let res = await request(app.getHttpServer()).get('/health').set('x-client-ip', freshIp());
     expect(res.status).toBe(503);
     dbUp = true;
     mlMode = 'down';
-    res = await request(app.getHttpServer()).get('/health');
+    res = await request(app.getHttpServer()).get('/health').set('x-client-ip', freshIp());
     expect(res.status).toBe(200);
     expect(res.body.deps.ml).toBe('down');
   });
@@ -510,7 +510,7 @@ describe('health vs liveness (system-design 7.2)', () => {
   it('/health answers 503 within its 500 ms budget when the db hangs', async () => {
     dbHang = true;
     const t0 = Date.now();
-    const res = await request(app.getHttpServer()).get('/health');
+    const res = await request(app.getHttpServer()).get('/health').set('x-client-ip', freshIp());
     expect(res.status).toBe(503);
     expect(res.body).toEqual({
       status: 'degraded',
@@ -521,7 +521,7 @@ describe('health vs liveness (system-design 7.2)', () => {
 
   it('/health reports a hanging ml as down and stays 200', async () => {
     mlMode = 'hang';
-    const res = await request(app.getHttpServer()).get('/health');
+    const res = await request(app.getHttpServer()).get('/health').set('x-client-ip', freshIp());
     expect(res.status).toBe(200);
     expect(res.body.deps.ml).toBe('down');
   });
@@ -607,11 +607,34 @@ describe('rate-limit windows and buckets, with a controlled clock (DOS-1)', () =
     clock += 120_000;
   });
 
-  it('never rate-limits /health and /health/live (Docker health checks)', async () => {
+  it('never rate-limits /health/live (Docker HEALTHCHECK); /health gets the read limit (S2)', async () => {
     for (let i = 0; i < 40; i++) {
       expect((await request(app.getHttpServer()).get('/health/live')).status).toBe(200);
     }
-    expect((await request(app.getHttpServer()).get('/health')).status).toBe(200);
+    const ip = freshIp();
+    const ready = () => request(app.getHttpServer()).get('/health').set('x-client-ip', ip);
+    for (let i = 0; i < 120; i++) expect((await ready()).status).toBe(200);
+    const blocked = await ready();
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.code).toBe('rate_limited');
+    clock += 120_000;
+  });
+
+  it('clients without X-Client-IP share ONE bucket across routes (N3)', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) statuses.push((await search(q, null)).status);
+    for (let i = 0; i < 3; i++) {
+      statuses.push((await request(app.getHttpServer()).get('/api/questions')).status);
+    }
+    for (let i = 0; i < 3; i++)
+      statuses.push((await request(app.getHttpServer()).get('/health')).status);
+    expect(statuses).toEqual(Array(10).fill(200));
+    // 11th request, on yet another route: still the same exhausted bucket
+    expect((await request(app.getHttpServer()).get(`/api/questions/${QID}`)).status).toBe(429);
+    expect((await search(q, null)).status).toBe(429);
+    // a known client is unaffected
+    expect((await search(q)).status).toBe(200);
+    clock += 120_000;
   });
 
   it('rejected requests (400) still count against the limit', async () => {

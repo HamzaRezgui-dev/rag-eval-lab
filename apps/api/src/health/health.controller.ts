@@ -20,7 +20,6 @@ async function within<T>(ms: number, p: Promise<T>): Promise<T> {
   }
 }
 
-@SkipThrottle()
 @Controller('health')
 export class HealthController {
   constructor(
@@ -29,13 +28,16 @@ export class HealthController {
     @Inject(FETCH) private readonly fetchFn: FetchFn,
   ) {}
 
-  /** Liveness: no dependencies (Docker HEALTHCHECK). */
+  /** Liveness: no dependencies, never throttled (Docker HEALTHCHECK uses it). */
+  @SkipThrottle()
   @Get('live')
   live() {
     return { status: 'ok' };
   }
 
-  /** Readiness: 200 only if db answers within 500 ms; ml reported, not fatal. */
+  /** Readiness: 200 only if db answers within 500 ms; ml reported, not fatal.
+   * Public through web's /api/health, and it costs a pool connection, so it gets the
+   * normal read limit (S2). */
   @Get()
   async health(@Res({ passthrough: true }) res: Response) {
     const db = await within(500, this.pool.query('SELECT 1'))

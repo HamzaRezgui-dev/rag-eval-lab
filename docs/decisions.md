@@ -617,3 +617,11 @@ Numbers marked "est." are estimates, not measurements.
   remove npm/corepack from the Node runtimes. Trade-off: rebuilds are not bit-for-bit
   reproducible; in exchange, fixed CVEs do not wait for upstream digests.
 - LGPL (psycopg, libvips) is accepted in `trivy.yaml` with the reason; see oss-bom.md.
+- Readiness `/health` is throttled (review S2): it is public through web's `/api/health`
+  and each call takes a database pool connection (pool max 4), so it gets the normal read
+  limit (120/min per client). Only liveness `/health/live` skips the throttler; it is what
+  the Docker HEALTHCHECK calls. Kept `/api/health` in the web allowlist because the UI is
+  meant to show readiness banners (system design 7.2). Rejected: removing it from the
+  allowlist, which would hide readiness from the UI for no gain once it is rate limited.
+- Clients without a usable `X-Client-IP` share one bucket across all routes (review N3,
+  `generateKey` override); known clients keep per-route buckets.

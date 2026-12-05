@@ -17,4 +17,12 @@ export class ClientIpThrottlerGuard extends ThrottlerGuard {
   protected override getTracker(req: Record<string, unknown>): Promise<string> {
     return Promise.resolve(requestClientKey(req as unknown as Request));
   }
+
+  /** Clients without a usable X-Client-IP share ONE bucket across all routes (DOS-1):
+   * the default key is per route, which would multiply the strict limit by the number
+   * of routes. Known clients keep a per-route bucket. */
+  protected override generateKey(context: ExecutionContext, suffix: string, name: string): string {
+    if (suffix === UNKNOWN_CLIENT) return `${UNKNOWN_CLIENT}:${name}`;
+    return super.generateKey(context, suffix, name);
+  }
 }
