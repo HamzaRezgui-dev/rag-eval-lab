@@ -4,11 +4,11 @@ import type { Request } from 'express';
 import { isUnknownClient } from '../common/client-ip.guard';
 import { ApiError } from '../common/errors';
 import { requestIdOf } from '../common/request-id';
-import { APP_CONFIG, OFFLINE_ONLY_CONFIGS, loadConfig, type AppConfig } from '../config';
+import { APP_CONFIG, OFFLINE_ONLY_CONFIGS, runtimeConfig, type AppConfig } from '../config';
 import { MlClient, type SearchResponse } from './ml.client';
 import { SearchDto } from './search.dto';
 
-const limits = loadConfig();
+const limits = runtimeConfig;
 
 @Controller('api')
 export class SearchController {

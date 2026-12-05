@@ -37,3 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     unknownClientLimitPerMin: int(env.UNKNOWN_CLIENT_LIMIT_PER_MIN, 10),
   };
 }
+
+/** The one config instance read from the environment at startup. Everything (DI via
+ * APP_CONFIG, throttler limits, decorators, main.ts) uses this object. */
+export const runtimeConfig: AppConfig = loadConfig();

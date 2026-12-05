@@ -5,15 +5,13 @@ import { LoggerModule } from 'nestjs-pino';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { ClientIpThrottlerGuard, isUnknownClient } from './common/client-ip.guard';
 import { loggerParams } from './common/logging';
-import { APP_CONFIG, loadConfig } from './config';
+import { APP_CONFIG, runtimeConfig as config } from './config';
 import { DbModule } from './db/db.module';
 import { HealthController } from './health/health.controller';
 import { QuestionsController } from './questions/questions.controller';
 import { QuestionsRepository } from './questions/questions.repository';
 import { FETCH, MlClient } from './search/ml.client';
 import { SearchController } from './search/search.controller';
-
-const config = loadConfig();
 
 @Module({
   imports: [
