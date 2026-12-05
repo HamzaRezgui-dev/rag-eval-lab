@@ -19,6 +19,7 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
   # Scanner images pinned by digest (run as containers, no third-party actions).
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  NODE_IMAGE: node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 
 jobs:
@@ -137,6 +138,20 @@ jobs:
         run: docker compose up -d --build --wait --wait-timeout 180
       - name: Ingest ci fixture
         run: docker compose run --rm ops ingest --subset ci
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - name: api integration tests (real repository SQL as api_ro)
+        # npm ci on the runner (the backend network has no internet), then Jest runs in
+        # the pinned Node image attached to the internal network, next to db.
+        run: |
+          (cd apps/api && npm ci)
+          docker run --rm --network rag-eval-lab_backend \
+            -e PGHOST=db -e PGDATABASE=rag -e PGUSER=api_ro -e PGPASSWORD="$API_RO_PASSWORD" \
+            -v "$PWD/apps/api:/app" -w /app "$NODE_IMAGE" \
+            npx jest --config test/jest-int.config.js
       - name: Health checks
         run: |
           curl -fsS http://127.0.0.1:3000/healthz
