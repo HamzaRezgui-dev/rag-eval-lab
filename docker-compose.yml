@@ -4,7 +4,13 @@
 #
 #   cp .env.example .env
 #   docker compose up --build
-#   docker compose run --rm ops ingest --subset ci
+#   docker compose run --rm --no-deps ops ingest --subset ci
+#
+# M2 batch path (dev machine; README "Dense retrieval and eval"):
+#   docker compose --profile tools run --rm fetch            # pinned files, sha256-checked
+#   docker compose --profile tools run --rm --no-deps ml-cli ingest --subset dev2000
+#   docker compose --profile tools run --rm --no-deps ml-cli embed --embedder bge --subset dev2000
+#   docker compose --profile tools run --rm --no-deps ml-cli eval retrieval --config fts --subset dev2000
 #
 # Limits mirror the VPS budget (plan.md section 10). Each service gets only the
 # credentials it needs (DB-5).
@@ -26,6 +32,10 @@ x-ml-build: &ml-build
   target: runtime
   additional_contexts:
     fixtures: ./data/fixtures
+    eval: ./eval
+  args:
+    # git describe --always --dirty --abbrev=40; recorded in eval runs as code_version.
+    CODE_VERSION: ${CODE_VERSION:-unknown}
 
 services:
   db:
@@ -196,6 +206,63 @@ services:
     restart: "no"
     logging: *logging
 
+  # Downloads the pinned dataset, models and tokenizers and verifies size and sha256
+  # (threat model SC-4). Egress only: no database credentials, not on `backend`.
+  #   docker compose --profile tools run --rm fetch [--what dataset bge granite gen-tokenizer]
+  fetch:
+    build: *ml-build
+    image: rag-eval-lab/ml:dev
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    profiles: [tools]
+    environment:
+      MODELS_DIR: /cache
+    entrypoint: ["python", "-m", "rag_eval_ml", "fetch"]
+    command: ["--what", "all"]
+    volumes:
+      - models:/cache
+    mem_limit: 256m
+    networks: [egress]
+    restart: "no"
+    logging: *logging
+
+  # ml-cli (ADR-032): torch image for ingest of the downloaded dataset, embedding and
+  # eval. Dev machine and CI only, never deployed. Writes as `ops`, has no egress, and
+  # reads the model cache read-only (every file is sha256-checked again before use).
+  # Reports go to ./eval/reports; run with CLI_UID/CLI_GID = your uid/gid so the files
+  # are yours.
+  ml-cli:
+    build:
+      <<: *ml-build
+      target: cli
+    image: rag-eval-lab/ml-cli:dev
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    profiles: [tools]
+    user: "${CLI_UID:-10001}:${CLI_GID:-10001}"
+    environment:
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: ops
+      PGPASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD in .env}
+      MODELS_DIR: /cache
+      REPORT_DIR: /reports
+      HOST_LABEL: ${HOST_LABEL:-dev machine}
+      EMBED_THREADS: ${EMBED_THREADS:-0}
+    volumes:
+      - models:/cache:ro
+      - ./eval/reports:/reports
+    mem_limit: 3g
+    memswap_limit: 3g
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [backend]
+    restart: "no"
+    logging: *logging
+
   # Test runners (not part of the app). Same commands locally and in CI.
   ml-test:
     build:
@@ -235,6 +302,10 @@ networks:
   edge: {}
   backend:
     internal: true
+  # Outbound only, for `fetch` (Hugging Face Hub). No service on it holds credentials.
+  egress: {}
 
 volumes:
   pgdata: {}
+  # Pinned dataset, model and tokenizer files (sha256-checked on every load).
+  models: {}
