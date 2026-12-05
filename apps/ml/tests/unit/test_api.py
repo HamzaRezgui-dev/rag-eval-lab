@@ -1,0 +1,165 @@
+from dataclasses import replace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from rag_eval_ml.api.app import create_app
+from rag_eval_ml.config import Settings
+from rag_eval_ml.retrieval.fts import Hit
+from rag_eval_ml.retrieval.pg import DatabaseUnavailableError
+
+QID = "5adde3a45542997545bbbdc2"
+
+
+class FakeRetriever:
+    def __init__(self, db_ok=True, raise_exc=None):
+        self.db_ok = db_ok
+        self.raise_exc = raise_exc
+        self.calls = []
+
+    def ping(self):
+        return self.db_ok
+
+    def search(self, query, k, question_id):
+        self.calls.append((query, k, question_id))
+        if self.raise_exc:
+            raise self.raise_exc
+        hits = [
+            Hit(chunk_id=7, rank=1, score=0.5, title="Delmer Daves", text="t", sentences=["t"]),
+            Hit(chunk_id=3, rank=2, score=0.2, title="Other", text="u", sentences=["u"]),
+        ][:k]
+        gold = {7: [0]} if question_id else None
+        return hits, gold, {"fts": 1.0}
+
+
+@pytest.fixture
+def fake():
+    return FakeRetriever()
+
+
+@pytest.fixture
+def client(fake):
+    with TestClient(create_app(Settings.from_env(), retriever=fake)) as c:
+        yield c
+
+
+def test_retrieve_returns_ranked_results_with_license(client):
+    r = client.post("/retrieve", json={"query": "Delmer Daves director", "config": "fts", "k": 2})
+    assert r.status_code == 200
+    body = r.json()
+    assert [x["chunkId"] for x in body["results"]] == [7, 3]
+    assert "gold" not in body["results"][0]
+    assert body["license"]["spdx"] == "CC-BY-SA-4.0"
+    assert set(body["timingsMs"]) == {"fts", "total"}
+
+
+def test_retrieve_with_question_id_marks_gold(client):
+    r = client.post("/retrieve", json={"query": "q?", "config": "fts", "questionId": QID})
+    results = r.json()["results"]
+    assert results[0]["gold"] == {"isGold": True, "sentIds": [0]}
+    assert results[1]["gold"] == {"isGold": False, "sentIds": []}
+
+
+def test_query_is_normalized_before_retrieval(client, fake):
+    client.post("/retrieve", json={"query": " a\x00b \n c ", "config": "fts"})
+    assert fake.calls[-1][0] == "ab c"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"query": "x", "config": "fts", "k": 21},
+        {"query": "x", "config": "fts", "k": 0},
+        {"query": "x", "config": "bm25"},
+        {"query": "", "config": "fts"},
+        {"query": "x", "config": "fts", "candidates": 101},
+        {"query": "x", "config": "fts", "questionId": "../../etc"},
+        {"query": "x", "config": "fts", "unknown": 1},
+    ],
+)
+def test_invalid_requests_get_422_without_echoing_input(client, payload):
+    r = client.post("/retrieve", json=payload)
+    assert r.status_code == 422
+    assert r.json() == {"code": "invalid_request", "message": "Request validation failed."}
+
+
+def test_secret_marker_is_not_echoed_in_errors(client):
+    r = client.post("/retrieve", json={"query": "MARKER-123", "config": "fts", "k": 99})
+    assert "MARKER-123" not in r.text
+
+
+def test_too_long_query_after_normalization(client):
+    r = client.post("/retrieve", json={"query": "😀" * 200, "config": "fts"})
+    assert r.status_code == 422 and r.json()["code"] == "query_too_long"
+
+
+@pytest.mark.parametrize(
+    ("config", "code"),
+    [
+        ("dense", "config_unavailable"),
+        ("hybrid", "config_unavailable"),
+        ("hybrid_rerank", "config_offline_only"),
+        ("dense:granite", "config_offline_only"),
+    ],
+)
+def test_non_live_configs(client, config, code):
+    r = client.post("/retrieve", json={"query": "x", "config": config})
+    assert r.status_code == 422 and r.json()["code"] == code
+
+
+def test_docs_and_openapi_are_disabled(client):
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404
+
+
+def test_health_reports_db_state():
+    with TestClient(create_app(Settings.from_env(), retriever=FakeRetriever(db_ok=False))) as c:
+        r = c.get("/health")
+        assert r.status_code == 503 and r.json()["db"] is False
+        assert c.get("/health/live").status_code == 200
+    with TestClient(create_app(Settings.from_env(), retriever=FakeRetriever())) as c:
+        assert c.get("/health").json() == {"status": "ok", "modelsLoaded": [], "db": True}
+
+
+def test_db_unavailable_maps_to_503_with_retry_after():
+    fake = FakeRetriever(raise_exc=DatabaseUnavailableError())
+    with TestClient(create_app(Settings.from_env(), retriever=fake)) as c:
+        r = c.post("/retrieve", json={"query": "x", "config": "fts"})
+        assert r.status_code == 503 and r.headers["retry-after"] == "5"
+
+
+def test_unexpected_errors_are_generic_500():
+    fake = FakeRetriever(raise_exc=RuntimeError("SELECT secret FROM somewhere"))
+    with TestClient(
+        create_app(Settings.from_env(), retriever=fake), raise_server_exceptions=False
+    ) as c:
+        r = c.post("/retrieve", json={"query": "x", "config": "fts"})
+        assert r.status_code == 500
+        assert r.json() == {"code": "internal_error", "message": "Internal error."}
+
+
+def test_lane_busy_maps_to_503_with_retry_after():
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+
+    class Blocking(FakeRetriever):
+        def search(self, query, k, question_id):
+            started.set()
+            release.wait(5)
+            return super().search(query, k, question_id)
+
+    settings = replace(Settings.from_env(), lane_max_waiting=0, lane_max_wait_s=0.05)
+    with TestClient(create_app(settings, retriever=Blocking())) as c:
+        first = {}
+        t = threading.Thread(
+            target=lambda: first.update(r=c.post("/retrieve", json={"query": "x", "config": "fts"}))
+        )
+        t.start()
+        assert started.wait(5)
+        r = c.post("/retrieve", json={"query": "y", "config": "fts"})
+        release.set()
+        t.join(5)
+        assert r.status_code == 503
+        assert r.json()["code"] == "busy" and r.headers["retry-after"] == "1"
+        assert first["r"].status_code == 200
