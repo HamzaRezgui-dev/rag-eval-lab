@@ -1,0 +1,41 @@
+# Retrieval run `dense:granite` on `dev2000`
+
+- run id: `d7fd2e69-6f6b-4945-ae2b-b98f070207d0`
+- config: `dense:granite` (dense, HNSW m=16 ef_construction=64, ef_search 200 (ADR-035))
+- config_hash: `79aef98ec21d8f8ab58dc2cecb67c95dee1bd57c4c70e82791c951fdd18ef9fb`
+- search mode: `hnsw`, ef_search 200
+- depth: 100 (MRR@100); ranked lists stored to 20
+- corpus: id 1, 19327 chunks, corpus_hash `8e714d25983f759a910ce21cb930f21031d3fd71a8f7366dd549e2747cb96e99`
+- questions: 2000
+- code_version: `47c064b7400f8f2aaac2c38a28c76cf7c58339c5`
+- model_revisions: `{'dataset': {'hotpotqa': '1908d6afbbead072334abe2965f91bd2709910ab'}, 'granite-embedding-small-english-r2': {'hf_repo': 'ibm-granite/granite-embedding-small-english-r2', 'hf_revision': '2ab6fa8ea2d674564defd37171ae19079b864b33', 'artifact': 'model.safetensors', 'artifact_sha256': 'dcbfaf2ee50d358763cbc0c08e5b045ecbf6aeb02dc0e86ffb910029bf9ebb5f', 'runtime': 'torch-fp32'}}`
+- embeddings_hashes: `{'granite-embedding-small-english-r2': {'embeddings_hash': '94ef29325ef5b1985c2f895357eb5cc8fa04b30475300f307f44f803e961f5cc', 'question_embeddings_hash': 'bd1eea5a1f85b6714e47d06c97181225329a502b538caf9dd0bb68d88a52dade', 'index_params': {'m': 16, 'ef_construction': 64}}}`
+- host: `{'label': 'dev machine', 'cpu_model': 'AMD Ryzen 7 7700 8-Core Processor', 'logical_cpus': 16, 'avx2': True, 'avx512f': True, 'mem_total_mb': 7462, 'container_mem_limit_mb': 3072, 'threads': None, 'python': '3.12.16', 'kernel': '6.6.87.2-microsoft-standard-WSL2', 'postgres': '17.12 (Debian 17.12-1.pgdg12+1)', 'pgvector': '0.8.7'}`
+- run_key: `0d06b1bc88eab1d55482afec322121a02f79e6760236ff4ed4a67eb6f9f8bdbd`
+- duration: 43559 ms; per-query latency (this host) p50 4.379 ms, p95 6.188 ms
+- ranx cross-check: `{'status': 'pass', 'tolerance': 1e-09, 'max_abs_diff': 0.0, 'n_values': 24000, 'n_questions': 2000, 'ranx_version': '0.3.21'}`
+
+| metric | overall | bridge | comparison |
+|---|---|---|---|
+| n | 2000 | 1598 | 402 |
+| recall@1 | 0.4420 | 0.4318 | 0.4826 |
+| recall@2 | 0.6800 | 0.6214 | 0.9129 |
+| recall@5 | 0.8055 | 0.7600 | 0.9863 |
+| recall@10 | 0.8705 | 0.8401 | 0.9913 |
+| recall@20 | 0.9070 | 0.8855 | 0.9925 |
+| hit@1 | 0.8840 | 0.8636 | 0.9652 |
+| hit@2 | 0.9435 | 0.9299 | 0.9975 |
+| hit@5 | 0.9780 | 0.9725 | 1.0000 |
+| hit@10 | 0.9895 | 0.9869 | 1.0000 |
+| hit@20 | 0.9945 | 0.9931 | 1.0000 |
+| both_hit@1 | 0.0000 | 0.0000 | 0.0000 |
+| both_hit@2 | 0.4165 | 0.3129 | 0.8284 |
+| both_hit@5 | 0.6330 | 0.5476 | 0.9726 |
+| both_hit@10 | 0.7515 | 0.6934 | 0.9826 |
+| both_hit@20 | 0.8195 | 0.7778 | 0.9851 |
+| mrr | 0.9256 | 0.9113 | 0.9822 |
+| ndcg@10 | 0.8230 | 0.7862 | 0.9693 |
+
+Earlier runs with the same run_key (reproducibility):
+
+- `f5ff781a-7022-463f-a190-5623ad409561` (2026-12-05T20:11:34.156479+00:00): identical
