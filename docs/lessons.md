@@ -196,3 +196,68 @@ and settings (threads, context size, k).
 - Lesson: when a CI step can't run locally, the substitute check doesn't prove the step.
   Make assertions print their actual value so a failure explains itself.
 - Result: the third run was green on all 7 jobs (run 47553457167).
+
+### 2026-12-06: the "exact" dense query was served by the HNSW index
+- Milestone: M2
+- What happened: `ORDER BY embedding <=> q, chunk_id LIMIT 50` (meant as exact search,
+  the CI and ANN reference) returned 40 rows instead of 50 in the integration test, and
+  `EXPLAIN` showed `Index Scan using chunk_embedding_hnsw_...` under an Incremental Sort.
+- Root cause: a second sort key does not stop the planner from using the HNSW index for
+  the first key; it sorts each group of equal distances afterwards (Incremental Sort).
+  The index scan returns at most `hnsw.ef_search` rows (default 40), so "exact" was both
+  approximate and truncated.
+- Fix: distances are computed in a `MATERIALIZED` CTE and ordered outside it, so no index
+  can supply the order. The integration test asserts the exact plan contains no HNSW
+  index and the HNSW plan uses the partial index (ADR-006).
+- Evidence: `test_exact_search_orders_by_distance_then_id` (40 != 50 before, passes
+  after); `test_planner_uses_the_partial_hnsw_index_only_in_hnsw_mode`.
+- Lesson: "I wrote a two-key ORDER BY, so it must be a full sort" is a belief about the
+  planner, not a fact. Assert the plan.
+
+### 2026-12-06: two OOM kills in the batch path, one of them hidden by my own shell
+- Milestone: M2
+- What happened (1): `ingest --subset full --dry-run` exited with 137 at the ml-cli
+  3 GB limit. `tokenizers.encode_batch` over all 66,581 paragraphs keeps every
+  `Encoding` (ids, tokens, offsets, masks) alive until the list is dropped.
+  Fix: count in slices of 1,024 texts and keep only the lengths; the cgroup
+  `memory.peak` is now printed: 498 MB for the full dry run.
+- What happened (2): the first bge embedding of dev2000 "finished" but left the set in
+  status `embedding` with 19,200 of 19,327 vectors. The last two batches hold the
+  longest paragraphs (batches were 64 texts sorted by length, padded to 512 tokens;
+  attention scores alone are about 64 x 12 heads x 512^2 x 4 B = 800 MB per layer).
+  The process died; my wrapper `( time ... ) > log; grep ... | tail` reported exit 0
+  because `tail` was the last command.
+- Fix: batches bounded by count (64) and by padded tokens (8,192 = count x longest),
+  in (token length, chunk id) order, still deterministic for resume. `set -o pipefail`
+  and an explicit `exit=$?` line in every long-running command.
+- Lesson: memory per batch is not "batch size"; for transformers it grows with
+  batch x length^2. And check the result in the database, not the exit code of a pipe.
+
+### 2026-12-06: ranx breaks score ties its own way
+- Milestone: M2
+- What happened: with `{"d9": 1.0, "d1": 1.0}` and d1 relevant, ranx 0.3.21 gives
+  MRR 0.5; the SQL tie rule (chunk id ascending) puts d1 first, MRR 1.0. Postgres FTS
+  (`ts_rank_cd`) produces many ties, so raw scores would make the cross-check fail for
+  reasons unrelated to the metric code.
+- Fix: the ranking is decided once in SQL; ranx gets scores derived from the final rank
+  (depth - position), strictly decreasing (ADR-034). A test documents the raw-score
+  behavior.
+- Lesson: "same metric" is not "same input". Two implementations agree only if they see
+  the same ranking, so fix the ranking before computing anything.
+
+### 2026-12-06: small breakages while building M2
+- pgvector-python 0.5 loads `vector` columns as `Vector` objects, not numpy arrays
+  (`TypeError: float() argument must be ... not 'Vector'` in the hash). One helper,
+  `as_array`, converts at the boundary.
+- ranx imports `ir_datasets`, which creates `~/.ir_datasets` at import time; in the
+  read-only container (no home directory) that was `PermissionError: '/home/app'`.
+  `IR_DATASETS_HOME` and `MPLCONFIGDIR` point to `/tmp` in the ml-cli image and CI.
+- The static SQL guard (`test_sql_safety.py`) only knew module-level constants, so
+  `ann.py`, which imports SQL constants from `runner.py`, was flagged. The guard now
+  resolves `from rag_eval_ml.x import NAME_SQL` to the source assignment (same rule:
+  plain string literal, named parameters only) instead of being weakened.
+- pip-licenses compares whole license strings: numpy's
+  `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`, protobuf's
+  `3-Clause BSD License` and three more needed exact allowlist entries.
+- pip-audit cannot audit `torch==2.15.0+cpu` (not on PyPI); it says so and continues.
+  Known gap for the ml-cli image only (never deployed).
