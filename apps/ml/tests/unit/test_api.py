@@ -253,16 +253,11 @@ def test_request_id_is_echoed_and_capped_at_64_chars(client):
     assert len(r.headers["x-request-id"]) == 36  # generated UUID
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: unknown routes and wrong methods return FastAPI's {'detail': ...} body, "
-    "not the fixed {code, message} shape promised in api/app.py (no exception handler for "
-    "starlette HTTPException).",
-)
 @pytest.mark.parametrize(("method", "path"), [("GET", "/nope"), ("GET", "/retrieve")])
 def test_unknown_routes_and_methods_use_the_fixed_error_shape(client, method, path):
     r = client.request(method, path)
     assert set(r.json()) == {"code", "message"}
+    assert r.json()["code"] == {404: "not_found", 405: "method_not_allowed"}[r.status_code]
 
 
 def test_unknown_routes_do_not_leak_internals(client):

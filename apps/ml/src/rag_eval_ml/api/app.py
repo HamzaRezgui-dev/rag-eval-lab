@@ -20,6 +20,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from rag_eval_ml.adapters.hotpotqa import HOTPOTQA_LICENSE
 from rag_eval_ml.api.lane import Lane, LaneBusyError
@@ -32,6 +33,10 @@ log = logging.getLogger("rag_eval_ml.api")
 
 LIVE_CONFIGS = ("fts",)  # dense and hybrid arrive in M2/M3
 OFFLINE_ONLY = ("hybrid_rerank", "dense:granite")
+HTTP_ERRORS = {
+    404: ("not_found", "Not found."),
+    405: ("method_not_allowed", "Method not allowed."),
+}
 
 
 class Retriever(Protocol):
@@ -92,7 +97,14 @@ def create_app(settings: Settings | None = None, retriever: Retriever | None = N
             rid = rid[:64]
         status = 500
         try:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception as exc:  # noqa: BLE001
+                # Handled here, not by an Exception handler: Starlette's
+                # ServerErrorMiddleware re-raises after its handler and uvicorn then logs
+                # the full traceback, whose message can contain request input (PRIV-1).
+                log.error(json.dumps({"event": "error", "type": type(exc).__name__}))
+                response = error(500, "internal_error", "Internal error.")
             status = response.status_code
             response.headers["x-request-id"] = rid
             return response
@@ -115,10 +127,10 @@ def create_app(settings: Settings | None = None, retriever: Retriever | None = N
     async def on_validation_error(_: Request, __: RequestValidationError):
         return error(422, "invalid_request", "Request validation failed.")
 
-    @app.exception_handler(Exception)
-    async def on_error(_: Request, exc: Exception):
-        log.error(json.dumps({"event": "error", "type": type(exc).__name__}))
-        return error(500, "internal_error", "Internal error.")
+    @app.exception_handler(StarletteHTTPException)
+    async def on_http_error(_: Request, exc: StarletteHTTPException):
+        code, message = HTTP_ERRORS.get(exc.status_code, ("error", "Request failed."))
+        return error(exc.status_code, code, message, dict(exc.headers or {}) or None)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
