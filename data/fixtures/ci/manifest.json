@@ -1,0 +1,29 @@
+{
+  "dataset": {
+    "repo": "hotpotqa/hotpot_qa",
+    "revision": "1908d6afbbead072334abe2965f91bd2709910ab",
+    "file": "distractor/validation-00000-of-00001.parquet",
+    "sha256": "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6",
+    "url": "https://huggingface.co/datasets/hotpotqa/hotpot_qa/resolve/1908d6afbbead072334abe2965f91bd2709910ab/distractor/validation-00000-of-00001.parquet",
+    "license": "CC-BY-SA-4.0",
+    "rows": 7405
+  },
+  "subset": {
+    "name": "ci",
+    "size": 100,
+    "seed": "rag-eval-lab-v1",
+    "rule": "sha256(seed:id) order, stratified by type (largest remainder)",
+    "by_type": {
+      "bridge": 80,
+      "comparison": 20
+    }
+  },
+  "fixture": {
+    "file": "hotpotqa_distractor_validation_ci.jsonl",
+    "sha256": "56ef365b8119f012ac87c84f98aa44f41fc407d0d7832c65709efdaeec66df17"
+  },
+  "built_with": {
+    "pyarrow": "26.0.1",
+    "python": "3.12.16"
+  }
+}
