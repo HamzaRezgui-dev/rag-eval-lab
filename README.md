@@ -83,6 +83,7 @@ core list valid on your machine (for example `0-3`).
 | Python integration | ingest + FTS against real Postgres, hostile FTS inputs, role negative tests | `make test-ml` |
 | NestJS unit | DTO validation, client-IP keying, ml client | `make test-api` |
 | NestJS e2e | supertest, ml and db faked: validation, 413/422/429/503, forged headers | `make test-api` |
+| NestJS integration | real app and repository SQL against Postgres as `api_ro` | `make up ingest test-api-int` |
 | Web unit | proxy allowlist, traversal, forged X-Forwarded-For, CSRF checks | `make test-web` |
 | Playwright | headers, gold highlighting, random question, XSS fixture rendered as text | `make up ingest e2e` |
 

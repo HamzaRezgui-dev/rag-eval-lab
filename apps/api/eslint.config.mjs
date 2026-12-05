@@ -10,6 +10,7 @@ export default tseslint.config(
       'coverage/**',
       'eslint.config.mjs',
       'test/jest-e2e.config.js',
+      'test/jest-int.config.js',
     ],
   },
   eslint.configs.recommended,
