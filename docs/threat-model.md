@@ -403,10 +403,9 @@ M6
 - Coolify dashboard: reachable from the internet. Recommended (Hamza's action, host-level,
   outside this repo): enable Coolify 2FA, strong unique password, keep Coolify updated, and
   if possible serve it only on its HTTPS domain with port 8000 closed in the firewall.
-- GitHub 2FA: not enabled. This raises SC risk: release bundles, GHCR images and CI all
-  trust this account. Recommended (Hamza's action): enable 2FA (TOTP app or passkey,
-  free) before M5. Until then, treat "release integrity depends on Hamza's account" as a
-  higher residual risk.
+- GitHub 2FA: enabled by Hamza on 2026-12-05. Release bundles, GHCR images and CI all
+  trust this account, so this lowers the SC residual risk ("release integrity depends on
+  Hamza's account" stays accepted, at normal level).
 - DNS: wildcard `*.hamzabuilds.dev` in Cloudflare (DNS-only). A wildcard does not make
   every host HTTPS-only, so HSTS is sent WITHOUT `includeSubDomains` and without preload.
 - Still open: SSH key-only?, Traefik access-log location and retention.

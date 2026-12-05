@@ -708,7 +708,7 @@ Hamza approved the build with these defaults (open questions above are resolved 
 - Docker Desktop -> Docker Engine in WSL: recommended to Hamza (dev tooling, his machine);
   the project must work with any Docker Engine >= 24 + Compose v2.
 - Host facts: no IPv6; SSH reachable only over Hamza's Tailscale tailnet; Coolify
-  dashboard internet-reachable (2FA recommended); GitHub 2FA off (enable before M5);
+  dashboard internet-reachable (2FA recommended); GitHub 2FA enabled (2026-12-05);
   Traefik access logs stored on the VPS (retention to check before the README privacy note).
 
 ## 18. Change log
