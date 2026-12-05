@@ -1,0 +1,7 @@
+{
+  "name": "dense:granite",
+  "description": "dense, exact cosine scan (reference; CI uses exact search)",
+  "retriever": "dense",
+  "embedder": "granite",
+  "search_mode": "exact"
+}

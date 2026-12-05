@@ -12,13 +12,30 @@ SRC = Path(rag_eval_ml.__file__).resolve().parent
 EXEC_METHODS = {"execute", "executemany", "copy"}
 
 
-def _module_constants(tree: ast.Module) -> dict[str, ast.expr]:
+def _own_constants(tree: ast.Module) -> dict[str, ast.expr]:
     out = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target = node.targets[0]
             if isinstance(target, ast.Name):
                 out[target.id] = node.value
+    return out
+
+
+def _module_constants(tree: ast.Module) -> dict[str, ast.expr]:
+    """Module-level assignments, plus names imported from other rag_eval_ml modules
+    (resolved to their assignment in the source module, so they get the same check)."""
+    out = _own_constants(tree)
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("rag_eval_ml."):
+            rel = node.module.split(".", 1)[1].replace(".", "/") + ".py"
+            src = SRC / rel
+            if not src.exists():
+                continue
+            theirs = _own_constants(ast.parse(src.read_text(encoding="utf-8")))
+            for alias in node.names:
+                if alias.name in theirs:
+                    out[alias.asname or alias.name] = theirs[alias.name]
     return out
 
 
@@ -53,7 +70,7 @@ def _allowed(arg: ast.expr, consts: dict[str, ast.expr]) -> bool:
 def test_sql_constants_only_use_named_bind_parameters():
     for path in SRC.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        for name, value in _module_constants(tree).items():
+        for name, value in _own_constants(tree).items():
             if name.endswith("_SQL") or name.startswith("MATCHED_"):
                 assert _is_plain_string(value), name
                 text = value.value

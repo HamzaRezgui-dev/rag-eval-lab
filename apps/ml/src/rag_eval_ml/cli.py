@@ -1,8 +1,21 @@
-"""Command line entry point: `python -m rag_eval_ml <command>`.
+"""Command line entry point: `python -m rag_eval_ml <command>` (`ml <command>` in docs).
 
-serve                     run ml-serve (FastAPI, one uvicorn worker)
-ingest --subset ci        load the committed ci fixture (ops role)
-compare-fts --k 10        AND vs OR FTS on the ingested questions (read-only)
+serve                                  run ml-serve (FastAPI, one uvicorn worker)
+fetch [--what dataset bge granite gen-tokenizer]
+                                       download pinned files, verify sha256 (needs egress;
+                                       no database credentials)
+ingest --subset ci|dev2000|full        load a subset (ops role). ci reads the committed
+                                       fixture; dev2000/full read the pinned Parquet file
+embed --embedder bge|granite --subset S
+                                       vectors for chunks and questions, then HNSW (ops)
+index --embedder E --subset S          rebuild the HNSW index of an embedding set (ops)
+eval retrieval --config NAME --subset S
+                                       one stored run + Markdown report (ops)
+eval ann --embedder E --subset S --ef 40,100,200
+                                       HNSW vs exact overlap per ef_search
+eval summary --subset S                Markdown table of the latest run per config
+db-sizes                               table and index sizes (pg_relation_size)
+compare-fts --k 10                     AND vs OR FTS on the ingested questions (read-only)
 """
 
 from __future__ import annotations
@@ -12,12 +25,61 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
+from typing import Any
 
 from rag_eval_ml.subsets import SUBSET_SIZES
 
 
 def _setup_logging() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(message)s")
+
+
+def _print(obj: Any) -> None:
+    print(json.dumps(obj, indent=2, sort_keys=True, default=str))
+
+
+def _write_report(args: argparse.Namespace, name: str, text: str) -> None:
+    """Write to --report-dir (default $REPORT_DIR); print the path, or the text if unset."""
+    target = args.report_dir or os.environ.get("REPORT_DIR")
+    if not target:
+        print(text)
+        return
+    path = Path(target) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    print(f"report: {path}", file=sys.stderr)
+
+
+def _cache() -> Path:
+    from rag_eval_ml.hub import default_cache_dir
+
+    return default_cache_dir()
+
+
+def _threads(args: argparse.Namespace) -> int:
+    return args.threads or int(os.environ.get("EMBED_THREADS", "0")) or (os.cpu_count() or 1)
+
+
+def _connect(autocommit: bool):
+    import psycopg
+    from pgvector.psycopg import register_vector
+
+    conn = psycopg.connect("", application_name="ml-cli", autocommit=autocommit)
+    register_vector(conn)
+    return conn
+
+
+def _corpus_id(conn, subset: str) -> int:
+    from rag_eval_ml.adapters.hotpotqa import ADAPTER_NAME
+
+    row = conn.execute(
+        "SELECT id FROM corpus WHERE name = %s AND subset = %s AND status = 'ready'",
+        (ADAPTER_NAME, subset),
+    ).fetchone()
+    if row is None:
+        raise SystemExit(f"subset {subset!r} is not ingested")
+    return int(row[0])
 
 
 def cmd_serve(_: argparse.Namespace) -> int:
@@ -37,24 +99,172 @@ def cmd_serve(_: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_ingest(args: argparse.Namespace) -> int:
-    import psycopg
+def cmd_fetch(args: argparse.Namespace) -> int:
+    from rag_eval_ml.hub import fetch_repo
+    from rag_eval_ml.pins import ALL_REPOS
 
+    names = list(ALL_REPOS) if "all" in args.what else args.what
+    for name in names:
+        path = fetch_repo(_cache(), ALL_REPOS[name])
+        print(json.dumps({"event": "fetched", "what": name, "path": str(path)}))
+    return 0
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
     from rag_eval_ml.config import Settings
+    from rag_eval_ml.eval.report import ingest_report_md
     from rag_eval_ml.ingest import ingest, load_ci_fixture
 
-    if args.subset != "ci":
-        print(
-            f"subset {args.subset!r} needs the dataset download, which arrives in M2; "
-            "only 'ci' (committed fixture) is available.",
-            file=sys.stderr,
+    if args.subset == "ci":
+        source = load_ci_fixture(Settings.from_env().fixtures_dir)
+    else:
+        from rag_eval_ml.dataset import load_hotpotqa_subset
+
+        source = load_hotpotqa_subset(_cache(), args.subset)
+    with_tokens = args.token_counts if args.token_counts is not None else args.subset != "ci"
+    counter = None
+    if with_tokens:
+        from rag_eval_ml.tokens import TokenCounter
+
+        counter = TokenCounter(_cache())
+    if args.dry_run:
+        report = ingest(None, source, args.subset, counter)
+    else:
+        import psycopg
+
+        with psycopg.connect("", application_name="ml-ingest") as conn:
+            report = ingest(conn, source, args.subset, counter)
+    summary = {k: v for k, v in report.items() if k != "differing_text_titles"}
+    print(json.dumps({"event": "ingest_done", **summary}, sort_keys=True))
+    if args.report_dir or os.environ.get("REPORT_DIR"):
+        _write_report(args, f"{args.subset}/ingest.md", ingest_report_md(report))
+    return 0
+
+
+def cmd_embed(args: argparse.Namespace) -> int:
+    from rag_eval_ml.embed import embed_corpus
+    from rag_eval_ml.embedders.loader import load_embedder
+    from rag_eval_ml.embedders.registry import get_spec
+
+    spec = get_spec(args.embedder)
+    embedder = load_embedder(_cache(), spec, _threads(args))
+    with _connect(autocommit=False) as conn:
+        corpus_id = _corpus_id(conn, args.subset)
+        conn.commit()
+        info = embed_corpus(
+            conn,
+            corpus_id,
+            embedder,
+            batch_size=args.batch_size,
+            build_index=not args.no_index,
+            m=args.m,
+            ef_construction=args.ef_construction,
+            maintenance_work_mem=args.maintenance_work_mem,
         )
-        return 2
-    settings = Settings.from_env()
-    source = load_ci_fixture(settings.fixtures_dir)
-    with psycopg.connect("", application_name="ml-ingest") as conn:
-        report = ingest(conn, source, args.subset)
-    print(json.dumps({"event": "ingest_done", **report}, sort_keys=True))
+    _print({"event": "embed_done", "embedder": spec.id, "subset": args.subset, **info})
+    return 0
+
+
+def cmd_index(args: argparse.Namespace) -> int:
+    from rag_eval_ml.embed import build_hnsw
+    from rag_eval_ml.embedders.registry import get_spec
+
+    spec = get_spec(args.embedder)
+    with _connect(autocommit=False) as conn:
+        corpus_id = _corpus_id(conn, args.subset)
+        row = conn.execute(
+            "SELECT id FROM embedding_set WHERE corpus_id = %s AND embedder_id = %s",
+            (corpus_id, spec.id),
+        ).fetchone()
+        conn.commit()
+        if row is None:
+            raise SystemExit("no embedding set: run embed first")
+        params = build_hnsw(
+            conn, row[0], spec.id, args.m, args.ef_construction, args.maintenance_work_mem
+        )
+    _print({"event": "index_built", "embedder": spec.id, **params})
+    return 0
+
+
+def cmd_eval_retrieval(args: argparse.Namespace) -> int:
+    from rag_eval_ml.eval.config import load_config
+    from rag_eval_ml.eval.report import run_report
+    from rag_eval_ml.eval.runner import max_metric_diff, run_retrieval_eval
+
+    config = load_config(args.config)
+    with _connect(autocommit=True) as conn:
+        outcome = run_retrieval_eval(conn, config, args.subset)
+    overall = outcome.metrics["overall"]
+    repro = [
+        {"run": p["id"], "max_abs_metric_diff": max_metric_diff(outcome.metrics, p["metrics"])}
+        for p in outcome.same_key_runs
+    ]
+    _print(
+        {
+            "event": "eval_done",
+            "run_id": outcome.run_id,
+            "config": config.name,
+            "search_mode": config.search_mode,
+            "subset": args.subset,
+            "run_key": outcome.record["run_key"],
+            "overall": {k: round(v, 4) for k, v in overall.items()},
+            "ranx_check": outcome.metrics["ranx_check"],
+            "same_run_key": repro,
+        }
+    )
+    stem = args.config if "/" not in args.config else Path(args.config).stem
+    _write_report(args, f"{args.subset}/runs/{stem}-{outcome.run_id[:8]}.md", run_report(outcome))
+    return 0
+
+
+def cmd_eval_ann(args: argparse.Namespace) -> int:
+    from rag_eval_ml.embedders.registry import get_spec
+    from rag_eval_ml.eval.ann import ann_check
+    from rag_eval_ml.eval.report import ann_report_md
+
+    spec = get_spec(args.embedder)
+    efs = [int(x) for x in args.ef.split(",")]
+    ks = [int(x) for x in args.k.split(",")]
+    with _connect(autocommit=True) as conn:
+        result = ann_check(conn, spec, args.subset, efs, ks)
+    _print(result)
+    _write_report(args, f"{args.subset}/ann-{spec.alias}.md", ann_report_md(result))
+    return 0
+
+
+def cmd_eval_summary(args: argparse.Namespace) -> int:
+    from rag_eval_ml.eval.report import summary_md
+
+    with _connect(autocommit=True) as conn:
+        text = summary_md(conn, args.subset)
+    _write_report(args, f"{args.subset}/summary.md", text)
+    return 0
+
+
+DB_SIZES_SQL = """
+SELECT c.relname, c.relkind, pg_relation_size(c.oid), pg_total_relation_size(c.oid)
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'rag' AND c.relkind IN ('r', 'i')
+ORDER BY pg_relation_size(c.oid) DESC
+"""
+
+
+def cmd_db_sizes(_: argparse.Namespace) -> int:
+    import psycopg
+
+    with psycopg.connect("", application_name="ml-cli") as conn:
+        rows = conn.execute(DB_SIZES_SQL).fetchall()
+    _print(
+        [
+            {
+                "relation": r[0],
+                "kind": "table" if r[1] == "r" else "index",
+                "bytes": r[2],
+                "total_bytes": r[3],
+            }
+            for r in rows
+        ]
+    )
     return 0
 
 
@@ -69,13 +279,71 @@ def cmd_compare_fts(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_index_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--m", type=int, default=16)
+    p.add_argument("--ef-construction", type=int, default=64)
+    p.add_argument("--maintenance-work-mem", default="192MB")
+
+
 def build_parser() -> argparse.ArgumentParser:
+    from rag_eval_ml.pins import ALL_REPOS
+
     p = argparse.ArgumentParser(prog="ml")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="run the HTTP service").set_defaults(func=cmd_serve)
+
+    fetch = sub.add_parser("fetch", help="download pinned files and verify sha256")
+    fetch.add_argument("--what", nargs="+", choices=[*ALL_REPOS, "all"], default=["all"])
+    fetch.set_defaults(func=cmd_fetch)
+
     ing = sub.add_parser("ingest", help="load a subset into Postgres")
     ing.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    ing.add_argument(
+        "--token-counts",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="count tokens per chunk (default: on for dev2000/full, off for ci)",
+    )
+    ing.add_argument("--dry-run", action="store_true", help="report only, no database")
+    ing.add_argument("--report-dir", default=None)
     ing.set_defaults(func=cmd_ingest)
+
+    emb = sub.add_parser("embed", help="embed chunks and questions, then build HNSW")
+    emb.add_argument("--embedder", required=True)
+    emb.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    emb.add_argument("--batch-size", type=int, default=64)
+    emb.add_argument("--threads", type=int, default=0)
+    emb.add_argument("--no-index", action="store_true")
+    _add_index_args(emb)
+    emb.set_defaults(func=cmd_embed)
+
+    idx = sub.add_parser("index", help="rebuild the HNSW index of an embedding set")
+    idx.add_argument("--embedder", required=True)
+    idx.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    _add_index_args(idx)
+    idx.set_defaults(func=cmd_index)
+
+    ev = sub.add_parser("eval", help="retrieval evaluation")
+    evsub = ev.add_subparsers(dest="eval_command", required=True)
+    evr = evsub.add_parser("retrieval", help="run one config on one subset")
+    evr.add_argument("--config", required=True, help="name in eval/configs or a JSON path")
+    evr.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    evr.add_argument("--report-dir", default=None)
+    evr.set_defaults(func=cmd_eval_retrieval)
+    eva = evsub.add_parser("ann", help="HNSW vs exact overlap per ef_search")
+    eva.add_argument("--embedder", required=True)
+    eva.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    eva.add_argument("--ef", default="40,100,200")
+    eva.add_argument("--k", default="10,20")
+    eva.add_argument("--report-dir", default=None)
+    eva.set_defaults(func=cmd_eval_ann)
+    evs = evsub.add_parser("summary", help="latest complete run per config")
+    evs.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    evs.add_argument("--report-dir", default=None)
+    evs.set_defaults(func=cmd_eval_summary)
+
+    sub.add_parser("db-sizes", help="table and index sizes").set_defaults(func=cmd_db_sizes)
+
     cmp_ = sub.add_parser("compare-fts", help="compare AND vs OR FTS queries")
     cmp_.add_argument("--k", type=int, default=10)
     cmp_.set_defaults(func=cmd_compare_fts)

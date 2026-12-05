@@ -1,0 +1,319 @@
+"""`ml eval retrieval`: run one config on one subset, store eval_run + eval_result.
+
+The eval imports the same retrieval functions the live service uses (ADR-001): FTS via
+`fts_search` with the live OR query; dense via `dense_search` with the question vectors
+stored at embed time (computed one by one, like a live query).
+
+A run is append-only: inserted as `running`, then `complete` (or `failed` with the
+error in `notes`). Every run records config hash, code version, model revisions, host,
+corpus size and hash, embeddings hashes and a run_key. Runs with the same run_key are
+expected to give the same metrics; the report compares them.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import statistics
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+from psycopg import Connection
+from psycopg.types.json import Jsonb
+
+from rag_eval_ml.adapters.hotpotqa import ADAPTER_NAME
+from rag_eval_ml.embed import eval_query_text
+from rag_eval_ml.embedders.base import as_array
+from rag_eval_ml.embedders.registry import get_spec
+from rag_eval_ml.eval.config import RetrievalConfig
+from rag_eval_ml.eval.metrics import Judged, aggregate, gold_rank_map, question_metrics
+from rag_eval_ml.eval.ranx_check import TOLERANCE, cross_check, ranx_available
+from rag_eval_ml.retrieval.dense import dense_search
+from rag_eval_ml.retrieval.fts import fts_search
+from rag_eval_ml.runinfo import code_version, db_versions, host_info
+
+log = logging.getLogger("rag_eval_ml.eval")
+
+CORPUS_SQL = """
+SELECT id, corpus_hash, n_chunks, status, dataset_revision FROM corpus
+WHERE name = %(name)s AND subset = %(subset)s
+"""
+QUESTIONS_SQL = """
+SELECT q.id, q.external_id, q.text, q.qtype, array_agg(g.chunk_id ORDER BY g.chunk_id)
+FROM question q JOIN question_gold g ON g.question_id = q.id
+WHERE q.corpus_id = %(corpus_id)s
+GROUP BY q.id, q.external_id, q.text, q.qtype
+ORDER BY q.id
+"""
+EMBEDDING_SET_SQL = """
+SELECT id, status, embeddings_hash, question_embeddings_hash, index_params, n_vectors
+FROM embedding_set WHERE corpus_id = %(corpus_id)s AND embedder_id = %(embedder_id)s
+"""
+SETS_PER_EMBEDDER_SQL = """
+SELECT count(*) FROM embedding_set WHERE embedder_id = %(embedder_id)s
+"""
+QUESTION_VECTORS_SQL = """
+SELECT qe.question_id, qe.embedding FROM question_embedding qe
+JOIN question q ON q.id = qe.question_id
+WHERE q.corpus_id = %(corpus_id)s AND qe.embedder_id = %(embedder_id)s
+"""
+INSERT_RUN_SQL = """
+INSERT INTO eval_run (id, kind, config_name, config, config_hash, corpus_id, corpus_hash,
+                      corpus_size, subset, n_questions, code_version, model_revisions, host,
+                      embedding_set_ids, embeddings_hashes, search_mode, run_key,
+                      live_available, status)
+VALUES (%(id)s, 'retrieval', %(config_name)s, %(config)s, %(config_hash)s, %(corpus_id)s,
+        %(corpus_hash)s, %(corpus_size)s, %(subset)s, %(n_questions)s, %(code_version)s,
+        %(model_revisions)s, %(host)s, %(embedding_set_ids)s, %(embeddings_hashes)s,
+        %(search_mode)s, %(run_key)s, %(live_available)s, 'running')
+"""
+COMPLETE_RUN_SQL = """
+UPDATE eval_run SET status = 'complete', metrics = %(metrics)s, duration_ms = %(duration_ms)s
+WHERE id = %(id)s
+"""
+FAIL_RUN_SQL = """
+UPDATE eval_run SET status = 'failed', notes = %(notes)s, duration_ms = %(duration_ms)s
+WHERE id = %(id)s
+"""
+SAME_KEY_SQL = """
+SELECT id, metrics, created_at FROM eval_run
+WHERE run_key = %(run_key)s AND status = 'complete' AND id <> %(id)s
+ORDER BY created_at
+"""
+COPY_RESULTS_SQL = """
+COPY eval_result (run_id, question_id, ranked_chunk_ids, scores, gold_chunk_ids, gold_ranks,
+                  metrics, timings) FROM STDIN
+"""
+
+
+class EvalSetupError(Exception):
+    pass
+
+
+class CrossCheckError(Exception):
+    pass
+
+
+@dataclass
+class RunOutcome:
+    run_id: str
+    config: RetrievalConfig
+    subset: str
+    metrics: dict[str, Any]
+    record: dict[str, Any]
+    same_key_runs: list[dict[str, Any]] = field(default_factory=list)
+
+
+def compute_run_key(
+    corpus_hash: str,
+    embeddings_hashes: dict[str, Any],
+    config_hash: str,
+    code: str,
+    search_mode: str,
+) -> str:
+    blob = json.dumps(
+        [corpus_hash, embeddings_hashes, config_hash, code, search_mode],
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def _percentile(values: list[float], p: float) -> float:
+    s = sorted(values)
+    return s[min(len(s) - 1, round(p * (len(s) - 1)))]
+
+
+def run_retrieval_eval(
+    conn: Connection, config: RetrievalConfig, subset: str, threads: int | None = None
+) -> RunOutcome:
+    """conn: ops role, autocommit=True, pgvector types registered."""
+    corpus = conn.execute(CORPUS_SQL, {"name": ADAPTER_NAME, "subset": subset}).fetchone()
+    if corpus is None:
+        raise EvalSetupError(f"subset {subset!r} is not ingested")
+    corpus_id, corpus_hash, corpus_size, corpus_status, dataset_revision = corpus
+    if corpus_status != "ready" or not corpus_hash:
+        raise EvalSetupError(f"corpus {corpus_id} is not ready (re-run ingest)")
+    questions = conn.execute(QUESTIONS_SQL, {"corpus_id": corpus_id}).fetchall()
+
+    model_revisions: dict[str, Any] = {"dataset": {"hotpotqa": dataset_revision}}
+    embedding_set_ids: list[int] = []
+    embeddings_hashes: dict[str, Any] = {}
+    qvecs: dict[int, np.ndarray] = {}
+    spec = None
+    if config.retriever == "dense":
+        spec = get_spec(config.embedder or "")
+        key = {"corpus_id": corpus_id, "embedder_id": spec.id}
+        es = conn.execute(EMBEDDING_SET_SQL, key).fetchone()
+        if es is None or es[1] != "ready":
+            raise EvalSetupError(f"no ready embedding set for {spec.id} on {subset} (run embed)")
+        set_id, _, emb_hash, q_hash, index_params, _ = es
+        if config.search_mode == "hnsw":
+            n_sets = conn.execute(SETS_PER_EMBEDDER_SQL, key).fetchone()[0]
+            if n_sets != 1:
+                raise EvalSetupError(
+                    f"hnsw needs one corpus per embedder in the database; {spec.id} has {n_sets}"
+                )
+        embedding_set_ids = [set_id]
+        embeddings_hashes = {
+            spec.id: {"embeddings_hash": emb_hash, "question_embeddings_hash": q_hash}
+        }
+        if config.search_mode == "hnsw":
+            embeddings_hashes[spec.id]["index_params"] = {
+                k: index_params.get(k) for k in ("m", "ef_construction")
+            }
+        model_revisions[spec.id] = spec.revision_info()
+        qvecs = {int(q): as_array(v) for q, v in conn.execute(QUESTION_VECTORS_SQL, key).fetchall()}
+        missing = [q[0] for q in questions if q[0] not in qvecs]
+        if missing:
+            raise EvalSetupError(f"{len(missing)} questions have no {spec.id} vector")
+
+    code = code_version()
+    host = {**host_info(threads), **db_versions(conn)}
+    run_key = compute_run_key(
+        corpus_hash, embeddings_hashes, config.config_hash, code, config.search_mode
+    )
+    run_id = str(uuid.uuid4())
+    record = {
+        "id": run_id,
+        "config_name": config.name,
+        "config": Jsonb(config.canonical() | {"description": config.description}),
+        "config_hash": config.config_hash,
+        "corpus_id": corpus_id,
+        "corpus_hash": corpus_hash,
+        "corpus_size": corpus_size,
+        "subset": subset,
+        "n_questions": len(questions),
+        "code_version": code,
+        "model_revisions": Jsonb(model_revisions),
+        "host": Jsonb(host),
+        "embedding_set_ids": embedding_set_ids,
+        "embeddings_hashes": Jsonb(embeddings_hashes),
+        "search_mode": config.search_mode,
+        "run_key": run_key,
+        "live_available": bool(spec.live_available) if spec else True,
+    }
+    conn.execute(INSERT_RUN_SQL, record)
+    t_run = time.perf_counter()
+    try:
+        items: list[Judged] = []
+        result_rows = []
+        per_q_rows: list[tuple[str, dict[str, float]]] = []
+        latencies: list[float] = []
+        for qid, ext_id, text, qtype, gold_ids in questions:
+            t0 = time.perf_counter()
+            if config.retriever == "fts":
+                hits = fts_search(
+                    conn,
+                    eval_query_text(text),
+                    config.depth,
+                    max_lexemes=config.max_lexemes,
+                    corpus_id=corpus_id,
+                )
+                ranked = [(h.chunk_id, h.score) for h in hits]
+            else:
+                dhits = dense_search(
+                    conn,
+                    spec.id,
+                    qvecs[qid],
+                    config.depth,
+                    corpus_id,
+                    mode=config.search_mode,
+                    ef_search=config.ef_search,
+                )
+                ranked = [(h.chunk_id, h.score) for h in dhits]
+            ms = (time.perf_counter() - t0) * 1000
+            latencies.append(ms)
+            ranking = tuple(c for c, _ in ranked)
+            gold = frozenset(int(g) for g in gold_ids)
+            m = question_metrics(ranking, gold, config.ks)
+            ranks = gold_rank_map(ranking, gold)
+            items.append(Judged(qid=ext_id, qtype=qtype, gold=gold, ranking=ranking))
+            per_q_rows.append((qtype, m))
+            top = ranked[: config.store_top]
+            result_rows.append(
+                (
+                    run_id,
+                    qid,
+                    [c for c, _ in top],
+                    [s for _, s in top],
+                    sorted(gold),
+                    [ranks[g] for g in sorted(gold)],
+                    Jsonb(m),
+                    Jsonb({"retrieval_ms": round(ms, 3)}),
+                )
+            )
+        metrics: dict[str, Any] = aggregate(per_q_rows)
+        metrics["latency_ms"] = {
+            "p50": round(statistics.median(latencies), 3),
+            "p95": round(_percentile(latencies, 0.95), 3),
+            "mean": round(statistics.fmean(latencies), 3),
+            "host_label": host["label"],
+        }
+        metrics["depth"] = config.depth
+        if ranx_available():
+            from importlib.metadata import version
+
+            check = cross_check(items, config.ks, config.depth)
+            check["ranx_version"] = version("ranx")
+            if check["max_abs_diff"] > TOLERANCE:
+                raise CrossCheckError(f"own metrics != ranx: {check}")
+            metrics["ranx_check"] = {"status": "pass", "tolerance": TOLERANCE, **check}
+        else:
+            metrics["ranx_check"] = {"status": "skipped", "reason": "ranx not installed"}
+        with conn.transaction(), conn.cursor() as cur, cur.copy(COPY_RESULTS_SQL) as copy:
+            for row in result_rows:
+                copy.write_row(row)
+        duration_ms = round((time.perf_counter() - t_run) * 1000)
+        conn.execute(
+            COMPLETE_RUN_SQL, {"metrics": Jsonb(metrics), "duration_ms": duration_ms, "id": run_id}
+        )
+    except Exception as exc:
+        conn.execute(
+            FAIL_RUN_SQL,
+            {
+                "notes": f"{type(exc).__name__}: {exc}"[:2000],
+                "duration_ms": round((time.perf_counter() - t_run) * 1000),
+                "id": run_id,
+            },
+        )
+        raise
+    record["duration_ms"] = duration_ms
+    same = [
+        {"id": str(r[0]), "metrics": r[1], "created_at": r[2].isoformat()}
+        for r in conn.execute(SAME_KEY_SQL, {"run_key": run_key, "id": run_id}).fetchall()
+    ]
+    return RunOutcome(
+        run_id=run_id,
+        config=config,
+        subset=subset,
+        metrics=metrics,
+        record={k: (v.obj if isinstance(v, Jsonb) else v) for k, v in record.items()},
+        same_key_runs=same,
+    )
+
+
+QUALITY_PREFIXES = ("recall@", "hit@", "both_hit@", "mrr", "ndcg@")
+
+
+def quality_metrics(metrics: dict[str, Any]) -> dict[str, dict[str, float]]:
+    """The metric groups (overall / bridge / comparison) without latency and checks."""
+    return {
+        g: {k: v for k, v in vals.items() if k.startswith(QUALITY_PREFIXES)}
+        for g, vals in metrics.items()
+        if g in ("overall", "bridge", "comparison")
+    }
+
+
+def max_metric_diff(a: dict[str, Any], b: dict[str, Any]) -> float:
+    qa, qb = quality_metrics(a), quality_metrics(b)
+    diff = 0.0
+    for g in qa:
+        for k in qa[g]:
+            other = qb.get(g, {}).get(k)
+            diff = max(diff, abs(qa[g][k] - other) if other is not None else float("inf"))
+    return diff

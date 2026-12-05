@@ -1,0 +1,7 @@
+{
+  "name": "dense:bge",
+  "description": "dense, exact cosine scan (reference; CI uses exact search)",
+  "retriever": "dense",
+  "embedder": "bge",
+  "search_mode": "exact"
+}

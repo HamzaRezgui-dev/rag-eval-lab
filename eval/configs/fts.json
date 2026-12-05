@@ -1,0 +1,6 @@
+{
+  "name": "fts",
+  "description": "Postgres FTS, OR of question lexemes, ts_rank_cd (lexical, BM25-like but not BM25)",
+  "retriever": "fts",
+  "search_mode": "fts"
+}

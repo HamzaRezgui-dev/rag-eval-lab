@@ -1,0 +1,8 @@
+{
+  "name": "dense:bge",
+  "description": "dense, HNSW m=16 ef_construction=64",
+  "retriever": "dense",
+  "embedder": "bge",
+  "search_mode": "hnsw",
+  "ef_search": 100
+}
