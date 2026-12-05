@@ -48,6 +48,12 @@ def _cgroup_mem_limit_mb() -> int | None:
     return int(raw) // (1024 * 1024) if raw.isdigit() else None
 
 
+def cgroup_mem_peak_mb() -> int | None:
+    """Peak memory of this container so far (cgroup v2 memory.peak), if readable."""
+    raw = (_read("/sys/fs/cgroup/memory.peak") or "").strip()
+    return int(raw) // (1024 * 1024) if raw.isdigit() else None
+
+
 def host_info(threads: int | None = None) -> dict[str, Any]:
     flags = (_read("/proc/cpuinfo") or "").split()
     return {

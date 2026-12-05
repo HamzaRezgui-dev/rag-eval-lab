@@ -51,11 +51,17 @@ class TokenCounter:
             "gen": GRANITE_GEN_TOKENIZER.revision,
         }
 
-    def count(self, texts: Sequence[str]) -> TokenCounts:
-        out = {}
+    def count(self, texts: Sequence[str], slice_size: int = 1024) -> TokenCounts:
+        """Counted in slices: an `Encoding` keeps ids, tokens, offsets and masks, so
+        encoding all ~66k paragraphs of `full` at once was OOM-killed at 3 GB
+        (lessons.md). Only the lengths are kept."""
+        out: dict[str, list[int]] = {}
         for name, (tok, special) in self._toks.items():
-            enc = tok.encode_batch(list(texts), add_special_tokens=special)
-            out[name] = [len(e.ids) for e in enc]
+            counts: list[int] = []
+            for i in range(0, len(texts), slice_size):
+                enc = tok.encode_batch(list(texts[i : i + slice_size]), add_special_tokens=special)
+                counts.extend(len(e.ids) for e in enc)
+            out[name] = counts
         return TokenCounts(**out)
 
 

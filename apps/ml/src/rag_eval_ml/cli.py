@@ -134,6 +134,9 @@ def cmd_ingest(args: argparse.Namespace) -> int:
 
         with psycopg.connect("", application_name="ml-ingest") as conn:
             report = ingest(conn, source, args.subset, counter)
+    from rag_eval_ml.runinfo import cgroup_mem_peak_mb
+
+    report["container_mem_peak_mb"] = cgroup_mem_peak_mb()
     summary = {k: v for k, v in report.items() if k != "differing_text_titles"}
     print(json.dumps({"event": "ingest_done", **summary}, sort_keys=True))
     if args.report_dir or os.environ.get("REPORT_DIR"):
@@ -161,7 +164,17 @@ def cmd_embed(args: argparse.Namespace) -> int:
             ef_construction=args.ef_construction,
             maintenance_work_mem=args.maintenance_work_mem,
         )
-    _print({"event": "embed_done", "embedder": spec.id, "subset": args.subset, **info})
+    from rag_eval_ml.runinfo import cgroup_mem_peak_mb
+
+    _print(
+        {
+            "event": "embed_done",
+            "embedder": spec.id,
+            "subset": args.subset,
+            "container_mem_peak_mb": cgroup_mem_peak_mb(),
+            **info,
+        }
+    )
     return 0
 
 

@@ -93,6 +93,7 @@ def ingest_report_md(report: dict[str, Any]) -> str:
         f"{report['gold_missing_title']}; invalid sentence ids: {report['gold_invalid_sent_id']}",
         f"- result: {report.get('skipped') or 'loaded'}"
         + (" (dry run)" if report.get("dry_run") else ""),
+        f"- container peak memory: {report.get('container_mem_peak_mb')} MB",
         "",
     ]
     titles = report.get("differing_text_titles") or []
