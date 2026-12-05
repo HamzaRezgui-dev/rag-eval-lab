@@ -180,3 +180,114 @@ describe('readCapped', () => {
     expect(await readCapped(stream(20000), 16384)).toBeNull();
   });
 });
+
+describe('edge cases (added by the M1 test pass)', () => {
+  it.each([
+    ['?page=9999', true],
+    ['?page=10000', false],
+    ['?page=01', false],
+    ['?type=', false],
+    ['?type=BRIDGE', false],
+    ['?', true],
+    ['?ty%70e=bridge', true], // decoded key is still checked against the allowlist
+    ['?type=bridge%00', false],
+  ])('GET /api/questions%s allowed: %s', (search, allowed) => {
+    expect(resolveUpstream('GET', '/api/questions', search).ok).toBe(allowed);
+  });
+
+  it('takes no query on the question detail route', () => {
+    expect(
+      resolveUpstream('GET', '/api/questions/5adde3a45542997545bbbdc2', '?type=bridge'),
+    ).toEqual({ ok: false, status: 400 });
+  });
+
+  it.each(['HEAD', 'PUT', 'OPTIONS', 'post', 'get'])('refuses method %s', (method) => {
+    expect(resolveUpstream(method, '/api/search', '').ok).toBe(false);
+    expect(resolveUpstream(method, '/api/health', '').ok).toBe(false);
+  });
+
+  it('reads bracketed IPv6 from X-Forwarded-For and trims whitespace', () => {
+    expect(clientIpFromXff('203.0.113.9, [2001:db8::1]')).toBe('2001:db8::1');
+    expect(clientIpFromXff('203.0.113.9,   198.51.100.7  ')).toBe('198.51.100.7');
+  });
+
+  it.each(['198.51.100.7:443', '[2001:db8::1', 'unknown', '203.0.113.9, '])(
+    'returns null for unusable rightmost entry %p',
+    (v) => {
+      expect(clientIpFromXff(v)).toBeNull();
+    },
+  );
+
+  it('accepts exactly 16 KB declared and refuses one byte more', () => {
+    const ct = { 'content-type': 'application/json' };
+    expect(checkPost(new Headers({ ...ct, 'content-length': '16384' }), 'x.dev')).toEqual({
+      ok: true,
+    });
+    expect(checkPost(new Headers({ ...ct, 'content-length': '16385' }), 'x.dev')).toMatchObject({
+      status: 413,
+    });
+  });
+
+  it('compares Origin by host, including the port', () => {
+    const ct = { 'content-type': 'application/json' };
+    const at = (origin: string, host: string | null) =>
+      checkPost(new Headers({ ...ct, origin }), host).ok;
+    expect(at('https://x.dev:443', 'x.dev')).toBe(true); // default port is dropped
+    expect(at('http://x.dev:3000', 'x.dev:3000')).toBe(true);
+    expect(at('http://x.dev:3001', 'x.dev:3000')).toBe(false);
+    expect(at('https://x.dev.evil.example', 'x.dev')).toBe(false);
+    expect(at('https://sub.x.dev', 'x.dev')).toBe(false);
+    expect(at('https://x.dev', null)).toBe(false);
+    expect(at('not a url', 'x.dev')).toBe(false);
+  });
+
+  it('allows same-origin and user-initiated Sec-Fetch-Site values', () => {
+    const ct = { 'content-type': 'application/json' };
+    for (const v of ['same-origin', 'none']) {
+      expect(checkPost(new Headers({ ...ct, 'sec-fetch-site': v }), 'x.dev').ok).toBe(true);
+    }
+  });
+
+  it('checks the media type case-insensitively but exactly', () => {
+    const at = (ct: string) => checkPost(new Headers({ 'content-type': ct }), 'x.dev').ok;
+    expect(at('Application/JSON')).toBe(true);
+    expect(at('application/json-patch+json')).toBe(false);
+    expect(at('application/jsonx')).toBe(false);
+    expect(at('text/json')).toBe(false);
+  });
+
+  it('readCapped: exactly max bytes pass, max + 1 fail', async () => {
+    const once = (n: number) =>
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new Uint8Array(n));
+          c.close();
+        },
+      });
+    expect((await readCapped(once(16384), 16384))?.byteLength).toBe(16384);
+    expect(await readCapped(once(16385), 16384)).toBeNull();
+    expect((await readCapped(null, 16384))?.byteLength).toBe(0);
+  });
+
+  it('readCapped cancels an endless body instead of draining it', async () => {
+    let cancelled = false;
+    let pulls = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) {
+        pulls += 1;
+        c.enqueue(new Uint8Array(1000));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    expect(await readCapped(endless, 16384)).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThan(20);
+  });
+
+  it('keeps an upstream Cache-Control instead of forcing no-store', () => {
+    const out = downstreamResponseHeaders(new Headers({ 'cache-control': 'max-age=60' }));
+    expect(out.get('cache-control')).toBe('max-age=60');
+  });
+});
