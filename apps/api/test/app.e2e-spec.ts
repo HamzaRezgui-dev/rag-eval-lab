@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -29,12 +31,19 @@ const mlBody = {
   license: { spdx: 'CC-BY-SA-4.0', attribution: 'HotpotQA ...' },
 };
 
-let mlMode: 'ok' | 'busy' | 'down' = 'ok';
+let mlMode: 'ok' | 'busy' | 'down' | 'garbage' | 'html500' | 'hang' = 'ok';
 const mlCalls: { url: string; body: unknown; headers: Record<string, string> }[] = [];
+
+/** A request that never answers, but honours its abort signal (like real fetch). */
+const hang = (signal?: AbortSignal | null): Promise<Response> =>
+  new Promise((_resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  });
 
 const fakeFetch: FetchFn = (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   if (url.endsWith('/health/live')) {
+    if (mlMode === 'hang') return hang(init?.signal);
     return Promise.resolve(
       new Response('{"status":"ok"}', { status: mlMode === 'down' ? 503 : 200 }),
     );
@@ -44,6 +53,14 @@ const fakeFetch: FetchFn = (input, init) => {
     body: JSON.parse(init?.body as string),
     headers: init?.headers as Record<string, string>,
   });
+  if (mlMode === 'garbage') {
+    return Promise.resolve(new Response('{"results": "not-a-list"}', { status: 200 }));
+  }
+  if (mlMode === 'html500') {
+    return Promise.resolve(
+      new Response('<pre>Traceback: psycopg ... password=MARKER-ml</pre>', { status: 500 }),
+    );
+  }
   if (mlMode === 'busy') {
     return Promise.resolve(
       new Response('{"code":"busy"}', { status: 503, headers: { 'retry-after': '2' } }),
@@ -63,17 +80,24 @@ const fakeFetch: FetchFn = (input, init) => {
 };
 
 let dbUp = true;
+let dbHang = false;
 const fakePool = {
   query: () =>
-    dbUp ? Promise.resolve({ rows: [{ '?column?': 1 }] }) : Promise.reject(new Error('down')),
+    dbHang
+      ? new Promise(() => undefined)
+      : dbUp
+        ? Promise.resolve({ rows: [{ '?column?': 1 }] })
+        : Promise.reject(new Error('down')),
   end: () => Promise.resolve(),
   on: () => undefined,
 };
 
 const listCalls: ListFilter[] = [];
+let repoError: Error | null = null;
 const fakeRepo = {
   list: (f: ListFilter) => {
     listCalls.push(f);
+    if (repoError) return Promise.reject(repoError);
     return Promise.resolve({
       items: [{ id: QID, text: 'Are both ...?', type: 'comparison' }],
       page: f.page,
@@ -123,6 +147,8 @@ afterAll(async () => {
 beforeEach(() => {
   mlMode = 'ok';
   dbUp = true;
+  dbHang = false;
+  repoError = null;
   mlCalls.length = 0;
   listCalls.length = 0;
 });
@@ -350,5 +376,248 @@ describe('health and unknown routes', () => {
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ code: 'not_found', message: 'Not found.' });
     expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+});
+
+// --- Added by the M1 test pass ----------------------------------------------------------
+
+const CONTRACT_REQUEST = JSON.parse(
+  readFileSync(
+    join(__dirname, '..', '..', 'ml', 'tests', 'contract', 'retrieve_request.json'),
+    'utf8',
+  ),
+) as Record<string, unknown>;
+
+describe('api -> ml request contract', () => {
+  it('sends ml exactly the fields of the shared request fixture', async () => {
+    await search({
+      question: CONTRACT_REQUEST.query,
+      config: CONTRACT_REQUEST.config,
+      k: CONTRACT_REQUEST.k,
+      questionId: CONTRACT_REQUEST.questionId,
+    });
+    expect(mlCalls[0].body).toEqual(CONTRACT_REQUEST);
+  });
+
+  it.each([
+    ['constructor', { constructor: { prototype: { admin: true } } }],
+    ['__proto__', JSON.parse('{"__proto__": {"admin": true}}') as object],
+  ])('never forwards a %s key to ml', async (_name, extra) => {
+    const res = await search({ question: 'Who directed Alien?', config: 'fts', ...extra });
+    expect(res.status).toBe(200);
+    expect(mlCalls[0].body).toEqual({ query: 'Who directed Alien?', config: 'fts', k: 10 });
+  });
+
+  // BUG (low): forbidNonWhitelisted rejects unknown fields (400) except `constructor`
+  // and `__proto__`, which class-transformer drops silently. No impact found (they are
+  // not forwarded, see above), but threat model 7.7 says unknown fields are rejected.
+  it.failing(
+    'BUG: rejects an unknown `constructor` field like any other unknown field',
+    async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/search')
+        .set('x-client-ip', freshIp())
+        .set('content-type', 'application/json')
+        .send('{"question":"Who directed Alien?","config":"fts","constructor":{"a":1}}');
+      expect(res.status).toBe(400);
+    },
+  );
+});
+
+describe('error-shape stability (EXP-8): fixed {code, message}, no internals', () => {
+  const fixed = (body: unknown) => {
+    expect(Object.keys(body as object).sort()).toEqual(['code', 'message']);
+  };
+
+  it('ml 200 with a malformed body becomes 503 retrieval_unavailable, not 500', async () => {
+    mlMode = 'garbage';
+    const res = await search({ question: 'Who directed Alien?', config: 'fts' });
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({
+      code: 'retrieval_unavailable',
+      message: 'Retrieval is unavailable, retry shortly.',
+    });
+  });
+
+  it('an ml 500 with a stack trace is not relayed', async () => {
+    mlMode = 'html500';
+    const res = await search({ question: 'Who directed Alien?', config: 'fts' });
+    expect(res.status).toBe(503);
+    expect(res.text).not.toMatch(/Traceback|psycopg|MARKER-ml/);
+    fixed(res.body);
+  });
+
+  it('an unexpected database error is a generic 500 without the error text', async () => {
+    repoError = new Error('relation "question" does not exist; password=MARKER-db');
+    const res = await request(app.getHttpServer())
+      .get('/api/questions')
+      .set('x-client-ip', freshIp());
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ code: 'internal_error', message: 'Internal error.' });
+    expect(res.text).not.toMatch(/relation|MARKER-db/);
+  });
+
+  it.each([
+    ['PUT /api/search', () => request(app.getHttpServer()).put('/api/search').send({})],
+    ['GET /api/search', () => request(app.getHttpServer()).get('/api/search')],
+    ['GET /api/questions/x/y', () => request(app.getHttpServer()).get('/api/questions/x/y')],
+  ])('%s is a fixed 404', async (_name, make) => {
+    const res = await make().set('x-client-ip', freshIp());
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ code: 'not_found', message: 'Not found.' });
+  });
+
+  it('an unsupported JSON charset is a fixed 415', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/search')
+      .set('x-client-ip', freshIp())
+      .set('content-type', 'application/json; charset=latin1')
+      .send('{"question":"MARKER-latin1","config":"fts"}');
+    expect(res.status).toBe(415);
+    expect(res.body).toEqual({
+      code: 'unsupported_media_type',
+      message: 'Content-Type must be application/json.',
+    });
+  });
+
+  it.each([
+    ['a JSON array', '[1,2]'],
+    ['JSON null', 'null'],
+    ['a JSON string', '"Who directed Alien?"'],
+  ])('%s body is a fixed 400 and ml is not called', async (_name, raw) => {
+    const res = await request(app.getHttpServer())
+      .post('/api/search')
+      .set('x-client-ip', freshIp())
+      .set('content-type', 'application/json')
+      .send(raw);
+    expect(res.status).toBe(400);
+    fixed(res.body);
+    expect(mlCalls).toHaveLength(0);
+  });
+
+  it('a non-JSON content type never reaches validation with a parsed body', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/search')
+      .set('x-client-ip', freshIp())
+      .set('content-type', 'text/plain')
+      .send('{"question":"Who directed Alien?","config":"fts"}');
+    expect(res.status).toBe(400);
+    expect(mlCalls).toHaveLength(0);
+  });
+});
+
+describe('health vs liveness (system-design 7.2)', () => {
+  it('/health answers 503 within its 500 ms budget when the db hangs', async () => {
+    dbHang = true;
+    const t0 = Date.now();
+    const res = await request(app.getHttpServer()).get('/health');
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({
+      status: 'degraded',
+      deps: { db: 'down', ml: 'ok', llm: 'not_configured' },
+    });
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+
+  it('/health reports a hanging ml as down and stays 200', async () => {
+    mlMode = 'hang';
+    const res = await request(app.getHttpServer()).get('/health');
+    expect(res.status).toBe(200);
+    expect(res.body.deps.ml).toBe('down');
+  });
+
+  it('/health/live is 200 with db and ml both down', async () => {
+    dbHang = true;
+    mlMode = 'hang';
+    const res = await request(app.getHttpServer()).get('/health/live');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+});
+
+describe('GET /api/questions bounds', () => {
+  const get = (path: string) =>
+    request(app.getHttpServer()).get(path).set('x-client-ip', freshIp());
+
+  it('accepts page 500 and rejects 501, 1.5 and -1', async () => {
+    expect((await get('/api/questions?page=500')).status).toBe(200);
+    for (const p of ['501', '1.5', '-1', '']) {
+      expect((await get(`/api/questions?page=${p}`)).status).toBe(400);
+    }
+  });
+
+  it.each(['5adde3a45542997545bbbdc', '5ADDE3A45542997545BBBDC2', '5adde3a45542997545bbbdc2x'])(
+    'rejects question id %s with 400 before touching the repository',
+    async (id) => {
+      const res = await get(`/api/questions/${id}`);
+      expect(res.status).toBe(400);
+    },
+  );
+});
+
+describe('rate-limit windows and buckets, with a controlled clock (DOS-1)', () => {
+  // The throttler reads Date.now(). A clock far in the future makes every record left by
+  // earlier tests expired, and the tests below control window resets exactly.
+  let clock = Date.now() + 365 * 24 * 3600 * 1000;
+  let spy: jest.SpyInstance<number, []>;
+  beforeAll(() => {
+    spy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+  });
+  afterAll(() => spy.mockRestore());
+  const q = { question: 'Who directed Alien?', config: 'fts' };
+
+  it('blocks the 31st search in a window and lets it through once the window is over', async () => {
+    const ip = freshIp();
+    for (let i = 0; i < 30; i++) expect((await search(q, ip)).status).toBe(200);
+    const blocked = await search(q, ip);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers['retry-after']).toBe('60');
+    clock += 59_000;
+    expect((await search(q, ip)).status).toBe(429);
+    clock += 1_001;
+    expect((await search(q, ip)).status).toBe(200);
+    clock += 120_000;
+  });
+
+  it('groups IPv6 clients by /64: a new address in the same /64 is still limited', async () => {
+    for (let i = 0; i < 30; i++) {
+      expect((await search(q, `2001:db8:aa:1::${(i + 1).toString(16)}`)).status).toBe(200);
+    }
+    expect((await search(q, '2001:db8:aa:1:ffff:ffff:ffff:fffe')).status).toBe(429);
+    expect((await search(q, '2001:db8:aa:2::1')).status).toBe(200);
+    clock += 120_000;
+  });
+
+  it('applies the strict unknown-client limit (10/min) to GET /api/questions too', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push((await request(app.getHttpServer()).get('/api/questions')).status);
+    }
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(200));
+    expect(statuses[10]).toBe(429);
+    clock += 120_000;
+  });
+
+  it('a malformed X-Client-IP lands in the unknown bucket, not a fresh one per value', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push((await search(q, `not-an-ip-${i}`)).status);
+    }
+    expect(statuses[10]).toBe(429);
+    clock += 120_000;
+  });
+
+  it('never rate-limits /health and /health/live (Docker health checks)', async () => {
+    for (let i = 0; i < 40; i++) {
+      expect((await request(app.getHttpServer()).get('/health/live')).status).toBe(200);
+    }
+    expect((await request(app.getHttpServer()).get('/health')).status).toBe(200);
+  });
+
+  it('rejected requests (400) still count against the limit', async () => {
+    const ip = freshIp();
+    for (let i = 0; i < 30; i++) expect((await search({ question: 'ab' }, ip)).status).toBe(400);
+    expect((await search(q, ip)).status).toBe(429);
+    clock += 120_000;
   });
 });

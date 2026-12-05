@@ -46,3 +46,50 @@ describe('requestClientKey', () => {
     );
   });
 });
+
+describe('clientKey edge cases (added by the M1 test pass)', () => {
+  it('puts every address of one /64 in the same bucket and the next /64 in another', () => {
+    const a = clientKey('2001:db8:1:2::1');
+    expect(clientKey('2001:db8:1:2:dead:beef:0:1')).toBe(a);
+    expect(clientKey('2001:0db8:0001:0002:0000:0000:0000:0001')).toBe(a);
+    expect(clientKey('2001:DB8:1:2::FFFF')).toBe(a);
+    expect(clientKey('2001:db8:1:3::1')).not.toBe(a);
+    expect(clientKey('2001:db8:2:2::1')).not.toBe(a);
+  });
+
+  it('handles "::" at the start, in the middle and at the end', () => {
+    expect(clientKey('::')).toBe('0000:0000:0000:0000::/64');
+    expect(clientKey('2001:db8::')).toBe('2001:0db8:0000:0000::/64');
+    expect(clientKey('fe80::1:2:3:4')).toBe('fe80:0000:0000:0000::/64');
+  });
+
+  it('drops an IPv6 zone id', () => {
+    expect(clientKey('fe80::1%eth0')).toBe('fe80:0000:0000:0000::/64');
+  });
+
+  it('keys IPv4 addresses one by one (no /24 grouping) and trims whitespace', () => {
+    expect(clientKey('198.51.100.7')).not.toBe(clientKey('198.51.100.8'));
+    expect(clientKey('  198.51.100.7 ')).toBe('198.51.100.7');
+    expect(clientKey('::FFFF:198.51.100.7')).toBe('198.51.100.7');
+  });
+
+  it.each([
+    '2001:db8:::1',
+    '2001:db8::1::2',
+    '1:2:3:4:5:6:7:8:9',
+    '[2001:db8::1]',
+    '198.51.100.7:443',
+    '01.2.3.4',
+    '1.2.3',
+    '1.2.3.4\u0000',
+  ])('maps malformed value %p to the unknown bucket', (v) => {
+    expect(clientKey(v)).toBe(UNKNOWN_CLIENT);
+  });
+
+  it('applies the 64-char cap after trimming surrounding whitespace', () => {
+    expect(clientKey(`${' '.repeat(80)}198.51.100.7\t`)).toBe('198.51.100.7');
+    // 65 chars of a syntactically plausible IPv6 with a zone id
+    expect(clientKey(`fe80::1%${'e'.repeat(57)}`)).toBe(UNKNOWN_CLIENT);
+    expect(clientKey(`fe80::1%${'e'.repeat(56)}`)).toBe('fe80:0000:0000:0000::/64');
+  });
+});

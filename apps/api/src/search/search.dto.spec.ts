@@ -41,3 +41,52 @@ describe('SearchDto', () => {
     expect(check({ ...ok, config: 'hybrid_rerank' }).errors).toEqual([]);
   });
 });
+
+describe('SearchDto bounds (added by the M1 test pass)', () => {
+  const errorsFor = (question: string) => check({ ...ok, question }).errors;
+
+  it.each([
+    ['3 chars', 'abc'],
+    ['300 chars', 'a'.repeat(300)],
+    ['300 chars after trimming', `  ${'a'.repeat(300)}  `],
+    ['600 UTF-8 bytes (200 x 3-byte chars)', 'あ'.repeat(200)],
+    ['150 emoji = 150 code points, 600 bytes', '\u{1F600}'.repeat(150)],
+  ])('accepts %s', (_name, question) => {
+    expect(errorsFor(question)).toEqual([]);
+  });
+
+  it.each([
+    ['2 chars after normalization', '  a\u0000b  '],
+    ['301 chars', 'a'.repeat(301)],
+    ['601 UTF-8 bytes', `${'あ'.repeat(200)}a`],
+    ['151 emoji (604 bytes)', '\u{1F600}'.repeat(151)],
+    ['NFKC expansion past 300 chars', 'ﷺ'.repeat(17)], // 1 char -> 18 chars
+  ])('rejects %s', (_name, question) => {
+    expect(errorsFor(question).length).toBeGreaterThan(0);
+  });
+
+  it('counts bytes after normalization (control chars do not count)', () => {
+    expect(errorsFor(`${'あ'.repeat(200)}\u0000\u0007`)).toEqual([]);
+  });
+
+  it.each([1, 20])('accepts k = %d', (k) => {
+    expect(check({ ...ok, k }).errors).toEqual([]);
+  });
+
+  it.each([
+    ['uppercase hex', '5ADDE3A45542997545BBBDC2'],
+    ['23 chars', '5adde3a45542997545bbbdc'],
+    ['25 chars', '5adde3a45542997545bbbdc2a'],
+    ['newline suffix', '5adde3a45542997545bbbdc2\n'],
+    ['number', 5],
+  ])('rejects questionId %s', (_name, questionId) => {
+    expect(check({ ...ok, questionId }).errors.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['config as array', { ...ok, config: ['fts'] }],
+    ['k as boolean', { ...ok, k: true }],
+  ])('rejects %s', (_name, payload) => {
+    expect(check(payload).errors.length).toBeGreaterThan(0);
+  });
+});
