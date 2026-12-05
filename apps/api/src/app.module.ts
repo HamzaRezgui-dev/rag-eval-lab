@@ -1,10 +1,11 @@
-import { Module, ValidationPipe } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { ClientIpThrottlerGuard, isUnknownClient } from './common/client-ip.guard';
 import { loggerParams } from './common/logging';
+import { StrictValidationPipe } from './common/strict-validation.pipe';
 import { APP_CONFIG, runtimeConfig as config } from './config';
 import { DbModule } from './db/db.module';
 import { HealthController } from './health/health.controller';
@@ -39,7 +40,7 @@ import { SearchController } from './search/search.controller';
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     {
       provide: APP_PIPE,
-      useValue: new ValidationPipe({
+      useValue: new StrictValidationPipe({
         whitelist: true,
         forbidNonWhitelisted: true,
         transform: true,

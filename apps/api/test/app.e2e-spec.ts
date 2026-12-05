@@ -402,24 +402,24 @@ describe('api -> ml request contract', () => {
   it.each([
     ['constructor', { constructor: { prototype: { admin: true } } }],
     ['__proto__', JSON.parse('{"__proto__": {"admin": true}}') as object],
-  ])('never forwards a %s key to ml', async (_name, extra) => {
+  ])('never forwards a %s key to ml: the request is rejected (N2)', async (_name, extra) => {
     const res = await search({ question: 'Who directed Alien?', config: 'fts', ...extra });
-    expect(res.status).toBe(200);
-    expect(mlCalls[0].body).toEqual({ query: 'Who directed Alien?', config: 'fts', k: 10 });
+    expect(res.status).toBe(400);
+    expect(mlCalls).toHaveLength(0);
   });
 
-  // BUG (low): forbidNonWhitelisted rejects unknown fields (400) except `constructor`
-  // and `__proto__`, which class-transformer drops silently. No impact found (they are
-  // not forwarded, see above), but threat model 7.7 says unknown fields are rejected.
-  it.failing(
-    'BUG: rejects an unknown `constructor` field like any other unknown field',
-    async () => {
+  // class-transformer drops these keys silently; StrictValidationPipe rejects them (N2).
+  it.each(['constructor', '__proto__', 'prototype'])(
+    'rejects an unknown `%s` field like any other unknown field',
+    async (key) => {
       const res = await request(app.getHttpServer())
         .post('/api/search')
         .set('x-client-ip', freshIp())
         .set('content-type', 'application/json')
-        .send('{"question":"Who directed Alien?","config":"fts","constructor":{"a":1}}');
+        .send(`{"question":"Who directed Alien?","config":"fts","${key}":{"a":1}}`);
       expect(res.status).toBe(400);
+      expect(res.body).toEqual({ code: 'invalid_request', message: 'Request validation failed.' });
+      expect(mlCalls).toHaveLength(0);
     },
   );
 });
