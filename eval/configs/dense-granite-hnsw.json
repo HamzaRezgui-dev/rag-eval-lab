@@ -1,8 +1,8 @@
 {
   "name": "dense:granite",
-  "description": "dense, HNSW m=16 ef_construction=64",
+  "description": "dense, HNSW m=16 ef_construction=64, ef_search 200 (ADR-035)",
   "retriever": "dense",
   "embedder": "granite",
   "search_mode": "hnsw",
-  "ef_search": 100
+  "ef_search": 200
 }

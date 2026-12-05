@@ -702,3 +702,28 @@ Numbers marked "est." are estimates, not measurements.
 - Consequences: the recorded-run test replays a real run from `gold_ranks` only and
   checks own == ranx == stored metrics.
 - Revisit when: the failure explorer (M3) needs the full lists beyond rank 20.
+
+## ADR-035: hnsw.ef_search = 200 for dense configs
+- Date: 2026-12-06
+- Status: Accepted (M2, measured on the dev machine)
+- Context: ADR-005 left ef_search to be chosen by measuring HNSW top-k against exact
+  top-k on dev2000 (candidates 40/100/200). pgvector returns at most ef_search rows from
+  an index scan, and the eval retrieves to depth 100 (ADR-034); M3 hybrid takes 50
+  candidates per retriever.
+- Options considered (measured, `ml eval ann`, 2,000 questions, 19,327 vectors,
+  m=16, ef_construction=64; latency on the dev machine, not the VPS):
+  1. 40 (pgvector default): overlap@10 0.9644 (bge) / 0.9787 (granite); p50 1.5 to
+     1.6 ms. Cannot serve depth 100 or 50 hybrid candidates at all.
+  2. 100: overlap@10 0.9891 / 0.9930; 183 / 121 questions with a different top 10;
+     p50 2.2 ms.
+  3. 200: overlap@10 0.9956 / 0.9968; 82 / 54 questions differ; p50 2.9 / 3.1 ms.
+  Exact scan: p50 28.7 ms.
+- Decision: 200.
+- Why: it is the only candidate above 0.99 overlap@10 for both embedders, and it is still
+  about 10x cheaper than the exact scan. One extra millisecond is nothing next to
+  generation time; an approximate-search loss in the headline numbers is not acceptable.
+- Consequences: `dense-*-hnsw.json` set `ef_search: 200`; exact runs stay the reference
+  (and the CI mode). The VPS re-measures latency in M5; the post-import parity check
+  (ADR-022) uses the same overlap metric.
+- Revisit when: the VPS latency at 200 is a meaningful share of search time, or the
+  corpus grows (overlap falls with size at fixed ef).
