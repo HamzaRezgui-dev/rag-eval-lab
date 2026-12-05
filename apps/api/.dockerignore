@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+test
+*.md
+.eslintcache
+eslint.config.mjs
+.prettierrc
+.prettierignore
+Dockerfile
+.dockerignore
+.env*

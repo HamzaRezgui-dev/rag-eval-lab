@@ -1,0 +1,54 @@
+import { Module, ValidationPipe } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { LoggerModule } from 'nestjs-pino';
+import { AllExceptionsFilter } from './common/all-exceptions.filter';
+import { ClientIpThrottlerGuard, isUnknownClient } from './common/client-ip.guard';
+import { loggerParams } from './common/logging';
+import { APP_CONFIG, loadConfig } from './config';
+import { DbModule } from './db/db.module';
+import { HealthController } from './health/health.controller';
+import { QuestionsController } from './questions/questions.controller';
+import { QuestionsRepository } from './questions/questions.repository';
+import { FETCH, MlClient } from './search/ml.client';
+import { SearchController } from './search/search.controller';
+
+const config = loadConfig();
+
+@Module({
+  imports: [
+    LoggerModule.forRoot(loggerParams),
+    // In-memory storage with TTL eviction (ADR-018, DOS-9); single api instance.
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          name: 'default',
+          ttl: 60_000,
+          limit: (ctx) =>
+            isUnknownClient(ctx) ? config.unknownClientLimitPerMin : config.readLimitPerMin,
+        },
+      ],
+    }),
+    DbModule,
+  ],
+  controllers: [HealthController, SearchController, QuestionsController],
+  providers: [
+    { provide: APP_CONFIG, useValue: config },
+    { provide: FETCH, useValue: globalThis.fetch.bind(globalThis) },
+    MlClient,
+    QuestionsRepository,
+    { provide: APP_GUARD, useClass: ClientIpThrottlerGuard },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    {
+      provide: APP_PIPE,
+      useValue: new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+        // Never include the rejected value in errors (the filter hides messages anyway).
+        validationError: { target: false, value: false },
+      }),
+    },
+  ],
+})
+export class AppModule {}
