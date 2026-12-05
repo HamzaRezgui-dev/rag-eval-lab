@@ -33,3 +33,6 @@ data/cache/
 .DS_Store
 .idea/
 .vscode/
+
+# Local model/dataset cache used by the CI ml-cli job layout (MODELS_DIR)
+.models/
