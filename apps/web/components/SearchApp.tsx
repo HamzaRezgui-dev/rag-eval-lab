@@ -1,11 +1,20 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { errorMessage } from '@/lib/text';
 import type { ApiErrorBody, QuestionDetail, QuestionItem, SearchResponse } from '@/lib/types';
 import { Passage } from './Passage';
 
 type TypeFilter = '' | 'bridge' | 'comparison';
+
+const QUESTION_ID = /^[0-9a-f]{24}$/;
+
+/** Shareable links carry a HotpotQA question id only, never free text (PRIV-2). */
+function setQidInUrl(id: string | null) {
+  const url = new URL(window.location.href);
+  url.search = id ? `?qid=${id}` : '';
+  window.history.replaceState(null, '', url);
+}
 
 const CONFIGS = [
   { value: 'fts', label: 'Postgres FTS (lexical)', live: true },
@@ -62,6 +71,17 @@ export function SearchApp() {
     await runSearch(question, picked?.text === question ? picked.id : undefined);
   }
 
+  async function loadQuestion(id: string) {
+    await applyQuestion(await getJson<QuestionDetail>(`/api/questions/${id}`));
+  }
+
+  async function applyQuestion(detail: QuestionDetail) {
+    setPicked(detail);
+    setQuestion(detail.text);
+    setQidInUrl(detail.id);
+    await runSearch(detail.text, detail.id);
+  }
+
   async function onRandom() {
     setError(null);
     setShowAnswer(false);
@@ -74,14 +94,35 @@ export function SearchApp() {
         setError('No questions loaded yet. Run the ingest command first.');
         return;
       }
-      const detail = await getJson<QuestionDetail>(`/api/questions/${item.id}`);
-      setPicked(detail);
-      setQuestion(detail.text);
-      await runSearch(detail.text, detail.id);
+      await loadQuestion(item.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed.');
     }
   }
+
+  function onQuestionChange(value: string) {
+    setQuestion(value);
+    if (picked && value !== picked.text) setQidInUrl(null);
+  }
+
+  // Deep link: /?qid=<HotpotQA id> loads that question on first render.
+  useEffect(() => {
+    const qid = new URLSearchParams(window.location.search).get('qid');
+    if (!qid || !QUESTION_ID.test(qid)) return;
+    let cancelled = false;
+    getJson<QuestionDetail>(`/api/questions/${qid}`).then(
+      (detail) => {
+        if (!cancelled) void applyQuestion(detail);
+      },
+      (err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Request failed.');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
+  }, []);
 
   const goldIds = new Set(
     picked && picked.text === question ? picked.gold.map((g) => g.chunkId) : [],
@@ -103,7 +144,7 @@ export function SearchApp() {
           maxLength={300}
           rows={2}
           placeholder="Ask a multi-hop question, or pick a random HotpotQA question"
-          onChange={(e) => setQuestion(e.target.value)}
+          onChange={(e) => onQuestionChange(e.target.value)}
         />
         <div className="controls">
           <label>
