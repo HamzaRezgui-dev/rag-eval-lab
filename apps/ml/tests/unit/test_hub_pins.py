@@ -3,6 +3,7 @@ and the downloader never keeps an unverified file."""
 
 import hashlib
 import re
+from pathlib import Path
 
 import pytest
 
@@ -105,3 +106,131 @@ def test_verified_path_refuses_missing_and_tampered_files(tmp_path):
     target.write_bytes(b"abd")
     with pytest.raises(hub.IntegrityError):
         hub.verified_path(tmp_path, repo, "dir/file.txt")
+
+
+# --- partial downloads, interrupted downloads, loaders (M2 test hardening) --------------
+
+
+def _part_of(cache, repo):
+    dest = hub.local_path(cache, repo, repo.files[0])
+    return dest, dest.with_name(dest.name + ".part")
+
+
+def test_a_stale_part_file_from_a_crashed_run_is_overwritten_not_trusted(tmp_path, monkeypatch):
+    content = b"pinned bytes"
+    repo = _repo_for(content)
+    dest, part = _part_of(tmp_path, repo)
+    part.parent.mkdir(parents=True)
+    part.write_bytes(b"half a file from yesterday, longer than the real one")
+    monkeypatch.setattr(hub, "_download", lambda url, d, timeout: d.write_bytes(content))
+    hub.fetch_repo(tmp_path, repo)
+    assert dest.read_bytes() == content
+    assert not part.exists()
+
+
+def test_a_correct_stale_part_never_replaces_a_bad_download(tmp_path, monkeypatch):
+    """Only the bytes of *this* download are verified and renamed: a leftover .part that
+    happens to hold the right content must not mask a bad download."""
+    content = b"expected"
+    repo = _repo_for(content)
+    dest, part = _part_of(tmp_path, repo)
+    part.parent.mkdir(parents=True)
+    part.write_bytes(content)
+
+    def bad_download(url, d, timeout):
+        d.write_bytes(b"mallory!")  # same size, wrong hash
+
+    monkeypatch.setattr(hub, "_download", bad_download)
+    with pytest.raises(hub.IntegrityError, match="sha256"):
+        hub.fetch_repo(tmp_path, repo)
+    assert not dest.exists() and not part.exists()
+
+
+def test_an_interrupted_download_leaves_neither_part_nor_target(tmp_path, monkeypatch):
+    repo = _repo_for(b"0123456789")
+    dest, part = _part_of(tmp_path, repo)
+
+    def dies_halfway(url, d, timeout):
+        d.write_bytes(b"01234")
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr(hub, "_download", dies_halfway)
+    with pytest.raises(TimeoutError):
+        hub.fetch_repo(tmp_path, repo)
+    assert not dest.exists() and not part.exists()
+
+
+def test_a_cached_file_with_a_different_size_is_downloaded_again(tmp_path, monkeypatch):
+    content = b"good"
+    repo = _repo_for(content)
+    dest = hub.local_path(tmp_path, repo, repo.files[0])
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"good plus an appended payload")
+    calls = []
+    monkeypatch.setattr(
+        hub, "_download", lambda url, d, timeout: calls.append(url) or d.write_bytes(content)
+    )
+    hub.fetch_repo(tmp_path, repo)
+    assert dest.read_bytes() == content and len(calls) == 1
+
+
+def test_verify_repo_checks_every_file_not_only_the_first(tmp_path):
+    a, b = b"first file", b"second file"
+    repo = PinnedRepo(
+        "org/two",
+        "model",
+        "b" * 40,
+        "MIT",
+        (
+            PinnedFile("a.json", len(a), hashlib.sha256(a).hexdigest()),
+            PinnedFile("sub/b.json", len(b), hashlib.sha256(b).hexdigest()),
+        ),
+    )
+    for f, data in zip(repo.files, (a, b), strict=True):
+        p = hub.local_path(tmp_path, repo, f)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    assert hub.verify_repo(tmp_path, repo) == hub.repo_dir(tmp_path, repo)
+    hub.local_path(tmp_path, repo, repo.files[1]).write_bytes(b"second fill")  # same size
+    with pytest.raises(hub.IntegrityError, match=r"b\.json"):
+        hub.verify_repo(tmp_path, repo)
+
+
+def test_only_pinned_paths_can_be_resolved():
+    with pytest.raises(KeyError, match="not pinned"):
+        hub.verified_path(Path("/nonexistent"), ALL_REPOS["bge"], "pytorch_model.bin")
+
+
+def _plant(cache, repo, content=b"tampered"):
+    """Write every pinned file of a repo with wrong bytes (as a tampered cache would)."""
+    for f in repo.files:
+        p = hub.local_path(cache, repo, f)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content)
+
+
+def test_token_counter_refuses_a_tampered_tokenizer(tmp_path):
+    from rag_eval_ml.tokens import TokenCounter
+
+    with pytest.raises(FileNotFoundError):
+        TokenCounter(tmp_path)
+    for name in ("bge", "granite", "gen-tokenizer"):
+        _plant(tmp_path, ALL_REPOS[name])
+    with pytest.raises(hub.IntegrityError):
+        TokenCounter(tmp_path)
+
+
+def test_onnx_embedder_never_opens_an_unverified_model(tmp_path, monkeypatch):
+    import onnxruntime
+
+    from rag_eval_ml.embedders.onnx_embedder import OnnxEmbedder
+    from rag_eval_ml.embedders.registry import BGE
+
+    opened = []
+    monkeypatch.setattr(onnxruntime, "InferenceSession", lambda *a, **k: opened.append(a))
+    with pytest.raises(FileNotFoundError):
+        OnnxEmbedder(tmp_path, BGE)
+    _plant(tmp_path, BGE.pins)
+    with pytest.raises(hub.IntegrityError, match=r"model\.onnx"):
+        OnnxEmbedder(tmp_path, BGE)
+    assert opened == []
