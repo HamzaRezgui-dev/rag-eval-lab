@@ -291,3 +291,34 @@ describe('edge cases (added by the M1 test pass)', () => {
     expect(out.get('cache-control')).toBe('max-age=60');
   });
 });
+
+describe('path normalization the allowlist relies on (N5)', () => {
+  const resolved = (path: string) => new URL(`http://h${path}`).pathname;
+
+  it.each([
+    ['/api/%2e%2e/internal/answer', '/internal/answer'],
+    ['/api/../internal/answer', '/internal/answer'],
+    ['/api/questions/%2e%2e/search', '/api/search'],
+    ['/api/./search', '/api/search'],
+  ])('URL parsing resolves dot segments: %s -> %s', (raw, expected) => {
+    expect(resolved(raw)).toBe(expected);
+  });
+
+  it.each(['/api/%252e%252e/internal/answer', '/api/search%2F..%2Finternal', '/api//search'])(
+    'what stays encoded or doubled fails the allowlist: %s',
+    (raw) => {
+      expect(resolveUpstream('POST', resolved(raw), '')).toEqual({ ok: false, status: 404 });
+    },
+  );
+
+  it('a resolved traversal only reaches what the allowlist already allows', () => {
+    expect(resolveUpstream('POST', resolved('/api/%2e%2e/internal/answer'), '')).toEqual({
+      ok: false,
+      status: 404,
+    });
+    expect(resolveUpstream('POST', resolved('/api/questions/%2e%2e/search'), '')).toEqual({
+      ok: true,
+      upstreamPath: '/api/search',
+    });
+  });
+});

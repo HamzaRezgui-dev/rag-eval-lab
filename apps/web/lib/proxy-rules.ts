@@ -16,8 +16,12 @@ interface RouteRule {
   query?: Record<string, RegExp>;
 }
 
-// Matched against the raw, still-encoded pathname. Anything with '%', '..', '//' or an
-// unknown segment fails to match and is answered 404 by web without calling api.
+// Matched against `new URL(request.url).pathname`. WHATWG URL parsing has already resolved
+// dot segments, including percent-encoded ones (`..`, `%2e%2e`, `.`), so a traversal
+// attempt arrives here as the path it resolves to and must still match an allowlisted
+// rule (e.g. /api/questions/%2e%2e/search becomes /api/search). Anything that stays
+// encoded (`%2F`, `%252e`), `//`, or an unknown segment fails to match and gets a 404 from
+// web without calling api. Pinned in proxy-rules.test.ts and route-handler.test.ts.
 const RULES: RouteRule[] = [
   { method: 'POST', pattern: /^\/api\/search$/, upstream: () => '/api/search' },
   {
