@@ -185,3 +185,14 @@ and settings (threads, context size, k).
   test recovery by killing connections, not only by idling. And CI is a different
   environment (here: another Compose version), so read the whole log before trusting
   the first plausible cause.
+
+### 2026-12-05: the second CI run failed on a check that could never pass
+- What broke: the "Only web publishes a port" step compared `jq` output to `'["web"]'`.
+  `jq` pretty-prints by default (`[`, `  "web"`, `]` on three lines), so the comparison
+  was always false, even with the correct compose file.
+- Why it wasn't caught: `jq` isn't installed in the dev WSL, so the review re-ran the
+  same check in Python, which proved the logic but not the exact shell line.
+- Fix: `jq -c` (compact output), and the step now prints what it found before testing.
+- Lesson: when a CI step can't run locally, the substitute check doesn't prove the step.
+  Make assertions print their actual value so a failure explains itself.
+- Result: the third run was green on all 7 jobs (run 47553457167).
