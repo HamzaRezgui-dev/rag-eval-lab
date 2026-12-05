@@ -20,7 +20,9 @@ class QueryTimeoutError(Exception):
     pass
 
 
-def open_pool(settings: Settings, conninfo: str = "") -> ConnectionPool:
+def open_pool(
+    settings: Settings, conninfo: str = "", application_name: str = "ml-serve"
+) -> ConnectionPool:
     # Empty conninfo: libpq reads PGHOST, PGUSER, PGPASSWORD, PGDATABASE from the env.
     return ConnectionPool(
         conninfo=conninfo,
@@ -28,7 +30,12 @@ def open_pool(settings: Settings, conninfo: str = "") -> ConnectionPool:
         max_size=settings.db_pool_max,
         max_lifetime=settings.db_pool_max_lifetime_s,
         timeout=settings.db_pool_timeout_s,
-        kwargs={"application_name": "ml-serve", "connect_timeout": 2},
+        kwargs={"application_name": application_name, "connect_timeout": 2},
+        # Validate each connection when it is checked out (a cheap round trip). Without it,
+        # a connection the server dropped (db restart or recreate, OOM kill, terminate)
+        # stayed in the pool and the next /health or search failed with 503 (lessons.md,
+        # first CI run). The check discards it and hands out a fresh one instead.
+        check=ConnectionPool.check_connection,
         open=True,
     )
 
