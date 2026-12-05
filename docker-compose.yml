@@ -219,6 +219,7 @@ services:
   e2e:
     build: ./e2e
     image: rag-eval-lab/e2e:dev
+    <<: *hardening
     profiles: [e2e]
     environment:
       BASE_URL: http://web:3000
