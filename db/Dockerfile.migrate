@@ -1,0 +1,10 @@
+# migrate: one-shot dbmate run as rag_owner (ADR-015 amended). Plain SQL migrations.
+FROM amacneil/dbmate:2.38.2@sha256:fb4fe7cabfe98cf864d63ce083867f3c303a8c1a022fcd69081439425706e909
+COPY migrations /db/migrations
+ENV DBMATE_MIGRATIONS_DIR=/db/migrations \
+    DBMATE_NO_DUMP_SCHEMA=true \
+    DBMATE_WAIT=true \
+    DBMATE_WAIT_TIMEOUT=60s
+USER 65534:65534
+ENTRYPOINT ["dbmate"]
+CMD ["up"]
