@@ -1,0 +1,29 @@
+{
+  "config": "fts",
+  "k": 2,
+  "results": [
+    {
+      "chunkId": 11,
+      "rank": 1,
+      "score": 0.5,
+      "title": "Jean-Pierre Jeunet",
+      "text": "Jean-Pierre Jeunet is a French film director.",
+      "sentences": ["Jean-Pierre Jeunet is a French film director."],
+      "gold": { "isGold": true, "sentIds": [0] }
+    },
+    {
+      "chunkId": 3,
+      "rank": 2,
+      "score": 0.25,
+      "title": "Alien (film)",
+      "text": "Alien is a 1979 film.",
+      "sentences": ["Alien is a 1979 film."],
+      "gold": { "isGold": false, "sentIds": [] }
+    }
+  ],
+  "timingsMs": { "fts": 1.5, "total": 2.0 },
+  "license": {
+    "spdx": "CC-BY-SA-4.0",
+    "attribution": "Questions and paragraphs from HotpotQA (Yang et al., 2018), licensed CC BY-SA 4.0; paragraph text from Wikipedia, CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
+  }
+}

@@ -106,3 +106,93 @@ def test_ci_fixture_matches_its_manifest(fixtures_dir):
     assert ad.report.by_type == manifest["subset"]["by_type"]
     assert ad.report.gold_missing_title == 0
     assert all(len(q.gold) == 2 for q in ad.questions())
+
+
+# --- Dedup and gold-mapping edge cases (added by the M1 test pass) ---------------------
+
+
+def test_same_text_under_different_titles_stays_two_documents():
+    # The dedup key is (title, hash(text)); text alone must not merge distinct articles.
+    same = ["Shared sentence."]
+    ad = HotpotQAAdapter([rec("q1", "bridge", [("T1", same), ("T2", same)], [("T1", 0)])])
+    assert sorted(d.title for d in ad.documents()) == ["T1", "T2"]
+    assert ad.report.n_duplicates_merged == 0
+
+
+def test_unicode_composed_and_decomposed_text_dedup_to_one_document():
+    composed = ("Cafe", ["Café is a word."])
+    decomposed = ("Cafe", ["Café is a word."])
+    ad = HotpotQAAdapter(
+        [
+            rec("q1", "bridge", [composed], [("Cafe", 0)]),
+            rec("q2", "bridge", [decomposed], [("Cafe", 0)]),
+        ]
+    )
+    assert ad.report.n_documents == 1
+    assert ad.report.n_duplicates_merged == 1
+    q1, q2 = list(ad.questions())
+    assert q1.gold[0].document_ref == q2.gold[0].document_ref
+
+
+def test_title_repeated_inside_one_question_gold_uses_the_first_version():
+    ad = HotpotQAAdapter([rec("q1", "bridge", [B, B_OTHER], [("Beta", 0)])])
+    docs = {d.external_ref: d for d in ad.documents()}
+    assert len(docs) == 2  # both versions are kept as documents
+    (q,) = list(ad.questions())
+    assert [docs[g.document_ref].text for g in q.gold] == ["Beta is second."]
+
+
+def test_question_whose_gold_titles_are_all_missing_keeps_empty_gold():
+    ad = HotpotQAAdapter([rec("q1", "comparison", [A], [("Nope", 0), ("Also nope", 1)])])
+    (q,) = list(ad.questions())
+    assert q.gold == ()
+    assert ad.report.gold_missing_title == 2
+    assert ad.report.n_questions == 1
+
+
+def test_duplicate_and_unsorted_supporting_facts_are_deduplicated_and_sorted():
+    a3 = ("Alpha", ["s0.", " s1.", " s2."])
+    ad = HotpotQAAdapter([rec("q1", "bridge", [a3], [("Alpha", 2), ("Alpha", 0), ("Alpha", 2)])])
+    (q,) = list(ad.questions())
+    assert [g.sent_ids for g in q.gold] == [(0, 2)]
+
+
+@pytest.mark.parametrize("sid", [-1, 2, 99])
+def test_out_of_range_sentence_ids_are_counted_not_mapped(sid):
+    ad = HotpotQAAdapter([rec("q1", "bridge", [A], [("Alpha", sid)])])
+    (q,) = list(ad.questions())
+    assert q.gold == ()
+    assert ad.report.gold_invalid_sent_id == 1
+
+
+def test_mismatched_context_titles_and_sentences_are_rejected():
+    bad = rec("q1", "bridge", [A, B], [("Alpha", 0)])
+    bad["context"]["sentences"].pop()
+    with pytest.raises(ValueError):
+        HotpotQAAdapter([bad])
+
+
+def test_titles_with_differing_text_counts_titles_not_versions():
+    b3 = ("Beta", ["Beta, third version."])
+    ad = HotpotQAAdapter(
+        [
+            rec("q1", "bridge", [B], [("Beta", 0)]),
+            rec("q2", "bridge", [B_OTHER], [("Beta", 0)]),
+            rec("q3", "bridge", [b3, A], [("Beta", 0)]),
+        ]
+    )
+    assert ad.report.n_documents == 4
+    assert ad.report.titles_with_differing_text == 1
+
+
+def test_question_fields_and_missing_level_are_carried_over():
+    r = rec("q1", "comparison", [A], [("Alpha", 0)])
+    r["level"] = None
+    (q,) = list(HotpotQAAdapter([r]).questions())
+    assert (q.external_id, q.text, q.answer, q.qtype, q.level) == (
+        "q1",
+        "question q1?",
+        "x",
+        "comparison",
+        "",
+    )

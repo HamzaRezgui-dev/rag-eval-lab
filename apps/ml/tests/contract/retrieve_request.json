@@ -1,0 +1,6 @@
+{
+  "query": "Are both Delmer Daves and Jean-Pierre Jeunet film directors?",
+  "config": "fts",
+  "k": 2,
+  "questionId": "5adde3a45542997545bbbdc2"
+}

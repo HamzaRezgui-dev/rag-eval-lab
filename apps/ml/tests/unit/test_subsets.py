@@ -53,3 +53,42 @@ def test_quotas_sum_to_n_with_largest_remainder():
     assert q == {"bridge": 80, "comparison": 20}
     q = stratified_quotas({"a": 1, "b": 1, "c": 1}, 2)
     assert sum(q.values()) == 2 and q == {"a": 1, "b": 1, "c": 0}
+
+
+# --- Determinism pins and edge cases (added by the M1 test pass) ----------------------
+
+
+def test_hash_key_is_pinned():
+    # Changing the key format (seed, separator, hash) silently changes every subset and
+    # makes stored runs incomparable. This pin makes that change loud.
+    assert hash_key("b0") == "ab9e825d5ec535f489fd32fd0501ec65a3ffea768c9939601919c3c03e77b8fe"
+
+
+def test_subset_selection_is_pinned():
+    assert select_subset(make(8, 4), 6) == ["b5", "b4", "c3", "c0", "b2", "b0"]
+
+
+def test_quotas_always_sum_to_n_and_never_exceed_counts():
+    rng = random.Random(1234)
+    for _ in range(300):
+        counts = {f"t{i}": rng.randint(1, 50) for i in range(rng.randint(1, 4))}
+        n = rng.randint(0, sum(counts.values()))
+        q = stratified_quotas(counts, n)
+        assert sum(q.values()) == n
+        assert all(0 <= q[t] <= counts[t] for t in counts)
+
+
+def test_subset_of_size_n_has_exactly_n_ids():
+    qs = make(37, 11)
+    for n in (0, 1, 7, 47):
+        assert len(select_subset(qs, n)) == n
+
+
+def test_empty_input_gives_empty_subset():
+    assert select_subset([], 10) == []
+    assert select_subset([], None) == []
+
+
+def test_reversed_input_gives_the_same_subset():
+    qs = make(50, 50)
+    assert select_subset(qs, 20) == select_subset(list(reversed(qs)), 20)

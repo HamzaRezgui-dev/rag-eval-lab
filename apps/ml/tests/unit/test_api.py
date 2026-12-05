@@ -163,3 +163,110 @@ def test_lane_busy_maps_to_503_with_retry_after():
         assert r.status_code == 503
         assert r.json()["code"] == "busy" and r.headers["retry-after"] == "1"
         assert first["r"].status_code == 200
+
+
+# --- Failure lanes, health semantics and error shapes (added by the M1 test pass) -----
+
+
+def test_query_timeout_maps_to_503_timeout_with_retry_after():
+    from rag_eval_ml.retrieval.pg import QueryTimeoutError
+
+    with TestClient(
+        create_app(Settings.from_env(), retriever=FakeRetriever(raise_exc=QueryTimeoutError()))
+    ) as c:
+        r = c.post("/retrieve", json={"query": "x", "config": "fts"})
+    assert r.status_code == 503
+    assert r.json() == {"code": "timeout", "message": "Retrieval timed out."}
+    assert r.headers["retry-after"] == "1"
+
+
+def test_health_is_degraded_not_500_when_ping_raises():
+    class Exploding(FakeRetriever):
+        def ping(self):
+            raise RuntimeError("connection string with password=hunter2")
+
+    with TestClient(create_app(Settings.from_env(), retriever=Exploding())) as c:
+        r = c.get("/health")
+        assert r.status_code == 503
+        assert r.json() == {"status": "degraded", "modelsLoaded": [], "db": False}
+        assert "hunter2" not in r.text
+        # Liveness never depends on the database.
+        assert c.get("/health/live").json() == {"status": "ok"}
+
+
+def test_unknown_question_id_marks_nothing_gold_but_still_adds_gold_flags():
+    class NoGold(FakeRetriever):
+        def search(self, query, k, question_id):
+            hits, _, t = super().search(query, k, None)
+            return hits, {}, t
+
+    with TestClient(create_app(Settings.from_env(), retriever=NoGold())) as c:
+        r = c.post("/retrieve", json={"query": "x", "config": "fts", "questionId": "0" * 24})
+    assert [x["gold"] for x in r.json()["results"]] == [
+        {"isGold": False, "sentIds": []},
+        {"isGold": False, "sentIds": []},
+    ]
+
+
+def test_k_and_question_id_are_passed_to_the_retriever(client, fake):
+    client.post("/retrieve", json={"query": "q", "config": "fts", "k": 1, "questionId": QID})
+    assert fake.calls[-1] == ("q", 1, QID)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"query": "x" * 1001, "config": "fts"},
+        {"query": "x", "config": "fts", "questionId": "5ADDE3A45542997545BBBDC2"},
+        {"query": "x", "config": "fts", "rerankTopN": 51},
+        {"config": "fts"},
+        {"query": None, "config": "fts"},
+    ],
+)
+def test_more_invalid_requests_get_the_fixed_422(client, payload):
+    r = client.post("/retrieve", json=payload)
+    assert r.status_code == 422
+    assert r.json() == {"code": "invalid_request", "message": "Request validation failed."}
+
+
+def test_malformed_json_gets_the_fixed_422(client):
+    r = client.post(
+        "/retrieve", content=b'{"query": "MARKER-json', headers={"content-type": "application/json"}
+    )
+    assert r.status_code == 422 and "MARKER" not in r.text
+    assert r.json()["code"] == "invalid_request"
+
+
+def test_whitespace_only_query_returns_empty_results_without_db_work(client, fake):
+    r = client.post("/retrieve", json={"query": "\x00 \t", "config": "fts"})
+    assert r.status_code == 200
+    # Normalized to "", which fts_search turns into [] before touching SQL.
+    assert fake.calls[-1][0] == ""
+
+
+def test_request_id_is_echoed_and_capped_at_64_chars(client):
+    r = client.post(
+        "/retrieve", json={"query": "x", "config": "fts"}, headers={"x-request-id": "a" * 100}
+    )
+    assert r.headers["x-request-id"] == "a" * 64
+    r = client.post("/retrieve", json={"query": "x", "config": "fts"})
+    assert len(r.headers["x-request-id"]) == 36  # generated UUID
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="BUG: unknown routes and wrong methods return FastAPI's {'detail': ...} body, "
+    "not the fixed {code, message} shape promised in api/app.py (no exception handler for "
+    "starlette HTTPException).",
+)
+@pytest.mark.parametrize(("method", "path"), [("GET", "/nope"), ("GET", "/retrieve")])
+def test_unknown_routes_and_methods_use_the_fixed_error_shape(client, method, path):
+    r = client.request(method, path)
+    assert set(r.json()) == {"code", "message"}
+
+
+def test_unknown_routes_do_not_leak_internals(client):
+    for method, path in [("GET", "/nope"), ("GET", "/retrieve"), ("DELETE", "/health")]:
+        r = client.request(method, path)
+        assert r.status_code in (404, 405)
+        assert "Traceback" not in r.text and "rag_eval_ml" not in r.text

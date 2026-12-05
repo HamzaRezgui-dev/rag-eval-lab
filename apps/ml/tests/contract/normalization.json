@@ -1,0 +1,54 @@
+[
+  {
+    "input": "  Who directed   Alien? ",
+    "expected": "Who directed Alien?"
+  },
+  {
+    "input": "a\u0000b",
+    "expected": "ab"
+  },
+  {
+    "input": "tab\tnew\nline\rcr",
+    "expected": "tab new line cr"
+  },
+  {
+    "input": "bell\u0007 esc\u001b[0m",
+    "expected": "bell esc[0m"
+  },
+  {
+    "input": "\ufb01rst \uff28\uff4f\uff54",
+    "expected": "first Hot"
+  },
+  {
+    "input": "nbsp\u00a0and\u3000ideographic",
+    "expected": "nbsp and ideographic"
+  },
+  {
+    "input": "line\u2028sep",
+    "expected": "line sep"
+  },
+  {
+    "input": "ogham\u1680space",
+    "expected": "ogham space"
+  },
+  {
+    "input": "nel\u0085x",
+    "expected": "nelx"
+  },
+  {
+    "input": "Cafe\u0301",
+    "expected": "Caf\u00e9"
+  },
+  {
+    "input": "\u0410\u0431\u0432 \u6771\u4eac",
+    "expected": "\u0410\u0431\u0432 \u6771\u4eac"
+  },
+  {
+    "input": "emoji \ud83d\ude00 ok",
+    "expected": "emoji \ud83d\ude00 ok"
+  },
+  {
+    "input": "zero\u200bwidth",
+    "expected": "zero\u200bwidth"
+  }
+]
