@@ -229,6 +229,7 @@ chunk_embedding(chunk_id bigint fk, embedder_id text fk, embedding vector(384),
       with (m = 16, ef_construction = 64) where embedder_id = '<id>';
   query time: set hnsw.ef_search (default 40; tuned in M2 by measuring ANN recall
   against exact search on dev2000, candidate values 40/100/200)
+  M2 result: ef_search 200 (overlap@10 0.9956 bge / 0.9968 granite; ADR-035)
 
 question(id bigserial pk, corpus_id int fk, external_id text unique,  -- HotpotQA _id
          text text, answer text, qtype text check (qtype in ('bridge','comparison')),
@@ -722,3 +723,7 @@ Hamza approved the build with these defaults (open questions above are resolved 
   rewritten for 7.7 GB (section 10, ADR-020); milestone additions in M1, M2, M3, M4, M5;
   risks added (section 15); open questions 1, 2, 9 answered, 12 to 14 added. Details in
   `docs/system-design.md`.
+- 2026-12-05, data-engineer (M2): ef_search chosen (200, ADR-035); eval stores gold
+  ranks to depth 100 and ranked lists to depth 20 (ADR-034); ml-cli image and `fetch`
+  one-shot (ADR-032); HNSW built through SECURITY DEFINER functions (ADR-033). Live
+  serving stays FTS-only until M3, as planned.

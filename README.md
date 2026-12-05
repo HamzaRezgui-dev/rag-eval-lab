@@ -7,8 +7,9 @@ models (later milestones). Design: [`docs/plan.md`](docs/plan.md),
 [`docs/system-design.md`](docs/system-design.md),
 [`docs/threat-model.md`](docs/threat-model.md).
 
-**Status: milestone 1 of 6 (walking skeleton, lexical search end to end).** Dense and
-hybrid retrieval, the metrics core, the eval dashboard and generation arrive in M2 to M4.
+**Status: milestone 2 of 6 (dense retrieval and the metrics core).** The live demo still
+serves Postgres FTS only; dense and hybrid search go live in M3 with the eval dashboard,
+generation in M4.
 
 ![Search for a HotpotQA question with the gold paragraph highlighted](docs/img/m1-search.png)
 
@@ -21,6 +22,59 @@ hybrid retrieval, the metrics core, the eval dashboard and generation arrive in 
   [lessons](docs/lessons.md): with AND semantics 95 of 100 questions return nothing).
 - Shows the ranked paragraphs. For a dataset question, gold supporting paragraphs and
   gold sentences are highlighted, and gold paragraphs missing from the top k are named.
+
+## What M2 adds: dense retrieval and measured runs
+
+First results on `dev2000` (2,000 questions: 1,598 bridge, 402 comparison; a pool of
+19,327 deduplicated paragraphs), from stored runs at code version `47c064b`, dev machine
+(AMD Ryzen 7 7700, 16 threads). Full tables: [`eval/reports/dev2000/summary.md`](eval/reports/dev2000/summary.md).
+
+| config (overall) | recall@5 | recall@10 | hit@5 | both_hit@5 | both_hit@10 | MRR@100 | nDCG@10 |
+|---|---|---|---|---|---|---|---|
+| fts (Postgres FTS, OR query) | 0.180 | 0.282 | 0.316 | 0.044 | 0.098 | 0.213 | 0.181 |
+| dense:bge, exact | 0.810 | 0.863 | 0.974 | 0.647 | 0.738 | 0.925 | 0.823 |
+| dense:bge, HNSW ef_search 200 | 0.806 | 0.858 | 0.971 | 0.641 | 0.731 | 0.921 | 0.819 |
+| dense:granite, exact (offline only) | 0.808 | 0.874 | 0.979 | 0.637 | 0.756 | 0.927 | 0.825 |
+
+The interesting column is both_hit: a multi-hop answer needs both gold paragraphs. Dense
+retrieval finds at least one gold paragraph in the top 5 for 97% of questions but both
+for only 65%, and the gap is all in bridge questions (both_hit@5 bridge 0.561, comparison
+0.985 for bge): the second hop is usually not similar to the question. That is the M6
+problem. Postgres FTS is much weaker here than on the 992-paragraph `ci` subset
+(hit@10 0.47 vs 0.89): with no IDF, a 20x larger pool drowns rare names in common words.
+
+How every number is kept honest:
+- Metrics are computed twice, by an own module and by ranx; every run fails if they differ
+  by more than 1e-9 (all twelve dev2000 runs: max difference 0.0). A recorded run is
+  replayed in CI.
+- Each run stores config hash, code version, model revisions (commit SHAs and file
+  sha256), host, corpus size and hash, embeddings hashes and a run key. Re-running a
+  config gave identical metrics for every config; after rebuilding the HNSW index,
+  bge was identical and granite moved by at most 0.0006.
+- bge runs on ONNX Runtime fp32 from the same file ml-serve will load; a CI test checks
+  it against sentence-transformers (min cosine 0.99999988 on fixture texts).
+
+### Run the M2 batch path
+
+```sh
+# one-time downloads into the `models` volume: dataset Parquet, bge, granite, generator
+# tokenizer, each checked against a pinned commit SHA and sha256 (no DB credentials here)
+docker compose --profile tools run --rm fetch
+export CODE_VERSION=$(git describe --always --dirty --abbrev=40) CLI_UID=$(id -u) CLI_GID=$(id -g)
+docker compose --profile tools build ml-cli
+docker compose --profile tools run --rm --no-deps ml-cli ingest --subset dev2000
+docker compose --profile tools run --rm --no-deps ml-cli embed --embedder bge --subset dev2000
+docker compose --profile tools run --rm --no-deps ml-cli embed --embedder granite --subset dev2000
+docker compose --profile tools run --rm --no-deps ml-cli eval ann --embedder bge --subset dev2000
+for c in fts dense-bge-exact dense-bge-hnsw dense-granite-exact dense-granite-hnsw; do
+  docker compose --profile tools run --rm --no-deps ml-cli eval retrieval --config $c --subset dev2000
+done
+docker compose --profile tools run --rm --no-deps ml-cli eval summary --subset dev2000
+```
+
+Reports land in `eval/reports/<subset>/`. Times on the dev machine: ingest 17 s, bge
+embedding 4 min 46 s, granite 14 min 25 s, one eval run 45 s (HNSW) to 6 min (FTS).
+`ml-cli` is a 3.1 GB torch image for the dev machine and CI only; it is never deployed.
 
 ## Architecture (M1)
 
@@ -84,7 +138,8 @@ core list valid on your machine (for example `0-3`).
 | Layer | What | Command |
 |---|---|---|
 | Python unit | dedup, gold mapping, subset determinism, normalization, lane, API, static SQL guard | `make test-ml` |
-| Python integration | ingest + FTS against real Postgres, hostile FTS inputs, role negative tests | `make test-ml` |
+| Python integration | ingest + FTS against real Postgres, hostile FTS inputs, role negative tests; M2: embedding resume, hashes, HNSW plan, eval CLI on `ci` (synthetic embedder) | `make test-ml` |
+| Python cli | own metrics == ranx (fixed, random, two recorded dev2000 runs); ONNX vs sentence-transformers parity | CI job `ml-cli` (or the ml-cli image) |
 | NestJS unit | DTO validation, client-IP keying, ml client | `make test-api` |
 | NestJS e2e | supertest, ml and db faked: validation, 413/422/429/503, forged headers | `make test-api` |
 | NestJS integration | real app and repository SQL against Postgres as `api_ro` | `make up ingest test-api-int` |

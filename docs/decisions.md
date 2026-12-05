@@ -627,7 +627,7 @@ Numbers marked "est." are estimates, not measurements.
   `generateKey` override); known clients keep per-route buckets.
 
 ## ADR-032: ml-cli as a second image target with its own hash-locked venv; downloads in a credential-free `fetch` one-shot
-- Date: 2026-12-06
+- Date: 2026-12-05
 - Status: Accepted (M2, data-engineer)
 - Context: M2 needs torch (granite-embedding-small-english-r2, the parity reference),
   sentence-transformers, ranx and pyarrow, none of which may enter ml-serve (ADR-027).
@@ -654,7 +654,7 @@ Numbers marked "est." are estimates, not measurements.
 - Revisit when: a CPU-only torch wheel lands on PyPI (then the extra index goes away).
 
 ## ADR-033: HNSW indexes are built by `ops` through SECURITY DEFINER functions
-- Date: 2026-12-06
+- Date: 2026-12-05
 - Status: Accepted (M2, data-engineer)
 - Context: The partial HNSW index per embedder (ADR-006) should be built after the bulk
   load (faster, and the build time is a measured number). `ops` loads data but has no
@@ -681,7 +681,7 @@ Numbers marked "est." are estimates, not measurements.
   this into the import's privilege model.
 
 ## ADR-034: Eval depth 100, gold ranks stored, ranx fed rank-derived scores
-- Date: 2026-12-06
+- Date: 2026-12-05
 - Status: Accepted (M2, data-engineer)
 - Context: plan.md section 9 wants MRR with a cutoff of 100 "or retrieval depth", keeps
   ranked lists to depth 20, and wants ranx and the own module to see the same ranking.
@@ -704,7 +704,7 @@ Numbers marked "est." are estimates, not measurements.
 - Revisit when: the failure explorer (M3) needs the full lists beyond rank 20.
 
 ## ADR-035: hnsw.ef_search = 200 for dense configs
-- Date: 2026-12-06
+- Date: 2026-12-05
 - Status: Accepted (M2, measured on the dev machine)
 - Context: ADR-005 left ef_search to be chosen by measuring HNSW top-k against exact
   top-k on dev2000 (candidates 40/100/200). pgvector returns at most ef_search rows from
@@ -727,3 +727,27 @@ Numbers marked "est." are estimates, not measurements.
   (ADR-022) uses the same overlap metric.
 - Revisit when: the VPS latency at 200 is a meaningful share of search time, or the
   corpus grows (overlap falls with size at fixed ef).
+
+## M2 implementation notes (small choices, no ADR needed)
+- ml-serve stays FTS-only in M2: plan.md assigns the live dense path to M3 (with hybrid
+  and the dashboard). The ONNX embedder module ml-serve will load already exists and is
+  the one used for every stored bge vector.
+- `corpus_hash` also covers the questions, answers and gold labels (system-design 5.2
+  lists documents only): otherwise a changed question would hash the same and the
+  re-ingest would be skipped.
+- `chunk.uid` = sha256(title, content hash, ordinal), unique per corpus (not globally:
+  the ci and dev2000 corpora share paragraphs).
+- Replacing a corpus with a different hash cascades to its embeddings and runs; the
+  ingest report counts the runs deleted. Same hash = no-op, so runs survive re-ingests.
+- Embedded document text is `"{title}. {paragraph}"` (ADR-007); granite-r2 vectors are
+  L2-normalized by us (the model has no Normalize module). Eval questions go through the
+  live `normalize_query` without the 300-character visitor cap.
+- Query vectors for the eval are computed one at a time, exactly like a live query, and
+  stored in `question_embedding`; dense eval runs read them, so a run is SQL-only.
+- HNSW eval runs require one embedding set per embedder in the database (the partial
+  index is per embedder, the corpus filter comes after the index scan); the runner
+  refuses otherwise. Exact runs have no such limit.
+- `code_version` is the build's `git describe --always --dirty`, baked into the image as
+  the last layer; runs made from a dirty tree say so.
+- both_hit@1 is 0 by construction (two gold paragraphs cannot fit in one slot); it is
+  reported anyway for a uniform table.

@@ -24,6 +24,16 @@ and settings (threads, context size, k).
 | 2026-12-05 | dev machine | FTS OR, median query time over the 100 ci questions | 11.1 ms (k=10), 8.5 ms (k=5) | `compare-fts`, ml container, cpuset 0, 992 chunks | ed09813 |
 | 2026-12-05 | dev machine | FTS AND (plainto_tsquery), median query time | 3.0 ms (k=10) | same | ed09813 |
 | 2026-12-05 | dev machine | first search through api -> ml -> db (cold) | fts 168 ms, ml total 258 ms | one request, cold pool | 78bfcb1 |
+| 2026-12-05 | dev machine (AMD Ryzen 7 7700, 16 threads, WSL2) | ingest dev2000 (download already done) | 2,000 questions, 19,936 paragraph slots, 19,327 documents (609 merged), 0 titles with differing text, 4,000 gold links, 1 invalid supporting-fact sentence id; 16.6 s; container peak 300 MB | ml-cli, token counts on | 895ed5d |
+| 2026-12-05 | dev machine | ingest full, dry run (report only) | 7,405 questions, 73,700 slots, 66,581 documents (7,119 merged), 0 differing-text titles; 43 s; peak 498 MB | token counts on | 895ed5d |
+| 2026-12-05 | dev machine | token lengths of `title. paragraph`, dev2000 | bge p50 113 / p99 355 / max 1,852; 38 docs over 512 (truncated); generator p50 117 / p99 368; 985 passages over the 256-token prompt cap of ADR-026 | full: 105 truncated, 3,089 over 256 | 895ed5d |
+| 2026-12-05 | dev machine | embed dev2000, bge ONNX fp32 | 19,327 docs in 281 s (68.7 docs/s), 2,000 queries at 5.3 ms each (batch of 1); peak 1,433 MB; whole command 4 min 46 s | 16 ORT threads, <= 64 texts and <= 8,192 padded tokens per batch | ad17d13 |
+| 2026-12-05 | dev machine | embed dev2000, granite-r2 torch fp32 | 19,327 docs in 781 s (24.7 docs/s), queries 54.7 ms each; peak 1,443 MB; whole command 14 min 25 s | 16 torch threads, same batching | ad17d13 |
+| 2026-12-05 | dev machine | HNSW build, 19,327 x 384 per embedder | bge 4.1 s (first build), 8.4 s (rebuild); granite 7.9 s, 7.6 s (rebuild); index 39.6 MB (37.8 MiB) each | m 16, ef_construction 64, maintenance_work_mem 192MB, 0 parallel workers, db mem_limit 768m | ad17d13, 47c064b |
+| 2026-12-05 | dev machine | table and index sizes, dev2000 with both embedders and 14 runs | chunk_embedding heap 63.3 MB (145.4 MB with its indexes, 2 x 38,654 vectors); chunk 30.7 MB (53.2 MB total); GIN on tsv 9.2 MB; question_embedding 6.6 MB; eval_result 22.2 MB for 14 runs x 2,000 rows (about 1.6 MB per run) | `ml db-sizes` (pg_relation_size) | 47c064b |
+| 2026-12-05 | dev machine | ANN vs exact, overlap@10 (bge / granite) | ef 40: 0.9644 / 0.9787; ef 100: 0.9891 / 0.9930; ef 200: 0.9956 / 0.9968. p50 per query: exact 28.7 ms, ef 200 2.9 / 3.1 ms | 2,000 questions, `ml eval ann` | ad17d13 |
+| 2026-12-05 | dev machine | eval run wall time, dev2000 | fts 322 to 350 s (p50 query 118 to 129 ms); dense exact 97 to 100 s (p50 30.7 ms); dense HNSW 42 to 45 s (p50 3.5 to 4.4 ms) | depth 100 | 47c064b |
+| 2026-12-05 | dev machine, clean python:3.12.16-slim container (simulation of the CI `ml-cli` job, cold: no pip cache, no model cache) | ml-cli job steps | pip install of requirements-cli.lock 196 s; bge fetch (266 MB) 47 s, re-verify of a cached snapshot < 1 s; pytest unit + cli 94 s (375 passed). Runner times will differ (est.); the job runs in parallel with the other jobs | REQUIRE_CLI_TESTS=1, REQUIRE_MODEL_TESTS=1 | 472f05a |
 
 ## Entries
 
@@ -197,7 +207,7 @@ and settings (threads, context size, k).
   Make assertions print their actual value so a failure explains itself.
 - Result: the third run was green on all 7 jobs (run 47553457167).
 
-### 2026-12-06: the "exact" dense query was served by the HNSW index
+### 2026-12-05: the "exact" dense query was served by the HNSW index
 - Milestone: M2
 - What happened: `ORDER BY embedding <=> q, chunk_id LIMIT 50` (meant as exact search,
   the CI and ANN reference) returned 40 rows instead of 50 in the integration test, and
@@ -214,7 +224,7 @@ and settings (threads, context size, k).
 - Lesson: "I wrote a two-key ORDER BY, so it must be a full sort" is a belief about the
   planner, not a fact. Assert the plan.
 
-### 2026-12-06: two OOM kills in the batch path, one of them hidden by my own shell
+### 2026-12-05: two OOM kills in the batch path, one of them hidden by my own shell
 - Milestone: M2
 - What happened (1): `ingest --subset full --dry-run` exited with 137 at the ml-cli
   3 GB limit. `tokenizers.encode_batch` over all 66,581 paragraphs keeps every
@@ -233,7 +243,7 @@ and settings (threads, context size, k).
 - Lesson: memory per batch is not "batch size"; for transformers it grows with
   batch x length^2. And check the result in the database, not the exit code of a pipe.
 
-### 2026-12-06: ranx breaks score ties its own way
+### 2026-12-05: ranx breaks score ties its own way
 - Milestone: M2
 - What happened: with `{"d9": 1.0, "d1": 1.0}` and d1 relevant, ranx 0.3.21 gives
   MRR 0.5; the SQL tie rule (chunk id ascending) puts d1 first, MRR 1.0. Postgres FTS
@@ -245,7 +255,7 @@ and settings (threads, context size, k).
 - Lesson: "same metric" is not "same input". Two implementations agree only if they see
   the same ranking, so fix the ranking before computing anything.
 
-### 2026-12-06: small breakages while building M2
+### 2026-12-05: small breakages while building M2
 - pgvector-python 0.5 loads `vector` columns as `Vector` objects, not numpy arrays
   (`TypeError: float() argument must be ... not 'Vector'` in the hash). One helper,
   `as_array`, converts at the boundary.
@@ -261,3 +271,31 @@ and settings (threads, context size, k).
   `3-Clause BSD License` and three more needed exact allowlist entries.
 - pip-audit cannot audit `torch==2.15.0+cpu` (not on PyPI); it says so and continues.
   Known gap for the ml-cli image only (never deployed).
+
+### 2026-12-05: reproducibility of the dev2000 runs, and what "within tolerance" means
+- Milestone: M2
+- What was checked: every config ran twice at the same code version (same run_key).
+  Exact search, FTS and HNSW on an unchanged index: identical metrics (max difference
+  0.0 on all 17 metrics x 3 groups). Then the HNSW index was rebuilt (same m and
+  ef_construction) and each HNSW config ran again: bge identical, granite max difference
+  0.00063 (one question moved across a cutoff; 1/1598 = 0.00063).
+- Why HNSW can move: pgvector picks each element's graph level at random during the
+  build, so a rebuild gives a different graph. The query on a fixed graph is
+  deterministic. Production rebuilds the index at import (ADR-022), so the stated
+  tolerance is for a rebuilt index: 0.005 absolute per metric (eight times the largest
+  difference seen); the post-import parity check uses overlap@10 >= 0.99 at ef 200.
+- Lesson: separate the two sources of variation (query vs index build) and measure each;
+  "HNSW is approximate" says nothing about whether a rerun reproduces.
+
+### 2026-12-05: Postgres FTS collapses on the larger pool
+- Milestone: M2
+- What happened: on the 992-paragraph `ci` subset the OR query had hit@10 0.89 (M1
+  entry above); on dev2000 (19,327 paragraphs) hit@10 is 0.467, both_hit@10 0.098, and
+  a query takes 118 to 129 ms at p50 (380 ms p95) because an OR of 15 lexemes matches a
+  large share of the pool before ranking.
+- Root cause: `ts_rank_cd` has no IDF (see the M1 entry): with 20x more paragraphs, many
+  more of them repeat the question's common words more often than the gold paragraph
+  repeats its rare name.
+- Consequence: FTS is a weak baseline for the wrong reason; the M3 bm25s reference run
+  will show how much of the gap is the missing IDF. Its latency is also the slowest
+  live config, which matters for the 300 ms search target on the VPS.
