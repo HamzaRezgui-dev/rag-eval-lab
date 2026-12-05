@@ -401,8 +401,9 @@ M6
 - IPv6: no AAAA record. Clients arrive over IPv4 only; the per-/64 bucketing stays in the
   code (harmless) but is not exercised in prod.
 - Coolify dashboard: reachable from the internet. Recommended (Hamza's action, host-level,
-  outside this repo): enable Coolify 2FA, strong unique password, keep Coolify updated, and
-  if possible serve it only on its HTTPS domain with port 8000 closed in the firewall.
+  outside this repo): Coolify 2FA enabled by Hamza on 2026-12-05. Still recommended: strong
+  unique password, keep Coolify updated, and if possible serve it only on its HTTPS domain
+  with port 8000 closed in the firewall.
 - GitHub 2FA: enabled by Hamza on 2026-12-05. Release bundles, GHCR images and CI all
   trust this account, so this lowers the SC residual risk ("release integrity depends on
   Hamza's account" stays accepted, at normal level).
