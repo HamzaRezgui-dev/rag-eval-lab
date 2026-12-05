@@ -1,14 +1,27 @@
 # Dependency and image digest updates (SC-1, SC-3, SC-8). Weekly, grouped, small PRs.
+# Major versions are ignored on purpose: they are planned upgrades with an ADR in
+# docs/decisions.md (e.g. ADR-031 keeps NestJS 11 and TypeScript 6), not bot merges.
+# Known vulnerabilities still surface through GitHub security alerts and pip-audit/npm
+# audit/Trivy in CI.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /apps/api
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       api-minor:
         update-types: [minor, patch]
@@ -16,6 +29,9 @@ updates:
     directory: /apps/web
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       web-minor:
         update-types: [minor, patch]
@@ -23,6 +39,12 @@ updates:
     directory: /e2e
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      e2e-minor:
+        update-types: [minor, patch]
   # No pip entry: Dependabot does not read uv-compiled requirements*.lock files. Python
   # bumps are manual (edit apps/ml/requirements*.in, run `make lock`); pip-audit in CI is
   # the safety net for known vulnerabilities. The Python base image is still updated below.
@@ -30,3 +52,12 @@ updates:
     directories: [/apps/api, /apps/web, /apps/ml, /db, /e2e]
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Python's "minor" (3.12 -> 3.13+) is a language upgrade: only patch releases here.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
+    groups:
+      images:
+        update-types: [minor, patch]
