@@ -46,3 +46,37 @@ def ml_conn(ingest_report):
 def api_conn(ingest_report):
     with connect("api_ro") as conn:
         yield conn
+
+
+@pytest.fixture(scope="session")
+def embedded(ingest_report):
+    """Embed the ci corpus with the synthetic embedder, crashing once halfway.
+
+    Session-scoped: every M2 module shares one ready `synthetic-bow-384` set and its
+    HNSW index. Tests that change it work in a rolled-back transaction or restore it."""
+    from rag_eval_ml.embed import embed_corpus
+
+    from .synthetic import SYNTH, SyntheticEmbedder, ci_corpus_id, ops_vec_conn
+
+    with ops_vec_conn() as conn:
+        corpus_id = ci_corpus_id(conn)
+        conn.commit()
+        with pytest.raises(RuntimeError, match="simulated crash"):
+            embed_corpus(conn, corpus_id, SyntheticEmbedder(fail_after_batches=5), batch_size=64)
+        conn.rollback()
+        partial = conn.execute(
+            "SELECT count(*) FROM chunk_embedding WHERE embedder_id = %s", (SYNTH.id,)
+        ).fetchone()[0]
+        conn.commit()
+        info = embed_corpus(conn, corpus_id, SyntheticEmbedder(), batch_size=64)
+    return {"corpus_id": corpus_id, "partial": partial, "info": info}
+
+
+@pytest.fixture
+def synthetic_registered(monkeypatch):
+    """Make `dense:synthetic` configs resolvable through the embedder registry."""
+    from rag_eval_ml.embedders.registry import REGISTRY
+
+    from .synthetic import SYNTH
+
+    monkeypatch.setitem(REGISTRY, "synthetic", SYNTH)

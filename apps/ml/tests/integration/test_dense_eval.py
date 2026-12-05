@@ -1,128 +1,29 @@
 """M2 against a real Postgres: schema and grants, embedding pipeline (resumable, hashed),
 dense search (exact vs HNSW, index use), and the eval CLI on the ci subset.
 
-The embedder is synthetic (hashed bag of words -> fixed random vectors), so these tests
-need no model files and still give a meaningful, deterministic retrieval signal. The
-real models are covered by the parity test (tests/cli) and the recorded runs.
+The embedder is synthetic (tests/integration/synthetic.py), so these tests need no model
+files. The `embedded` and `synthetic_registered` fixtures live in conftest.py.
 """
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 import json
 import os
-import re
 
 import numpy as np
 import psycopg
 import pytest
-from pgvector.psycopg import register_vector
 
 from rag_eval_ml import cli
 from rag_eval_ml.embed import build_hnsw, embed_corpus, vectors_hash
-from rag_eval_ml.embedders.base import l2_normalize
-from rag_eval_ml.embedders.registry import REGISTRY, EmbedderSpec
 from rag_eval_ml.eval.config import RetrievalConfig
 from rag_eval_ml.eval.runner import EvalSetupError, run_retrieval_eval
 from rag_eval_ml.ingest import chunk_uid, ingest, load_ci_fixture
-from rag_eval_ml.pins import PinnedFile, PinnedRepo
 from rag_eval_ml.retrieval.dense import EXACT_SQL, HNSW_SQL, dense_search
 
 from .conftest import connect
-
-SYNTH_PINS = PinnedRepo(
-    repo="test/synthetic-bow",
-    repo_type="model",
-    revision="0" * 40,
-    license_spdx="MIT",
-    files=(PinnedFile("synthetic", 1, "0" * 64),),
-)
-SYNTH = EmbedderSpec(
-    id="synthetic-bow-384",
-    alias="synthetic",
-    pins=SYNTH_PINS,
-    dims=384,
-    query_prefix="",
-    doc_prefix="",
-    normalize=True,
-    max_tokens=512,
-    pooling="none",
-    runtime="synthetic",
-    artifact="synthetic",
-    live_available=False,
-)
-_WORD = re.compile(r"[a-z0-9]+")
-
-
-class SyntheticEmbedder:
-    """Deterministic: each word maps to a fixed random vector; a text is their sum."""
-
-    spec = SYNTH
-    threads = 1
-
-    def __init__(self, fail_after_batches: int | None = None):
-        self.calls = 0
-        self.fail_after = fail_after_batches
-        self._cache: dict[str, np.ndarray] = {}
-
-    def _word(self, w: str) -> np.ndarray:
-        if w not in self._cache:
-            seed = int.from_bytes(hashlib.sha256(w.encode()).digest()[:8], "little")
-            self._cache[w] = np.random.default_rng(seed).standard_normal(384).astype(np.float32)
-        return self._cache[w]
-
-    def _embed(self, texts):
-        out = np.zeros((len(texts), 384), dtype=np.float32)
-        for i, t in enumerate(texts):
-            for w in _WORD.findall(t.lower()):
-                out[i] += self._word(w)
-        return l2_normalize(out)
-
-    def embed_documents(self, texts):
-        self.calls += 1
-        if self.fail_after is not None and self.calls > self.fail_after:
-            raise RuntimeError("simulated crash")
-        return self._embed(texts)
-
-    def embed_queries(self, texts):
-        return self._embed(texts)
-
-    def count_tokens(self, texts):
-        return [len(_WORD.findall(t.lower())) + 2 for t in texts]
-
-
-def ops_vec_conn(autocommit: bool = False) -> psycopg.Connection:
-    conn = connect("ops", autocommit=autocommit)
-    register_vector(conn)
-    return conn
-
-
-def ci_corpus_id(conn) -> int:
-    return conn.execute("SELECT id FROM corpus WHERE subset = 'ci'").fetchone()[0]
-
-
-@pytest.fixture(scope="module")
-def embedded(ingest_report):
-    """Embed the ci corpus with the synthetic embedder, crashing once halfway."""
-    with ops_vec_conn() as conn:
-        corpus_id = ci_corpus_id(conn)
-        conn.commit()
-        with pytest.raises(RuntimeError, match="simulated crash"):
-            embed_corpus(conn, corpus_id, SyntheticEmbedder(fail_after_batches=5), batch_size=64)
-        conn.rollback()
-        partial = conn.execute(
-            "SELECT count(*) FROM chunk_embedding WHERE embedder_id = %s", (SYNTH.id,)
-        ).fetchone()[0]
-        conn.commit()
-        info = embed_corpus(conn, corpus_id, SyntheticEmbedder(), batch_size=64)
-    return {"corpus_id": corpus_id, "partial": partial, "info": info}
-
-
-@pytest.fixture
-def synthetic_registered(monkeypatch):
-    monkeypatch.setitem(REGISTRY, "synthetic", SYNTH)
-
+from .synthetic import SYNTH, SyntheticEmbedder, ops_vec_conn
 
 # --- schema, grants, ingest versioning --------------------------------------------------
 
