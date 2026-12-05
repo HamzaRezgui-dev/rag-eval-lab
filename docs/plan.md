@@ -483,7 +483,8 @@ Small on purpose: no model download needed.
 - Compose with `db` (pgvector image), `ml`, `api`, `web`. dbmate migrations for
   `corpus`, `document`, `chunk`, `question`, `question_gold`.
 - `HotpotQAAdapter` reading the committed `ci` fixture (dataset download comes in M2).
-  `ml ingest --subset ci` loads it.
+  `docker compose run --rm ops ingest --subset ci` loads it (ingest runs in the `ops`
+  container with write credentials, not in the serving `ml` container; ADR-029).
 - `ml` `POST /retrieve` with `fts` only. `api` `POST /api/search` and `GET /api/questions`.
   `web` page: search box, "random question" button, ranked paragraphs with gold markers.
 - `/health` on all services; CI: lint + unit + integration for each app.
@@ -494,7 +495,7 @@ Small on purpose: no model download needed.
   require every term); compare both once and record the result in `lessons.md`.
 Acceptance criteria:
 - From a clean clone: `cp .env.example .env && docker compose up --build`, then
-  `docker compose run --rm ml ingest --subset ci`; `http://localhost:3000` shows search
+  `docker compose run --rm ops ingest --subset ci`; `http://localhost:3000` shows search
   results; picking a dataset question shows gold paragraphs highlighted.
 - `curl` on each `/health` returns 200.
 - Works with no network except pulling images and packages.
