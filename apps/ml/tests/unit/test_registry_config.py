@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from rag_eval_ml.embed import eval_query_text, fixed_batches, vectors_hash
+from rag_eval_ml.embed import eval_query_text, fixed_batches, token_budget_batches, vectors_hash
 from rag_eval_ml.embedders.registry import BGE, GRANITE, REGISTRY, document_text, get_spec
 from rag_eval_ml.eval.config import RetrievalConfig, load_config
 from rag_eval_ml.eval.runner import compute_run_key, max_metric_diff
@@ -131,3 +131,16 @@ def test_vectors_hash_is_order_and_bit_sensitive():
 def test_fixed_batches_do_not_depend_on_what_is_done():
     ids = list(range(10))
     assert fixed_batches(ids, 4) == [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]
+
+
+def test_token_budget_batches_bound_count_and_padded_tokens():
+    ids = list(range(10))
+    lengths = [10, 10, 10, 10, 100, 100, 100, 500, 500, 512]
+    batches = token_budget_batches(ids, lengths, max_batch=3, max_padded_tokens=1000)
+    assert batches == [[0, 1, 2], [3, 4, 5], [6, 7], [8], [9]]
+    for b in batches:
+        assert len(b) <= 3
+        longest = max(lengths[i] for i in b)
+        assert longest * len(b) <= 1000 or len(b) == 1
+    assert [i for b in batches for i in b] == ids  # order kept, nothing lost
+    assert token_budget_batches(ids, lengths, 3, 1000) == batches  # deterministic

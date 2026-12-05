@@ -159,6 +159,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
             corpus_id,
             embedder,
             batch_size=args.batch_size,
+            max_batch_tokens=args.max_batch_tokens,
             build_index=not args.no_index,
             m=args.m,
             ef_construction=args.ef_construction,
@@ -325,6 +326,9 @@ def build_parser() -> argparse.ArgumentParser:
     emb.add_argument("--embedder", required=True)
     emb.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
     emb.add_argument("--batch-size", type=int, default=64)
+    emb.add_argument(
+        "--max-batch-tokens", type=int, default=8192, help="cap on batch size x longest text"
+    )
     emb.add_argument("--threads", type=int, default=0)
     emb.add_argument("--no-index", action="store_true")
     _add_index_args(emb)

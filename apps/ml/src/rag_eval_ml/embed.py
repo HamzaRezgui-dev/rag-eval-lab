@@ -3,9 +3,10 @@
 Runs as `ops` (ml-cli). Idempotent and resumable (system-design 6.3):
 - the embedder row is written from the registry and must match it exactly;
 - one embedding_set per (corpus, embedder); `ready` means there is nothing to do;
-- documents are processed in a fixed order (text length, then chunk id) cut into fixed
-  batches, one transaction per batch. A batch is all-or-nothing, so a re-run after a
-  crash skips finished batches and recomputes the others with the same composition.
+- documents are processed in a fixed order (token length, then chunk id) cut into
+  batches bounded by count and by padded tokens, one transaction per batch. A batch is
+  all-or-nothing, so a re-run after a crash skips finished batches and recomputes the
+  others with the same composition.
   Same composition matters: padding to the batch's longest text changes matrix shapes,
   and with them the last bits of the result;
 - question vectors are computed one at a time, exactly like a live query (batch of 1);
@@ -66,7 +67,7 @@ WHERE corpus_id = %(corpus_id)s AND embedder_id = %(embedder_id)s
 CHUNKS_SQL = """
 SELECT c.id, c.title, c.text FROM chunk c
 WHERE c.corpus_id = %(corpus_id)s
-ORDER BY length(c.title) + length(c.text), c.id
+ORDER BY c.id
 """
 DONE_CHUNKS_SQL = """
 SELECT ce.chunk_id FROM chunk_embedding ce JOIN chunk c ON c.id = ce.chunk_id
@@ -144,6 +145,29 @@ def fixed_batches(ids: Sequence[int], size: int) -> list[list[int]]:
     return [list(ids[i : i + size]) for i in range(0, len(ids), size)]
 
 
+def token_budget_batches(
+    ids: Sequence[int], lengths: Sequence[int], max_batch: int, max_padded_tokens: int
+) -> list[list[int]]:
+    """Greedy batches in the given order, bounded by count and by padded tokens
+    (batch size x longest text). Attention memory grows with batch x length^2, so 64
+    texts of 512 tokens were OOM-killed at 3 GB while 64 short texts are cheap
+    (lessons.md). Deterministic for a given order and lengths, so a resumed run
+    rebuilds exactly the same batches."""
+    batches: list[list[int]] = []
+    cur: list[int] = []
+    cur_max = 0
+    for cid, n in zip(ids, lengths, strict=True):
+        new_max = max(cur_max, n)
+        if cur and (len(cur) >= max_batch or new_max * (len(cur) + 1) > max_padded_tokens):
+            batches.append(cur)
+            cur, new_max = [], n
+        cur.append(cid)
+        cur_max = new_max
+    if cur:
+        batches.append(cur)
+    return batches
+
+
 COPY_CHUNK_VECTORS_SQL = (
     "COPY chunk_embedding (chunk_id, embedder_id, embedding) FROM STDIN (FORMAT BINARY)"
 )
@@ -167,6 +191,7 @@ def embed_corpus(
     corpus_id: int,
     embedder: Embedder,
     batch_size: int = 64,
+    max_batch_tokens: int = 8192,
     build_index: bool = True,
     m: int = 16,
     ef_construction: int = 64,
@@ -189,16 +214,18 @@ def embed_corpus(
     done = {r[0] for r in conn.execute(DONE_CHUNKS_SQL, key).fetchall()}
     conn.commit()
     text_by_id = {cid: document_text(title, text) for cid, title, text in chunks}
-    order = [cid for cid, _, _ in chunks]
+    ids = [cid for cid, _, _ in chunks]
+    n_tokens = embedder.count_tokens([spec.doc_prefix + text_by_id[c] for c in ids])
+    truncated = sum(1 for n in n_tokens if n > spec.max_tokens)
+    eff = {c: min(n, spec.max_tokens) for c, n in zip(ids, n_tokens, strict=True)}
+    order = sorted(ids, key=lambda c: (eff[c], c))  # by length, then chunk id
+    batches = token_budget_batches(order, [eff[c] for c in order], batch_size, max_batch_tokens)
     t0 = time.perf_counter()
     n_new = 0
-    truncated = 0
-    batches = fixed_batches(order, batch_size)
     for i, batch in enumerate(batches):
         if all(cid in done for cid in batch):
             continue
         texts = [text_by_id[cid] for cid in batch]
-        truncated += sum(1 for n in embedder.count_tokens(texts) if n > spec.max_tokens)
         vecs = embedder.embed_documents(texts)
         with conn.transaction():
             _copy_vectors(
@@ -208,7 +235,7 @@ def embed_corpus(
             )
         conn.commit()
         n_new += sum(1 for cid in batch if cid not in done)
-        if (i + 1) % 50 == 0:
+        if (i + 1) % 100 == 0:
             log.info(json.dumps({"event": "embed_progress", "batches": i + 1, "of": len(batches)}))
     doc_s = time.perf_counter() - t0
 
@@ -235,6 +262,8 @@ def embed_corpus(
     info = {
         "threads": embedder.threads,
         "batch_size": batch_size,
+        "max_batch_tokens": max_batch_tokens,
+        "n_batches": len(batches),
         "new_document_vectors": n_new,
         "document_seconds": round(doc_s, 2),
         "documents_per_second": round(n_new / doc_s, 1) if n_new and doc_s else None,

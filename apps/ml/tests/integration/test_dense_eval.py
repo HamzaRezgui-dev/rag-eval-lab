@@ -209,11 +209,12 @@ def test_embedding_resumes_after_a_crash_and_completes(embedded):
             "(SELECT count(*) FROM question WHERE corpus_id = %(c)s)",
             {"c": embedded["corpus_id"]},
         ).fetchone()
-    assert embedded["partial"] == 5 * 64  # five whole batches survived the crash
+    # five whole batches survived the crash; the re-run embedded exactly the rest
+    assert 0 < embedded["partial"] < n_chunks
     assert info["status"] == "ready"
     assert info["n_vectors"] == n_chunks
     assert info["n_question_vectors"] == n_questions
-    assert info["embed_info"]["new_document_vectors"] == n_chunks - 5 * 64
+    assert info["embed_info"]["new_document_vectors"] == n_chunks - embedded["partial"]
     assert info["index_params"]["index_name"] == "chunk_embedding_hnsw_synthetic_bow_384"
     assert info["index_params"]["index_bytes"] > 0
 
