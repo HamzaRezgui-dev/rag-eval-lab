@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # ml-serve image (ADR-027: no torch). Build context: apps/ml, plus the named context
 # `fixtures` = data/fixtures (compose sets it; with plain docker build pass
 # --build-context fixtures=../../data/fixtures).
