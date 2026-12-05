@@ -4,7 +4,21 @@ DOCKER ?= docker
 COMPOSE ?= $(DOCKER) compose
 WEB_PORT ?= 3000
 
-.PHONY: up down ingest health test test-ml test-api test-api-int test-web e2e lint build compare-fts
+.PHONY: lock up down ingest health test test-ml test-api test-api-int test-web e2e lint build compare-fts
+
+# Python locks: pinned uv (apps/ml/Dockerfile.uv) in the pinned Python image, so the
+# result does not depend on the host. Existing pins are kept unless the .in file changes.
+UV_IMAGE = rag-eval-lab/uv:0.13.13
+UV_FLAGS = --quiet --generate-hashes --python-version 3.12 \
+  --python-platform x86_64-manylinux_2_28 --custom-compile-command "make lock"
+LOCKS = requirements requirements-dev requirements-tools requirements-ci
+
+lock: ## recompile apps/ml/requirements*.lock (with hashes) from requirements*.in
+	$(DOCKER) build -q -f apps/ml/Dockerfile.uv -t $(UV_IMAGE) apps/ml
+	for f in $(LOCKS); do \
+	  $(DOCKER) run --rm --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/apps/ml:/w" $(UV_IMAGE) \
+	    pip compile $(UV_FLAGS) --output-file $$f.lock $$f.in || exit 1; \
+	done
 
 up: ## build and start the stack (web on http://localhost:3000)
 	$(COMPOSE) up -d --build --wait

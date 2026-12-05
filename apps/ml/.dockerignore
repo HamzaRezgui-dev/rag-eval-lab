@@ -6,3 +6,4 @@
 *.in
 requirements-tools.lock
 requirements-ci.lock
+Dockerfile.uv

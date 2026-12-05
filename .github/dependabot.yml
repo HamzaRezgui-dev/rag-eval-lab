@@ -23,10 +23,9 @@ updates:
     directory: /e2e
     schedule:
       interval: weekly
-  - package-ecosystem: pip
-    directory: /apps/ml
-    schedule:
-      interval: weekly
+  # No pip entry: Dependabot does not read uv-compiled requirements*.lock files. Python
+  # bumps are manual (edit apps/ml/requirements*.in, run `make lock`); pip-audit in CI is
+  # the safety net for known vulnerabilities. The Python base image is still updated below.
   - package-ecosystem: docker
     directories: [/apps/api, /apps/web, /apps/ml, /db, /e2e]
     schedule:

@@ -92,7 +92,7 @@ from `requirements*.in`, installed with `pip install --require-hashes`).
 | Ruff (dev) | MIT | 0.17.6 | https://github.com/astral-sh/ruff |
 | httpx (dev, for FastAPI's TestClient) | BSD-3-Clause | 0.29.0 | https://github.com/encode/httpx |
 | pyarrow (maintainer tool: fixture builder only, in no image) | Apache-2.0 | 26.0.1 | https://github.com/apache/arrow |
-| uv (lock compilation only) | MIT OR Apache-2.0 | 0.13.13 | https://github.com/astral-sh/uv |
+| uv (lock compilation only: `make lock`, `apps/ml/Dockerfile.uv`) | MIT OR Apache-2.0 | 0.13.13, image `ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f4...27af` copied into the pinned Python image | https://github.com/astral-sh/uv |
 | pip-audit, pip-licenses (CI only, `requirements-ci.lock`) | Apache-2.0, MIT | 2.10.1, 6.0.1 | https://github.com/pypa/pip-audit, https://github.com/raimon49/pip-licenses |
 | ONNX Runtime (CPU) | MIT | M2 | https://github.com/microsoft/onnxruntime |
 | tokenizers (HF, Rust) | Apache-2.0 | M2 | https://github.com/huggingface/tokenizers |

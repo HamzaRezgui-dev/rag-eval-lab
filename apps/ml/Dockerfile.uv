@@ -1,0 +1,8 @@
+# Lock tool image: the pinned uv binary in the same pinned Python image the ml service uses.
+# Used by `make lock` (root Makefile) to compile requirements*.lock with hashes.
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_CACHE_DIR=/tmp/uv-cache
+WORKDIR /w
+ENTRYPOINT ["uv"]

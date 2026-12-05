@@ -1,4 +1,4 @@
-# ml-serve runtime (no torch, ADR-027). Compile: make -C apps/ml lock
+# ml-serve runtime (no torch, ADR-027). Compile from the repo root: make lock
 fastapi==0.165.1
 uvicorn==0.55.0
 pydantic==2.14.4
