@@ -142,3 +142,46 @@ and settings (threads, context size, k).
   job runs the same scan and fails on any fixable HIGH/CRITICAL.
 - Lesson: pinning a digest freezes its CVEs too; scan what you build, and delete what the
   runtime does not need instead of patching it.
+
+### 2026-12-05: green locally, red on the first CI run (ml readiness 503 after ingest)
+- Milestone: M1 (first GitHub Actions run, e2e job, step "Health checks")
+- What happened: every suite passed locally, but on the runner ml-serve's `/health`
+  answered 503 about 28 s after the stack started. The ml log showed
+  `discarding closed connection: <psycopg.Connection [BAD]>` and then `/health 503`.
+  `/api/health` said ml was fine: it only checks ml liveness.
+- First hypothesis, wrong: `idle_in_transaction_session_timeout = 10s` on ml_ro killed an
+  idle pooled connection. Locally the connection sat in state `idle` (not idle in
+  transaction) for 30+ s and `/health` stayed 200.
+- Root cause, two parts:
+  1. Trigger (CI only): in the ingest step, `docker compose run --rm ops ...` printed
+     `Container rag-eval-lab-db-1 Recreate` / `Recreated` (also migrate). The db log
+     after it starts with "Database directory appears to contain a database; Skipping
+     initialization": a new container on the same volume, so every existing connection
+     was cut. The runner has Docker Compose 2.38.2; locally (Compose v5.4.0) the same
+     command does not recreate anything. Why 2.38 judged db "diverged" was not
+     reproduced locally (running Compose 2.38 against the local engine needed mounting
+     the Docker socket into a container, which was not allowed), so that part rests on
+     the CI log.
+  2. Bug (everywhere): ml-serve's psycopg pool handed out the dead connection, and the
+     first request after any database restart failed with 503 (`/health`, and `/retrieve`
+     as `db_unavailable`). In production that means a false "not ready" after a db
+     restart, redeploy or OOM kill. Reproduced locally with `docker compose restart db`:
+     first ml `/health` 503, second 200.
+- Fix:
+  - `ConnectionPool(..., check=ConnectionPool.check_connection)`: connections are
+    validated on checkout, so a dead one is replaced, not used (commit c69711c).
+  - CI and docs ingest with `run --rm --no-deps`: the stack is already up and migrated,
+    so `run` has no reason to touch db or migrate (commits fde8201, and the docs commit).
+  - api: node-postgres already evicts idle clients the server closed; pinned with a test
+    (145d250).
+  - CI hygiene found while reading the log: throwaway passwords are masked
+    (`::add-mask::`) before export; a missing Playwright report no longer warns.
+- Evidence: new integration tests terminate the pool's own backends (a role may
+  terminate its own sessions, no superuser needed), then require 200. ml: 2 failed before
+  (503, `db_unavailable`), 2 passed after; api: 5/5 runs pass. Live check after the fix:
+  `docker compose restart db`, then ml `/health` 200 on the first request.
+- Lesson: a readiness check that fails once per dead pooled connection turns every
+  database restart into a false outage. Validate pooled connections on checkout, and
+  test recovery by killing connections, not only by idling. And CI is a different
+  environment (here: another Compose version), so read the whole log before trusting
+  the first plausible cause.

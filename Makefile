@@ -27,7 +27,7 @@ down: ## stop everything and delete the database volume
 	$(COMPOSE) --profile tools --profile test --profile e2e down -v
 
 ingest: ## load the committed HotpotQA ci fixture (ops role)
-	$(COMPOSE) run --rm ops ingest --subset ci
+	$(COMPOSE) run --rm --no-deps ops ingest --subset ci
 
 health: ## /health of every service
 	curl -fsS http://127.0.0.1:$(WEB_PORT)/healthz

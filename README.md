@@ -53,7 +53,7 @@ key, no network beyond pulling images and packages.
 ```sh
 cp .env.example .env            # placeholder credentials, one per service
 docker compose up --build -d --wait
-docker compose run --rm ops ingest --subset ci
+docker compose run --rm --no-deps ops ingest --subset ci   # stack already up and migrated
 open http://localhost:3000      # or: xdg-open / start
 ```
 
