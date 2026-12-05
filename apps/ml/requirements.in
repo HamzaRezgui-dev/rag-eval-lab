@@ -4,3 +4,8 @@ uvicorn==0.55.0
 pydantic==2.14.4
 psycopg[binary]==3.3.9
 psycopg-pool==3.3.3
+# bge query/document embedding via ONNX Runtime fp32 (same file for ingest and serving)
+numpy==2.5.5
+onnxruntime==1.32.0
+tokenizers==0.23.3
+pgvector==0.5.1

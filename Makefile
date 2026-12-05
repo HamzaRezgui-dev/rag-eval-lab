@@ -9,9 +9,11 @@ WEB_PORT ?= 3000
 # Python locks: pinned uv (apps/ml/Dockerfile.uv) in the pinned Python image, so the
 # result does not depend on the host. Existing pins are kept unless the .in file changes.
 UV_IMAGE = rag-eval-lab/uv:0.13.13
+# --torch-backend cpu: torch resolves from the PyTorch CPU index (no CUDA wheels); it only
+# affects requirements-cli (the ml-cli image, ADR-032).
 UV_FLAGS = --quiet --generate-hashes --python-version 3.12 \
-  --python-platform x86_64-manylinux_2_28 --custom-compile-command "make lock"
-LOCKS = requirements requirements-dev requirements-tools requirements-ci
+  --python-platform x86_64-manylinux_2_28 --torch-backend cpu --custom-compile-command "make lock"
+LOCKS = requirements requirements-dev requirements-tools requirements-ci requirements-cli
 
 lock: ## recompile apps/ml/requirements*.lock (with hashes) from requirements*.in
 	$(DOCKER) build -q -f apps/ml/Dockerfile.uv -t $(UV_IMAGE) apps/ml

@@ -1,0 +1,10 @@
+# ml-cli (dev machine and CI only, never deployed; ADR-027, ADR-032): ingest of the
+# downloaded dataset, embedding with both embedders, retrieval eval, tests.
+# torch comes from the PyTorch CPU index (uv --torch-backend cpu; pip needs
+# --extra-index-url https://download.pytorch.org/whl/cpu at install time).
+-r requirements-dev.in
+torch==2.15.0
+transformers==5.26.0
+sentence-transformers==6.3.0
+ranx==0.3.21
+pyarrow==26.0.1
