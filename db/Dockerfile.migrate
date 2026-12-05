@@ -1,5 +1,10 @@
 # migrate: one-shot dbmate run as rag_owner (ADR-015 amended). Plain SQL migrations.
 FROM amacneil/dbmate:2.38.2@sha256:fb4fe7cabfe98cf864d63ce083867f3c303a8c1a022fcd69081439425706e909
+# Patch OS packages, and drop the database CLI clients that dbmate only uses for schema
+# dumps (disabled below); they carry their own CVEs. dbmate itself is a static binary.
+RUN apk upgrade --no-cache \
+ && apk del --no-cache mariadb-client mariadb-common mariadb-connector-c \
+      postgresql18-client postgresql-common sqlite
 COPY migrations /db/migrations
 ENV DBMATE_MIGRATIONS_DIR=/db/migrations \
     DBMATE_NO_DUMP_SCHEMA=true \
