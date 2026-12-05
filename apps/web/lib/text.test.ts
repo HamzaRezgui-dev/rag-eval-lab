@@ -23,6 +23,12 @@ describe('sentenceSegments', () => {
 });
 
 describe('errorMessage', () => {
+  it('explains query_too_long (ml-serve 422 passed through by api)', () => {
+    expect(errorMessage(422, 'query_too_long', null)).toBe(
+      'This question is too long (at most 300 characters).',
+    );
+  });
+
   it('includes Retry-After when present', () => {
     expect(errorMessage(429, 'rate_limited', '12')).toBe('Too many requests. Retry in 12 s.');
   });

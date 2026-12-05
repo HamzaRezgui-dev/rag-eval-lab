@@ -50,5 +50,9 @@
   {
     "input": "zero\u200bwidth",
     "expected": "zero\u200bwidth"
+  },
+  {
+    "input": "who\ufeffis \ufeffthe\ufeff director",
+    "expected": "whois the director"
   }
 ]

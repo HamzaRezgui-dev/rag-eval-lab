@@ -10,6 +10,11 @@ function check(payload: Record<string, unknown>) {
 const ok = { question: 'Who directed Alien?', config: 'fts' };
 
 describe('SearchDto', () => {
+  it('counts code points: 300 letters pass, 300 letters + U+FE0F do not', () => {
+    expect(check({ ...ok, question: 'a'.repeat(300) }).errors).toEqual([]);
+    expect(check({ ...ok, question: `${'a'.repeat(300)}\uFE0F` }).errors.length).toBe(1);
+  });
+
   it('accepts a valid request', () => {
     expect(check({ ...ok, k: 5, questionId: '5adde3a45542997545bbbdc2' }).errors).toEqual([]);
   });

@@ -62,20 +62,9 @@ describe('api <-> ml contract', () => {
     },
   );
 
-  // BUG (low): JS `\s` matches U+FEFF (BOM) but Python's `\s` does not, so the two
-  // "same normalization" functions disagree. Harmless on the live path today (api
-  // normalizes before ml), but the comment in common/text.ts claims parity.
-  it.failing('BUG: U+FEFF is normalized the same way as in ml-serve', () => {
-    const bom = String.fromCharCode(0xfeff);
-    // ml-serve: normalize_query('who' + BOM + 'is') keeps the BOM (category Cf, not \s)
-    expect(normalizeQuestion(`who${bom}is`)).toBe(`who${bom}is`);
-  });
-
-  // BUG (low): the DTO's 300-character rule uses validator.js isLength, which does not
-  // count U+FE0E/U+FE0F variation selectors; ml-serve counts code points. A question of
-  // 300 letters plus one variation selector passes api validation (400 expected) and is
-  // then rejected by ml with 422 query_too_long.
-  it.failing('BUG: the DTO rejects every question ml-serve would reject as too long', () => {
+  // The DTO counts code points like ml-serve's len(): 300 letters plus one variation
+  // selector is 301 and must be rejected by api, not later by ml (review N1).
+  it('the DTO rejects every question ml-serve would reject as too long', () => {
     const question = `${'a'.repeat(300)}️`; // 301 code points, 303 bytes
     const errors = validateSync(plainToInstance(SearchDto, { question, config: 'fts' }));
     expect(errors.length).toBeGreaterThan(0);

@@ -29,6 +29,8 @@ export function errorMessage(status: number, code: string, retryAfter: string | 
       return 'This retrieval config is not available yet.';
     case 'config_offline_only':
       return 'This config is evaluated offline only (too expensive for this CPU).';
+    case 'query_too_long':
+      return 'This question is too long (at most 300 characters).';
     case 'invalid_request':
       return 'Please enter a question between 3 and 300 characters.';
     default:

@@ -4,9 +4,14 @@ export function normalizeQuestion(raw: string): string {
   return raw
     .normalize('NFKC')
     .replace(/[\t\n\r]/g, ' ')
-    .replace(/[\p{Cc}\p{Cs}]/gu, '')
+    .replace(/[\p{Cc}\p{Cs}\uFEFF]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** Length in Unicode code points, as Python's len() counts it in ml-serve. */
+export function codePoints(value: string): number {
+  return [...value].length;
 }
 
 export function utf8Bytes(value: string): number {

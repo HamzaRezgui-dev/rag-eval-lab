@@ -1,7 +1,7 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
 import { normalizeQuestion } from '../common/text';
-import { MaxUtf8Bytes } from '../common/validators';
+import { CodePointLength, MaxUtf8Bytes } from '../common/validators';
 import { ALL_CONFIGS, type RetrievalConfig } from '../config';
 
 export const QUESTION_ID_PATTERN = /^[0-9a-f]{24}$/;
@@ -11,7 +11,7 @@ export class SearchDto {
     typeof value === 'string' ? normalizeQuestion(value) : value,
   )
   @IsString()
-  @Length(3, 300)
+  @CodePointLength(3, 300)
   @MaxUtf8Bytes(600)
   question: string;
 

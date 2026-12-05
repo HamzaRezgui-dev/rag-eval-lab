@@ -6,7 +6,8 @@ import hashlib
 import re
 import unicodedata
 
-# Cc (control) and Cs (surrogates) are removed; \t \n \r become spaces first.
+# Cc (control), Cs (surrogates) and U+FEFF (BOM / zero-width no-break space) are
+# removed; \t \n \r become spaces first. Same rules as apps/api/src/common/text.ts.
 _WS = re.compile(r"\s+")
 
 
@@ -24,7 +25,7 @@ def normalize_query(raw: str, max_chars: int = 300, max_bytes: int = 600) -> str
     text = "".join(
         " " if ch in "\t\n\r" else ch
         for ch in text
-        if ch in "\t\n\r" or unicodedata.category(ch) not in ("Cc", "Cs")
+        if ch in "\t\n\r" or (ch != "\ufeff" and unicodedata.category(ch) not in ("Cc", "Cs"))
     )
     text = _WS.sub(" ", text).strip()
     if len(text) > max_chars or len(text.encode("utf-8")) > max_bytes:
