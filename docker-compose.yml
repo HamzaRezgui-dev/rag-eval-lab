@@ -1,0 +1,239 @@
+# rag-eval-lab local stack, shaped like production (system-design sections 3 and 7,
+# threat-model section 7). Only `web` publishes a port. Everything else sits on the
+# internal `backend` network, which has no route to the internet.
+#
+#   cp .env.example .env
+#   docker compose up --build
+#   docker compose run --rm ops ingest --subset ci
+#
+# Limits mirror the VPS budget (plan.md section 10). Each service gets only the
+# credentials it needs (DB-5).
+
+name: rag-eval-lab
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-ml-build: &ml-build
+  context: ./apps/ml
+  target: runtime
+  additional_contexts:
+    fixtures: ./data/fixtures
+
+services:
+  db:
+    build: ./db
+    image: rag-eval-lab/db:dev
+    user: postgres
+    <<: *hardening
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      RAG_OWNER_PASSWORD: ${RAG_OWNER_PASSWORD:?set RAG_OWNER_PASSWORD in .env}
+      OPS_PASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD in .env}
+      API_RO_PASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD in .env}
+      ML_RO_PASSWORD: ${ML_RO_PASSWORD:?set ML_RO_PASSWORD in .env}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - effective_cache_size=448MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=20
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_parallel_maintenance_workers=0
+      - -c
+      - jit=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - log_min_duration_statement=500ms
+      # Never log bind parameters (they carry question text, PRIV-1).
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+    shm_size: 128m
+    mem_limit: 768m
+    memswap_limit: 768m
+    oom_score_adj: -500
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "rag"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    build:
+      context: ./db
+      dockerfile: Dockerfile.migrate
+    image: rag-eval-lab/migrate:dev
+    <<: *hardening
+    environment:
+      DATABASE_URL: postgres://rag_owner@db:5432/rag?sslmode=disable
+      PGPASSWORD: ${RAG_OWNER_PASSWORD:?set RAG_OWNER_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 64m
+    networks: [backend]
+    restart: "no"
+    logging: *logging
+
+  ml:
+    build: *ml-build
+    image: rag-eval-lab/ml:dev
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: ml_ro
+      PGPASSWORD: ${ML_RO_PASSWORD:?set ML_RO_PASSWORD in .env}
+      PORT: "8000"
+      # One thread everywhere: containers see every host core (system-design 3.1).
+      OMP_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      ORT_INTRA_OP_NUM_THREADS: "1"
+      ORT_INTER_OP_NUM_THREADS: "1"
+    cpuset: "${ML_CPUSET:-0}"
+    cpus: 1.0
+    mem_limit: 512m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [backend]
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    build: ./apps/api
+    image: rag-eval-lab/api:dev
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      PORT: "3001"
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: api_ro
+      PGPASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD in .env}
+      ML_URL: http://ml:8000
+      LIVE_CONFIGS: fts
+      NODE_OPTIONS: --max-old-space-size=128
+    mem_limit: 256m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      ml:
+        condition: service_started
+    networks: [backend]
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    build: ./apps/web
+    image: rag-eval-lab/web:dev
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      API_URL: http://api:3001
+      NODE_OPTIONS: --max-old-space-size=128
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
+    mem_limit: 256m
+    depends_on:
+      api:
+        condition: service_started
+    networks: [edge, backend]
+    restart: unless-stopped
+    logging: *logging
+
+  # One-shot with write rights on corpus tables (never the serving process).
+  #   docker compose run --rm ops ingest --subset ci
+  ops:
+    build: *ml-build
+    image: rag-eval-lab/ml:dev
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    profiles: [tools]
+    environment:
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: ops
+      PGPASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD in .env}
+    command: ["--help"]
+    mem_limit: 384m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [backend]
+    restart: "no"
+    logging: *logging
+
+  # Test runners (not part of the app). Same commands locally and in CI.
+  ml-test:
+    build:
+      <<: *ml-build
+      target: test
+    image: rag-eval-lab/ml-test:dev
+    <<: *hardening
+    profiles: [test]
+    environment:
+      PGHOST: db
+      PGDATABASE: rag
+      OPS_PASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD in .env}
+      API_RO_PASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD in .env}
+      ML_RO_PASSWORD: ${ML_RO_PASSWORD:?set ML_RO_PASSWORD in .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [backend]
+    restart: "no"
+
+  e2e:
+    build: ./e2e
+    image: rag-eval-lab/e2e:dev
+    profiles: [e2e]
+    environment:
+      BASE_URL: http://web:3000
+      CI: ${CI:-}
+    ipc: host
+    depends_on:
+      web:
+        condition: service_healthy
+    networks: [edge]
+    restart: "no"
+
+networks:
+  edge: {}
+  backend:
+    internal: true
+
+volumes:
+  pgdata: {}
