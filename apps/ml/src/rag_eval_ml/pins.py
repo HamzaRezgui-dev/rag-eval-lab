@@ -1,0 +1,178 @@
+"""Every downloaded file, pinned by full commit SHA and sha256 (threat model SC-4).
+
+The sha256 of LFS files comes from the Hub API at pin time and is re-checked after
+download; the small non-LFS files were downloaded once and hashed. `fetch` refuses any
+file whose sha256 differs, and loaders verify again before reading (SC-5).
+
+Torch models are loaded from `model.safetensors` only: no `.bin` (pickle) file is pinned,
+so none can be downloaded or loaded.
+
+This file is the cache key of the CI model cache (`hashFiles(...)` in ci.yml).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PinnedFile:
+    path: str  # path inside the repo
+    size: int
+    sha256: str
+
+
+@dataclass(frozen=True)
+class PinnedRepo:
+    repo: str
+    repo_type: str  # "model" or "dataset"
+    revision: str  # full 40-hex commit SHA, never a branch or tag
+    license_spdx: str
+    files: tuple[PinnedFile, ...]
+
+    def file(self, path: str) -> PinnedFile:
+        for f in self.files:
+            if f.path == path:
+                return f
+        raise KeyError(f"{path} is not pinned for {self.repo}")
+
+
+HOTPOTQA = PinnedRepo(
+    repo="hotpotqa/hotpot_qa",
+    repo_type="dataset",
+    revision="1908d6afbbead072334abe2965f91bd2709910ab",
+    license_spdx="CC-BY-SA-4.0",
+    files=(
+        PinnedFile(
+            "distractor/validation-00000-of-00001.parquet",
+            27452575,
+            "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6",
+        ),
+    ),
+)
+HOTPOTQA_PARQUET = "distractor/validation-00000-of-00001.parquet"
+
+BGE_SMALL = PinnedRepo(
+    repo="BAAI/bge-small-en-v1.5",
+    repo_type="model",
+    revision="5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+    license_spdx="MIT",
+    files=(
+        PinnedFile(
+            "onnx/model.onnx",
+            133093490,
+            "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35",
+        ),
+        PinnedFile(
+            "model.safetensors",
+            133466304,
+            "3c9f31665447c8911517620762200d2245a2518d6e7208acc78cd9db317e21ad",
+        ),
+        PinnedFile(
+            "tokenizer.json",
+            711396,
+            "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+        ),
+        PinnedFile(
+            "config.json", 743, "094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750"
+        ),
+        PinnedFile(
+            "tokenizer_config.json",
+            366,
+            "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3",
+        ),
+        PinnedFile(
+            "special_tokens_map.json",
+            125,
+            "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+        ),
+        PinnedFile(
+            "vocab.txt", 231508, "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
+        ),
+        PinnedFile(
+            "modules.json", 349, "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf"
+        ),
+        PinnedFile(
+            "sentence_bert_config.json",
+            52,
+            "84e39fda68ccbff05bfa723ae9c0e70e23e2ec373b76e0f8c6e71af72a693cbf",
+        ),
+        PinnedFile(
+            "config_sentence_transformers.json",
+            124,
+            "940d5f50db195fa6e5e6a4f122c095f77880de259d74b14a65779ed48bdd7c56",
+        ),
+        PinnedFile(
+            "1_Pooling/config.json",
+            190,
+            "d1caf60c96f5fba2157c0c26b76d80818fad6cf0b8eb5e73ec372ff9818eba5c",
+        ),
+    ),
+)
+
+GRANITE_EMBED_SMALL_R2 = PinnedRepo(
+    repo="ibm-granite/granite-embedding-small-english-r2",
+    repo_type="model",
+    revision="2ab6fa8ea2d674564defd37171ae19079b864b33",
+    license_spdx="Apache-2.0",
+    files=(
+        PinnedFile(
+            "model.safetensors",
+            95332048,
+            "dcbfaf2ee50d358763cbc0c08e5b045ecbf6aeb02dc0e86ffb910029bf9ebb5f",
+        ),
+        PinnedFile(
+            "tokenizer.json",
+            3583228,
+            "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+        ),
+        PinnedFile(
+            "config.json", 1315, "154518e6452854eb11123ce433d165f2773437aa0f36935d2204249b2c327198"
+        ),
+        PinnedFile(
+            "tokenizer_config.json",
+            20836,
+            "c16f1b07f93d05be753ec0acf8cb511d895a8bdb09669f6b156df81e3f96c2eb",
+        ),
+        PinnedFile(
+            "special_tokens_map.json",
+            694,
+            "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+        ),
+        PinnedFile(
+            "modules.json", 230, "0580fad756940809b1bc064ce1e7c1275c8b0dd80869562fe0abeb6f7059cb97"
+        ),
+        PinnedFile(
+            "sentence_bert_config.json",
+            55,
+            "23aa234ef6021d513cdf56947c07aaa6977000d85dcd1fd423f650b3382a39ca",
+        ),
+        PinnedFile(
+            "1_Pooling/config.json",
+            191,
+            "7fae3727656cff4a760964a58f1e4b31695c97c75d2e26346df32a87d494bbca",
+        ),
+    ),
+)
+
+# Generator tokenizer only (for chunk.n_tokens_gen; the GGUF itself is pinned in M4).
+GRANITE_GEN_TOKENIZER = PinnedRepo(
+    repo="ibm-granite/granite-4.0-micro",
+    repo_type="model",
+    revision="56111ae135df9c53a78c99028e7bc24035a9e979",
+    license_spdx="Apache-2.0",
+    files=(
+        PinnedFile(
+            "tokenizer.json",
+            7153421,
+            "e2bad66439538cb4d5a7580680932432ed9ece9d3b8577e675512bdf11599253",
+        ),
+    ),
+)
+
+ALL_REPOS: dict[str, PinnedRepo] = {
+    "dataset": HOTPOTQA,
+    "bge": BGE_SMALL,
+    "granite": GRANITE_EMBED_SMALL_R2,
+    "gen-tokenizer": GRANITE_GEN_TOKENIZER,
+}
