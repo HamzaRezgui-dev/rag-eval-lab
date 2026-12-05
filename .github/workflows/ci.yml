@@ -15,7 +15,7 @@ concurrency:
 
 env:
   NODE_VERSION: "24.23.0"
-  PYTHON_VERSION: "3.12"
+  PYTHON_VERSION: "3.12.16"
   NEXT_TELEMETRY_DISABLED: "1"
   # Scanner images pinned by digest (run as containers, no third-party actions).
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
@@ -241,9 +241,13 @@ jobs:
             echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
           done
       - name: Trivy image scan (fixable high and critical)
+        # One container scans all five images, so the vulnerability DB is downloaded once.
         run: |
-          for img in db migrate ml api web; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY_IMAGE" image \
-              --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-              "rag-eval-lab/$img:dev"
-          done
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+            --entrypoint sh "$TRIVY_IMAGE" -c '
+              status=0
+              for img in db migrate ml api web; do
+                trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                  --exit-code 1 "rag-eval-lab/$img:dev" || status=1
+              done
+              exit $status'
