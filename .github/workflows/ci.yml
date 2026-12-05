@@ -168,7 +168,9 @@ jobs:
           docker compose exec -T ml python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"
       - name: Only web publishes a port
         run: |
-          test "$(docker compose config --format json | jq '[.services | to_entries[] | select(.value.ports) | .key] | sort')" = '["web"]'
+          published="$(docker compose config --format json | jq -c '[.services | to_entries[] | select(.value.ports) | .key] | sort')"
+          echo "services publishing ports: $published"
+          test "$published" = '["web"]'
       - name: Playwright
         run: docker compose --profile e2e run --name e2e-run --build e2e
         env:
