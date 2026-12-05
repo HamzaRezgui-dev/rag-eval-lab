@@ -1,0 +1,234 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege (SC-1): read-only token everywhere, no secrets used by any job.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24.23.0"
+  PYTHON_VERSION: "3.12"
+  NEXT_TELEMETRY_DISABLED: "1"
+  # Scanner images pinned by digest (run as containers, no third-party actions).
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
+      - name: ml - ruff
+        working-directory: apps/ml
+        run: |
+          python -m pip install --require-hashes --no-deps -r requirements-dev.lock
+          ruff check .
+          ruff format --check .
+      - name: api - eslint, prettier, tsc
+        working-directory: apps/api
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+      - name: web - eslint, prettier, tsc
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+
+  test-ml:
+    # Unit + integration tests against the real Postgres image, migrated from scratch.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate throwaway credentials for this run
+        run: |
+          for v in POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
+            echo "$v=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          done
+      - name: pytest (unit + integration)
+        run: docker compose --profile test run --rm --build ml-test -v
+      - name: Teardown
+        if: always()
+        run: docker compose --profile test down -v
+
+  test-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+      - name: Jest unit
+        run: npm test
+      - name: Jest e2e (supertest, ml and db faked)
+        run: npm run test:e2e
+      - run: npm run build
+
+  test-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - name: Vitest unit
+        run: npm test
+      - run: npm run build
+
+  e2e:
+    # Full stack from a clean checkout, ingest, then Playwright in its pinned image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [test-ml, test-api, test-web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate throwaway credentials for this run
+        run: |
+          for v in POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
+            echo "$v=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          done
+      - name: Start stack
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Ingest ci fixture
+        run: docker compose run --rm ops ingest --subset ci
+      - name: Health checks
+        run: |
+          curl -fsS http://127.0.0.1:3000/healthz
+          curl -fsS http://127.0.0.1:3000/api/health
+          docker compose exec -T api node -e "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1))"
+          docker compose exec -T ml python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"
+      - name: Only web publishes a port
+        run: |
+          test "$(docker compose config --format json | jq '[.services | to_entries[] | select(.value.ports) | .key] | sort')" = '["web"]'
+      - name: Playwright
+        run: docker compose --profile e2e run --name e2e-run --build e2e
+        env:
+          CI: "1"
+      - name: Collect Playwright report
+        if: failure()
+        run: docker cp e2e-run:/e2e/playwright-report ./playwright-report || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Teardown
+        if: always()
+        run: docker compose --profile e2e down -v
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks scans the full history
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: gitleaks (binary in its image; no license key needed)
+        run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git --no-banner --redact /repo
+      - name: npm audit (production dependencies, high and critical)
+        run: |
+          for d in apps/api apps/web; do
+            (cd "$d" && npm audit --omit=dev --audit-level=high)
+          done
+      - name: pip-audit and pip-licenses (hash-locked tools)
+        working-directory: apps/ml
+        run: |
+          python -m venv /tmp/audit
+          /tmp/audit/bin/pip install --require-hashes --no-deps -r requirements-ci.lock
+          /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements.lock
+          /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements-dev.lock
+          python -m venv /tmp/runtime
+          /tmp/runtime/bin/pip install --require-hashes --no-deps -r requirements.lock
+          /tmp/audit/bin/pip-licenses --python /tmp/runtime/bin/python \
+            --allow-only="MIT;MIT License;BSD-3-Clause;BSD License;Apache-2.0;Apache Software License;PSF-2.0;LGPL-3.0-only;ISC"
+      - name: Install node_modules for the license scan
+        run: |
+          (cd apps/api && npm ci --ignore-scripts)
+          (cd apps/web && npm ci --ignore-scripts)
+      - name: Trivy fs (vulnerabilities, secrets, licenses; config in trivy.yaml)
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$TRIVY_IMAGE" fs --config trivy.yaml .
+
+  images:
+    # Build every image (no push from CI in M1) and scan it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build images
+        run: |
+          for v in POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
+            export "$v=build-only"
+          done
+          docker compose build db migrate ml api web
+      - name: Non-root check
+        run: |
+          for img in api web ml migrate; do
+            u=$(docker image inspect "rag-eval-lab/$img:dev" --format '{{.Config.User}}')
+            echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
+          done
+      - name: Trivy image scan (fixable high and critical)
+        run: |
+          for img in db migrate ml api web; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY_IMAGE" image \
+              --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              "rag-eval-lab/$img:dev"
+          done

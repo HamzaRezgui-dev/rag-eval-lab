@@ -1,0 +1,33 @@
+# Dependency and image digest updates (SC-1, SC-3, SC-8). Weekly, grouped, small PRs.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /apps/api
+    schedule:
+      interval: weekly
+    groups:
+      api-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    groups:
+      web-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /apps/ml
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories: [/apps/api, /apps/web, /apps/ml, /db, /e2e]
+    schedule:
+      interval: weekly

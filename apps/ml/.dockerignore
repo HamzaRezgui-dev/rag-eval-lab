@@ -5,3 +5,4 @@
 .venv
 *.in
 requirements-tools.lock
+requirements-ci.lock

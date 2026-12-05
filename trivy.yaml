@@ -1,0 +1,22 @@
+# Trivy settings, used by CI and local scans: trivy fs --config trivy.yaml .
+severity:
+  - HIGH
+  - CRITICAL
+exit-code: 1
+scan:
+  scanners:
+    - vuln
+    - secret
+    - license
+license:
+  # Accepted (docs/oss-bom.md): LGPL is OSI-approved and allowed by the oss-only rule.
+  # Used only as unmodified, dynamically linked libraries: psycopg (ml) and
+  # sharp/libvips (optional dependency of next, unused: images.unoptimized = true).
+  ignored:
+    - LGPL-2.1-only
+    - LGPL-2.1-or-later
+    - LGPL-3.0-only
+    - LGPL-3.0-or-later
+    # sharp platform packages declare compound expressions
+    - Apache-2.0 AND LGPL-3.0-or-later
+    - Apache-2.0 AND LGPL-3.0-or-later AND MIT
