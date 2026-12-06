@@ -1,10 +1,11 @@
 name: ml-cli image
 
 # Builds the Dockerfile `cli` target (3.1 GB: torch CPU, sentence-transformers, ranx) and
-# smoke-tests it. Not part of every CI run: the `ml-cli` job in ci.yml already installs the
-# same hash-locked requirements-cli.lock on the runner and runs its tests, so a per-PR
-# image build would add minutes for little extra signal. It runs when the image's inputs
-# change, weekly (catches a base-image or index change), and on demand.
+# smoke-tests it (CLI, imports, non-root user). Since M3 the image is also built by the
+# e2e job in ci.yml (to embed the ci corpus) and by eval-gate.yml (to run the gate); this
+# workflow keeps the smoke tests and the weekly rebuild, which catches a base-image or
+# package-index change between code changes. It runs when the image's inputs change,
+# weekly, and on demand.
 on:
   pull_request:
     paths:
