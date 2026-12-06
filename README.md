@@ -26,7 +26,8 @@ generation in M4.
 ## What M2 adds: dense retrieval and measured runs
 
 First results on `dev2000` (2,000 questions: 1,598 bridge, 402 comparison; a pool of
-19,327 deduplicated paragraphs), from stored runs at code version `47c064b`, dev machine
+19,327 deduplicated paragraphs), from stored runs at code version `47c064b`, re-run at `ca838b9` in a fresh database
+(FTS and exact rows identical; HNSW rows move within 0.005 with each index build), dev machine
 (AMD Ryzen 7 7700, 16 threads). Full tables: [`eval/reports/dev2000/summary.md`](eval/reports/dev2000/summary.md).
 
 | config (overall) | recall@5 | recall@10 | hit@5 | both_hit@5 | both_hit@10 | MRR@100 | nDCG@10 |
@@ -49,8 +50,10 @@ How every number is kept honest:
   replayed in CI.
 - Each run stores config hash, code version, model revisions (commit SHAs and file
   sha256), host, corpus size and hash, embeddings hashes and a run key. Re-running a
-  config gave identical metrics for every config; after rebuilding the HNSW index,
-  bge was identical and granite moved by at most 0.0006.
+  config gave identical metrics for every config. A rebuilt HNSW index is a new run key
+  (the graph is random per build) and is checked against a 0.005 tolerance: observed
+  0 to 0.00125 for bge and 0.0006 to 0.005 for granite. Re-embedding into a fresh
+  database reproduced the embeddings hashes bit for bit.
 - bge runs on ONNX Runtime fp32 from the same file ml-serve will load; a CI test checks
   it against sentence-transformers (min cosine 0.99999988 on fixture texts).
 
@@ -72,8 +75,9 @@ done
 docker compose --profile tools run --rm --no-deps ml-cli eval summary --subset dev2000
 ```
 
-Reports land in `eval/reports/<subset>/`. Times on the dev machine: ingest 17 s, bge
-embedding 4 min 46 s, granite 14 min 25 s, one eval run 45 s (HNSW) to 6 min (FTS).
+Reports land in `eval/reports/<subset>/` (raw JSON of every step of the 2026-12-06 run
+included). Times on the dev machine: ingest 15 s, bge embedding 6 min, granite 11 min,
+one eval run 30 s (HNSW) to 4.5 min (FTS); see `docs/lessons.md` for the spread.
 `ml-cli` is a 3.1 GB torch image for the dev machine and CI only; it is never deployed.
 
 ## Architecture (M1)

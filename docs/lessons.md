@@ -27,13 +27,21 @@ and settings (threads, context size, k).
 | 2026-12-05 | dev machine (AMD Ryzen 7 7700, 16 threads, WSL2) | ingest dev2000 (download already done) | 2,000 questions, 19,936 paragraph slots, 19,327 documents (609 merged), 0 titles with differing text, 4,000 gold links, 1 invalid supporting-fact sentence id; 16.6 s; container peak 300 MB | ml-cli, token counts on | 895ed5d |
 | 2026-12-05 | dev machine | ingest full, dry run (report only) | 7,405 questions, 73,700 slots, 66,581 documents (7,119 merged), 0 differing-text titles; 43 s; peak 498 MB | token counts on | 895ed5d |
 | 2026-12-05 | dev machine | token lengths of `title. paragraph`, dev2000 | bge p50 113 / p99 355 / max 1,852; 38 docs over 512 (truncated); generator p50 117 / p99 368; 985 passages over the 256-token prompt cap of ADR-026 | full: 105 truncated, 3,089 over 256 | 895ed5d |
-| 2026-12-05 | dev machine | embed dev2000, bge ONNX fp32 | 19,327 docs in 281 s (68.7 docs/s), 2,000 queries at 5.3 ms each (batch of 1); peak 1,433 MB; whole command 4 min 46 s | 16 ORT threads, <= 64 texts and <= 8,192 padded tokens per batch | ad17d13 |
-| 2026-12-05 | dev machine | embed dev2000, granite-r2 torch fp32 | 19,327 docs in 781 s (24.7 docs/s), queries 54.7 ms each; peak 1,443 MB; whole command 14 min 25 s | 16 torch threads, same batching | ad17d13 |
-| 2026-12-05 | dev machine | HNSW build, 19,327 x 384 per embedder | bge 4.1 s (first build), 8.4 s (rebuild); granite 7.9 s, 7.6 s (rebuild); index 39.6 MB (37.8 MiB) each | m 16, ef_construction 64, maintenance_work_mem 192MB, 0 parallel workers, db mem_limit 768m | ad17d13, 47c064b |
-| 2026-12-05 | dev machine | table and index sizes, dev2000 with both embedders and 14 runs | chunk_embedding heap 63.3 MB (145.4 MB with its indexes, 2 x 38,654 vectors); chunk 30.7 MB (53.2 MB total); GIN on tsv 9.2 MB; question_embedding 6.6 MB; eval_result 22.2 MB for 14 runs x 2,000 rows (about 1.6 MB per run) | `ml db-sizes` (pg_relation_size) | 47c064b |
-| 2026-12-05 | dev machine | ANN vs exact, overlap@10 (bge / granite) | ef 40: 0.9644 / 0.9787; ef 100: 0.9891 / 0.9930; ef 200: 0.9956 / 0.9968. p50 per query: exact 28.7 ms, ef 200 2.9 / 3.1 ms | 2,000 questions, `ml eval ann` | ad17d13 |
-| 2026-12-05 | dev machine | eval run wall time, dev2000 | fts 322 to 350 s (p50 query 118 to 129 ms); dense exact 97 to 100 s (p50 30.7 ms); dense HNSW 42 to 45 s (p50 3.5 to 4.4 ms) | depth 100 | 47c064b |
+| 2026-12-05 | dev machine (console output; raw output not kept, superseded by the 2026-12-06 rows) | embed dev2000, bge ONNX fp32 | 19,327 docs in 281 s (68.7 docs/s), 2,000 queries at 5.3 ms each (batch of 1); peak 1,433 MB; whole command 4 min 46 s | 16 ORT threads, <= 64 texts and <= 8,192 padded tokens per batch | ad17d13 |
+| 2026-12-05 | dev machine (console output; raw output not kept, superseded by the 2026-12-06 rows) | embed dev2000, granite-r2 torch fp32 | 19,327 docs in 781 s (24.7 docs/s), queries 54.7 ms each; peak 1,443 MB; whole command 14 min 25 s | 16 torch threads, same batching | ad17d13 |
+| 2026-12-05 | dev machine (console output; raw output not kept, superseded by the 2026-12-06 rows) | HNSW build, 19,327 x 384 per embedder | bge 4.1 s (first build), 8.4 s (rebuild); granite 7.9 s, 7.6 s (rebuild); index 39.6 MB (37.8 MiB) each | m 16, ef_construction 64, maintenance_work_mem 192MB, 0 parallel workers, db mem_limit 768m | ad17d13, 47c064b |
+| 2026-12-05 | dev machine (console output; raw output not kept, superseded by the 2026-12-06 rows) | table and index sizes, dev2000 with both embedders and 12 runs | chunk_embedding heap 63.3 MB (145.4 MB with its indexes; 38,654 vectors = 2 embedders x 19,327); chunk 30.7 MB (53.2 MB total); GIN on tsv 9.2 MB; question_embedding 6.6 MB; eval_result 22.2 MB for 12 runs x 2,000 rows (about 1.85 MB per run) | `ml db-sizes` (pg_relation_size) | 47c064b |
+| 2026-12-05 | dev machine (console output; raw output not kept, superseded by the 2026-12-06 rows) | ANN vs exact, overlap@10 (bge / granite) | ef 40: 0.9644 / 0.9787; ef 100: 0.9891 / 0.9930; ef 200: 0.9956 / 0.9968. p50 per query: exact 28.7 ms, ef 200 2.9 / 3.1 ms | 2,000 questions, `ml eval ann` | ad17d13 |
+| 2026-12-05 | dev machine (console output; raw output not kept, superseded by the 2026-12-06 rows) | eval run wall time, dev2000 | fts 322 to 350 s (p50 query 118 to 129 ms); dense exact 97 to 100 s (p50 30.7 ms); dense HNSW 42 to 45 s (p50 3.5 to 4.4 ms) | depth 100 | 47c064b |
 | 2026-12-05 | dev machine, clean python:3.12.16-slim container (simulation of the CI `ml-cli` job, cold: no pip cache, no model cache) | ml-cli job steps | pip install of requirements-cli.lock 196 s; bge fetch (266 MB) 47 s, re-verify of a cached snapshot < 1 s; pytest unit + cli 94 s (375 passed). Runner times will differ (est.); the job runs in parallel with the other jobs | REQUIRE_CLI_TESTS=1, REQUIRE_MODEL_TESTS=1 | 472f05a |
+| 2026-12-06 | dev machine (AMD Ryzen 7 7700, 16 threads, WSL2), fresh database | ingest dev2000 | 19,327 documents (609 merged), 1 invalid supporting-fact sentence id, 15 s, peak 300 MB | [`ingest.json`](../eval/reports/dev2000/ingest.json) | ca838b9 |
+| 2026-12-06 | dev machine | ingest full, dry run | 66,581 documents (7,119 merged), 41 s, peak 462 MB | [`full/ingest.md`](../eval/reports/full/ingest.md) | ca838b9 |
+| 2026-12-06 | dev machine | embed dev2000, bge ONNX fp32 | 19,327 docs in 342.6 s (56.4 docs/s), queries 7.14 ms each (batch of 1), peak 1,376 MB; embeddings_hash `cfbc2323...` and question hash `10b95220...` identical to the 2026-12-05 run in another database | [`embed-bge.json`](../eval/reports/dev2000/embed-bge.json), 16 ORT threads | ca838b9 |
+| 2026-12-06 | dev machine | embed dev2000, granite-r2 torch fp32 | 19,327 docs in 577.4 s (33.5 docs/s), queries 37.7 ms each, peak 1,486 MB; embeddings_hash `94ef2932...`, question hash `bd1eea5a...`, both identical to 2026-12-05 | [`embed-granite.json`](../eval/reports/dev2000/embed-granite.json), 16 torch threads | ca838b9 |
+| 2026-12-06 | dev machine | HNSW build, 19,327 x 384, maintenance_work_mem 192MB (read back from the server), 0 parallel workers | bge 5.6 s, rebuild 4.8 s; granite 5.1 s, rebuild 4.7 s; 39,591,936 bytes each | `embed-*.json`, `index-rebuild-*.json` | ca838b9 |
+| 2026-12-06 | dev machine | table and index sizes after 14 runs (both embedders) | chunk_embedding heap 63,332,352 B (145,383,424 B with indexes); each HNSW index 39,591,936 B; chunk 30,670,848 B (53,198,848 total); GIN 9,224,192 B; question_embedding 6,553,600 B; eval_result 21,864,448 B for 14 runs x 2,000 rows (about 1.56 MB per run) | [`db-sizes.json`](../eval/reports/dev2000/db-sizes.json) | ca838b9 |
+| 2026-12-06 | dev machine | ANN vs exact, overlap@10 (bge / granite) | ef 40: 0.96525 / 0.97915; ef 100: 0.9892 / 0.99305; ef 200: 0.99555 / 0.99685. p50: exact 23.1 / 22.7 ms, ef 200 2.4 / 2.6 ms | [`ann-bge.json`](../eval/reports/dev2000/ann-bge.json), `ann-granite.json` (a new graph build, so overlaps differ slightly from 2026-12-05) | ca838b9 |
+| 2026-12-06 | dev machine | eval run wall time | fts 266 to 267 s (p50 query 98.5 to 99.3 ms, p95 about 290 to 297 ms); dense exact 73.6 to 74.5 s (p50 22.8 to 23.3 ms); dense HNSW 27 to 34 s (p50 2.1 to 3.1 ms) | `eval-*.json`, `runs/*.md` | ca838b9 |
 
 ## Entries
 
@@ -316,3 +324,24 @@ and settings (threads, context size, k).
   that is always rolled back. Noted in `docs/test-strategy.md`.
 - Lesson: "I call rollback at the end" does not mean nothing was committed. Make the
   rollback structural, and let a later test that checks the shared state catch leaks.
+
+### 2026-12-06: the review fixes, re-measured in a fresh database
+- Milestone: M2 (review)
+- Reproducibility across databases: the whole pipeline ran again into a new volume at
+  ca838b9. Both `embeddings_hash` values and both question-vector hashes are identical
+  to the first run, so the vectors are bit-for-bit reproducible on this machine with the
+  same thread count. FTS and exact runs give identical metrics to the 2026-12-05 runs.
+- HNSW reruns on the same graph: identical (bge and granite). After a rebuild (now a
+  new run_key, review item 3): bge max difference 0.00125, granite 0.004975. The
+  granite figure is 2 of 402 comparison questions (2/402 = 0.004975), just inside the
+  0.005 tolerance. An absolute tolerance per metric is coarse for a 402-question group
+  (one question = 0.0025); revisit it in M3 as a question-count rule per group.
+- Broke on the way: the unique temp file for downloads (mkstemp) is created 0600, so
+  the cache written by `fetch` (uid 10001) was unreadable for ml-cli (host uid):
+  `PermissionError` on the first ingest. Files are now chmod 0644 before the rename,
+  cached ones on the next fetch, with a unit test (commit ca838b9).
+- The scratchpad that held the first run's raw JSON was cleared by a restart, so the
+  2026-12-05 embed/index/size rows above are marked as console measurements; the
+  2026-12-06 rows link the committed outputs instead.
+- ONNX Runtime 1.32 logs "Failed to persist telemetry device ID" at import: it has a
+  telemetry component. Turned off with `disable_telemetry_events()` (threat model SC-11).
