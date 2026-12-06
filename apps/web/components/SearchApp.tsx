@@ -18,7 +18,7 @@ function setQidInUrl(id: string | null) {
 
 const CONFIGS = [
   { value: 'fts', label: 'Postgres FTS (lexical)', live: true },
-  { value: 'dense', label: 'Dense (bge-small), coming in M2', live: false },
+  { value: 'dense', label: 'Dense (bge-small), coming in M3', live: false },
   { value: 'hybrid', label: 'Hybrid (RRF), coming in M3', live: false },
 ];
 

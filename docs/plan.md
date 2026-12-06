@@ -529,6 +529,11 @@ gold), property-style tests (recall@k monotonic in k), integration test for the 
 on the `ci` subset.
 
 ### M3: Hybrid, reranker, eval dashboard, CI gate (data-engineer; frontend-dev; backend-dev; devops for workflow)
+- Live dense search first: `ml-serve` loads the pinned bge ONNX model (the M2
+  `OnnxEmbedder`, same file as the eval) and serves `dense` on `/retrieve` (HNSW,
+  ef_search per ADR-035); the api accepts `dense`; the search page enables "Dense
+  (bge-small)". Check ml-serve memory against its 512 MB limit with the model loaded.
+  Then `hybrid` (RRF over the live FTS and dense lists) the same way.
 - RRF (k=60, candidates from each retriever: 50, initial values) and reranking of the
   top N (initial 20, chosen by measurement). Reranking runs in `ml-cli` only (offline);
   the dashboard marks `hybrid_rerank` as "evaluated offline" (ADR-027).
