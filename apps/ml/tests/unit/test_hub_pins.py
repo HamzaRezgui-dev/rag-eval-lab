@@ -312,3 +312,19 @@ def test_verify_repo_refuses_an_unpinned_file_in_the_snapshot(tmp_path, monkeypa
     (root / "pytorch_model.bin").unlink()
     (root / "dir" / "file.txt.abc123.part").write_bytes(b"in flight")  # ignored
     assert hub.verify_repo(tmp_path, repo) == root
+
+
+def test_fetched_files_are_readable_by_other_users(tmp_path, monkeypatch):
+    """The cache is filled by `fetch` (uid 10001) and read by ml-cli (host uid): a 0600
+    file from mkstemp broke every load after the unique-temp-file change."""
+    import stat
+
+    content = b"pinned bytes"
+    repo = _repo_for(content)
+    monkeypatch.setattr(hub, "_download", lambda url, d, timeout, size: d.write_bytes(content))
+    path = hub.local_path(tmp_path, repo, repo.files[0])
+    hub.fetch_repo(tmp_path, repo)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    path.chmod(0o600)  # cached by the broken version
+    hub.fetch_repo(tmp_path, repo)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644

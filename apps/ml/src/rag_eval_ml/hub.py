@@ -117,11 +117,20 @@ def _download(url: str, dest: Path, timeout: float, size: int) -> None:
         os.fsync(out.fileno())
 
 
+def _make_readable(path: Path) -> None:
+    """mkstemp creates files 0600. The cache is written by `fetch` and read by other
+    users (ml-cli runs as the host uid), so pinned files are world-readable, never
+    writable by others (lessons.md: the first run after this change failed with
+    PermissionError)."""
+    os.chmod(path, 0o644)
+
+
 def fetch_file(cache: Path, repo: PinnedRepo, f: PinnedFile, timeout: float = 60.0) -> Path:
     dest = local_path(cache, repo, f)
     if dest.exists():
         try:
             verify(dest, f)
+            _make_readable(dest)
             return dest
         except IntegrityError:
             log.warning("re-downloading %s: cached copy does not match its pin", f.path)
@@ -138,6 +147,7 @@ def fetch_file(cache: Path, repo: PinnedRepo, f: PinnedFile, timeout: float = 60
     try:
         _download(resolve_url(repo, f), part, timeout, f.size)
         verify(part, f)
+        _make_readable(part)
         part.replace(dest)
     finally:
         if part.exists():
