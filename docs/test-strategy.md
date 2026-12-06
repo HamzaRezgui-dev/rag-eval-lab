@@ -1,4 +1,4 @@
-# Test strategy (ml service, through M2)
+# Test strategy (ml service, through M3)
 
 What is tested at each level, what is deliberately not tested, and why. The api, web and
 e2e suites (M1) are described in their own folders; this file covers `apps/ml`.
@@ -46,10 +46,35 @@ eval behave like the real thing without 260 MB of models in the test image.
 recorded dev2000 run and at the depth cut; ONNX bge == sentence-transformers bge
 (cosine > 0.9999) on fixture texts.
 
+## Added in M3
+
+- **RRF and rerank order** (`test_fusion.py`): fixed lists with hand-computed scores and
+  fused orders, exact ties (permuted ranks sum to the same float via `math.fsum`, then the
+  chunk id decides), input-order independence, duplicates refused, head/tail of the
+  rerank reorder.
+- **Served corpus with two corpora loaded** (`test_corpus_selection.py`, real Postgres):
+  the ci fixture is ingested a second time as `full` for one module and deleted after.
+  fts/dense/hybrid through the HTTP app return only the served corpus's chunk ids and its
+  gold flags; no subset + two ready corpora is 503 `not_ready` with `corpus_ambiguous` in
+  `/health`; a `loading` corpus is never served; dense refuses a corpus without vectors
+  and an HNSW index shared by two corpora.
+- **Served = evaluated**: for every ci question (<= 300 chars), live dense and hybrid top
+  20 through `/retrieve` equal the eval's `retrieve_one` on the stored question vector.
+- **Model lifecycle** (`test_api_live_dense.py`): health 503 while the model loads, then
+  200 with `modelsLoaded`; warm-up happens once; a failed load keeps fts serving.
+- **Eval paths and dashboard SQL** (`test_runs_queries.py`): hybrid and hybrid_rerank
+  runs on ci (fake reranker with a known rule: the first top_n reordered, the tail
+  untouched); every query in `tests/contract/runs_queries.sql` runs as `api_ro`, and the
+  `missed=one|both` filters agree with the per-question metrics.
+- **Gate rule** (`test_gate.py`): one question's worth passes, two fail; stale config or
+  corpus fails; the committed baseline matches the current config hashes.
+- **Config hashes**: the five M2 config hashes are pinned to the values in the stored run
+  reports, so a schema change cannot silently orphan earlier runs.
+
 ## Deliberately not tested
 
 - Real model quality and real dev2000 numbers in CI: too large and slow for the free
-  runner; the recorded runs and the reports in `eval/reports` are the evidence, and the
+  runner (the ci gate is the CI signal, ADR-038); the recorded runs and the reports in `eval/reports` are the evidence, and the
   recorded-run test replays one of them.
 - HNSW recall on the real corpus: measured once per decision (`ml eval ann`, ADR-035),
   not asserted in CI. Integration tests only check HNSW agrees with exact on the small

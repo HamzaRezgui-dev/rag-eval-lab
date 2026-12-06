@@ -806,3 +806,32 @@ Numbers marked "est." are estimates, not measurements.
 - Model files: in the dev/CI compose the bge files reach ml-serve through the `models`
   volume, mounted read-only (filled by `fetch`, the only service with egress). Baking
   them into the production image (ADR-025) stays an M5 build step.
+
+## ADR-038: CI gate tolerance: one question's worth per group, minimum 0.01
+- Date: 2026-12-06
+- Status: Accepted (M3, data-engineer)
+- Context: plan.md section 9 started with a flat 0.01 tolerance "to calibrate". The ci
+  subset has 100 questions: 80 bridge, 20 comparison. One question moves a binary metric
+  by 0.0125 in bridge and 0.05 in comparison, so a flat 0.01 fails on any single
+  question changing rank in those groups, which is noise rather than a regression.
+- Options considered:
+  1. Flat 0.01 on every group. Cons: one flipped comparison question fails CI.
+  2. `max(0.01, 1/n)` per group (n = group size): one question's worth of change, never
+     less than 0.01. Gated metrics: both_hit@5, recall@10, MRR, nDCG@10; groups overall,
+     bridge, comparison; configs fts, dense:bge and hybrid, all with exact search.
+  3. Statistical test (bootstrap CI over questions). Pros: principled. Cons: on 20
+     comparison questions any interval is wide; harder to explain than "one question".
+- Decision: Option 2. A drop larger than the tolerance fails; an improvement beyond it is
+  reported ("update the baseline"). A changed config hash, a missing config/group/metric
+  or a different corpus hash also fail (stale baseline). Vector hash differences across
+  CPUs are reported, not failed.
+- Measured (dev machine, fresh database each time): ONNX at 1, 4 and 16 threads gave
+  bit-identical vectors and identical metrics (`eval/reports/ci/calib-threads-*.md`).
+  Deliberate regressions on a demo branch fail: title prefix dropped (dense overall MRR
+  -0.0108 vs 0.0100) and the bge query instruction dropped (hybrid both_hit@5 -0.03
+  overall, -0.0375 bridge). Both fail narrowly (lessons.md).
+- Consequences: the gate is blind to regressions smaller than one question per group. Not
+  yet measured: GitHub-hosted runners (other CPUs). devops should run the gate 3 times on
+  the runner before making it required; if runner vectors move metrics, the tolerance
+  stays and the baseline is rebuilt on the runner.
+- Revisit when: the runner calibration shows variation, or ci grows.

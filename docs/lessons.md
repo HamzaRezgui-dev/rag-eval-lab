@@ -42,6 +42,10 @@ and settings (threads, context size, k).
 | 2026-12-06 | dev machine | table and index sizes after 14 runs (both embedders) | chunk_embedding heap 63,332,352 B (145,383,424 B with indexes); each HNSW index 39,591,936 B; chunk 30,670,848 B (53,198,848 total); GIN 9,224,192 B; question_embedding 6,553,600 B; eval_result 21,864,448 B for 14 runs x 2,000 rows (about 1.56 MB per run) | [`db-sizes.json`](../eval/reports/dev2000/db-sizes.json) | ca838b9 |
 | 2026-12-06 | dev machine | ANN vs exact, overlap@10 (bge / granite) | ef 40: 0.96525 / 0.97915; ef 100: 0.9892 / 0.99305; ef 200: 0.99555 / 0.99685. p50: exact 23.1 / 22.7 ms, ef 200 2.4 / 2.6 ms | [`ann-bge.json`](../eval/reports/dev2000/ann-bge.json), `ann-granite.json` (a new graph build, so overlaps differ slightly from 2026-12-05) | ca838b9 |
 | 2026-12-06 | dev machine | eval run wall time | fts 266 to 267 s (p50 query 98.5 to 99.3 ms, p95 about 290 to 297 ms); dense exact 73.6 to 74.5 s (p50 22.8 to 23.3 ms); dense HNSW 27 to 34 s (p50 2.1 to 3.1 ms) | `eval-*.json`, `runs/*.md` | ca838b9 |
+| 2026-12-06 | dev machine, fresh volume (project rag-eval-lab-m3) | re-ingest + re-embed dev2000 at cb5b03b code | ingest 13.7 s, peak 399 MB; bge 72.0 docs/s, peak 1,409 MB, embeddings_hash `cfbc2323...` and question hash `10b95220...`; granite 33.1 docs/s, peak 1,614 MB, `94ef2932...` / `bd1eea5a...`: all four identical to M2 | 16 threads | cb5b03b |
+| 2026-12-06 | dev machine | ml-serve with bge loaded (dev2000, 512m limit, no swap, cpuset 0, 1 ORT thread) | load + warm-up 948 ms; after load: RSS 293 MiB, cgroup 456 MiB (incl. page cache); after 900 sequential queries, a 16-thread burst (6,000 requests: 55 served, 5,945 lane 503s) and 2,000 requests at 8-way concurrency (1,999 x 200, 1 x 503): peak RSS 297 MiB, cgroup peak 474 MiB (anon 247 MiB, file 209 MiB), 0 OOM kills | [`serve-memory.json`](../eval/reports/dev2000/serve-memory.json) | e31bdf8 |
+| 2026-12-06 | dev machine | live latency, ml-serve server-side, 300 sequential dev2000 questions per config, k 10 | fts p50 99.5 / p95 281 ms; dense p50 18.3 / p95 23.6 ms (embed 12.5, HNSW + text 4.7); hybrid p50 119.5 / p95 282 ms (embed 13.1, fts 100.6, dense 4.2, fuse 0.5) | same file; 1 core, not the VPS | e31bdf8 |
+| 2026-12-06 | dev machine | ci gate (ingest + embed + 3 exact runs), fresh database | 152 s at 1 ONNX thread, 91 s at 4, 99 s at 16 (machine shared with a rerank eval); vectors and metrics identical at 1/4/16 threads | [`calib-threads-*.md`](../eval/reports/ci/) | dba9714 |
 
 ## Entries
 
@@ -414,3 +418,34 @@ and settings (threads, context size, k).
 - Lesson: committed machine output (hashes, ids) looks like secrets to entropy rules.
   Run the secret scanner locally before pushing generated reports, and keep any allowlist
   as narrow as the false positive: one rule, one path, one exact value shape.
+
+### 2026-12-06: the deliberate degradations barely move the ci numbers
+- Milestone: M3 (eval gate)
+- What happened: the plan's sanity check for the gate was "drop the title prefix and the
+  gate must fail". It does fail, but by a hair: one of 36 checks, dense:bge overall MRR
+  0.9558 -> 0.9450 (-0.0108 against a tolerance of 0.0100). Some metrics even improved
+  (hybrid MRR +0.0151). A second realistic regression, dropping bge's query instruction
+  prefix, also fails, with two checks: hybrid both_hit@5 overall -0.03 and bridge -0.0375.
+  The restored code passes on a fresh database. Reports: `eval/reports/ci/gate-*.md`;
+  the degraded code lives on the local branch `m3-gate-degradation-demo` (863c6e0 title
+  dropped, 85110ac query prefix dropped; never merged).
+- Root cause: the ci pool is small (992 paragraphs) and easy for dense retrieval
+  (dense:bge comparison group is at 1.0 on every gated metric), and HotpotQA paragraphs
+  are Wikipedia intros that usually name their subject in the first sentence, so the
+  title prefix adds little. bge-small v1.5 is documented to work without the instruction.
+- Consequence: the gate catches these two regressions, but with almost no margin. It
+  would not catch a regression smaller than one question per group, by design (ADR-038).
+  The degradation demo shows the gate works; it does not show that these two choices
+  matter much, which the dev2000 numbers have to answer.
+- Lesson: a sanity check is only convincing if the degradation is known to be large on
+  the gated subset. Measure the effect first, then pick the demo.
+
+### 2026-12-06: the gate read its baseline last
+- Milestone: M3
+- What happened: while a gate run was in progress, the candidate baseline was moved into
+  `eval/baselines/`. The run ingested, embedded and evaluated for two minutes, then died
+  with `FileNotFoundError` and a traceback.
+- Fix: the baseline is read and parsed before any database work; unreadable means exit 2
+  with one line (d71858e), with a unit test that fails if the gate touches the database
+  first.
+- Lesson: validate every input of a long job before the expensive part.

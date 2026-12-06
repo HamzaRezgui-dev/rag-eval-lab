@@ -125,7 +125,7 @@ from `requirements*.in`, installed with `pip install --require-hashes`).
 | BAAI/bge-small-en-v1.5 (384 dims), `onnx/model.onnx` fp32 (+ `model.safetensors` for the parity test) | primary embedder (live + eval; same ONNX file for ingest and query) | MIT | commit `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`; ONNX sha256 `828e1496...0cf35`, every file in `apps/ml/src/rag_eval_ml/pins.py` | https://huggingface.co/BAAI/bge-small-en-v1.5 |
 | ibm-granite/granite-embedding-small-english-r2 (384 dims, ModernBERT) | comparison embedder (eval only, torch, offline) | Apache-2.0 | commit `2ab6fa8ea2d674564defd37171ae19079b864b33`; safetensors sha256 `dcbfaf2e...9ebb5f` (no `.bin` pinned) | https://huggingface.co/ibm-granite/granite-embedding-small-english-r2 |
 | ibm-granite/granite-4.0-micro, `tokenizer.json` only | generator tokenizer for `chunk.n_tokens_gen` (the GGUF is pinned in M4) | Apache-2.0 | commit `56111ae135df9c53a78c99028e7bc24035a9e979`, sha256 `e2bad664...599253` | https://huggingface.co/ibm-granite/granite-4.0-micro |
-| ibm-granite/granite-embedding-reranker-english-r2 | reranker (eval only, offline; not live on the VPS, ADR-027) | Apache-2.0 | commit, to pin | https://huggingface.co/ibm-granite/granite-embedding-reranker-english-r2 |
+| ibm-granite/granite-embedding-reranker-english-r2 | cross-encoder reranker for `hybrid_rerank` (ml-cli only, offline; never in ml-serve or its lock, ADR-027). 149M parameters (model card), ModernBertForSequenceClassification, one logit | Apache-2.0 (verified 2026-12-06: model card `license: apache-2.0` and Hub API `cardData.license` at the pinned commit) | commit `d09d3d6971b689bf9c23839e45a470874d46e13a`; `model.safetensors` 598,436,708 B sha256 `e72c8f70...6090e6` (all five files in `pins.py`) | https://huggingface.co/ibm-granite/granite-embedding-reranker-english-r2 |
 | vectara/hallucination_evaluation_model (HHEM-2.1-Open) | faithfulness (eval only, `trust_remote_code`) | Apache-2.0 | commit, to pin; remote code reviewed | https://huggingface.co/vectara/hallucination_evaluation_model |
 | google/flan-t5-base (tokenizer/config pulled by HHEM) | dependency of HHEM | Apache-2.0 | commit, to pin | https://huggingface.co/google/flan-t5-base |
 
@@ -185,8 +185,8 @@ CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
 - hf-xet (Apache-2.0, native Rust extension) is in ml-serve through huggingface_hub,
   a dependency of tokenizers; our code never loads it (threat model SC-11).
 - HHEM requires `trust_remote_code=True`: pin the commit and review the code; eval only.
-- Exact parameter counts of the granite reranker r2 and HHEM are to be read from the model
-  cards at implementation (they feed the RAM budget).
+- Granite reranker r2: 149M parameters (model card, read 2026-12-06); downloaded
+  anonymously (not gated). HHEM's parameter count is still to be read at M4.
 - Hugging Face Hub downloads must work anonymously; confirm no model above is gated at
   pin time.
 - Local dev tooling: the owner's machine uses Docker Desktop (proprietary). It is not a
