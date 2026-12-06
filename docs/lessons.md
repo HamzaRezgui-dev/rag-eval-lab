@@ -555,3 +555,21 @@ and settings (threads, context size, k).
   in ingest, if anywhere.
 - Lesson: changing a default changes what every test without an explicit setting
   exercises. Grep the e2e suite for the implicit default before flipping it.
+
+### 2026-12-06: the api showed questions of a corpus ml did not search
+- Milestone: M3 (api, follow-up to ADR-036)
+- What happened: ml-serve picks its corpus by `SERVE_SUBSET` (ADR-036), but the api
+  still listed questions and gold labels from `max(corpus.id)`. With ci and full both
+  loaded and `SERVE_SUBSET=ci`, the picker would offer questions from full while search
+  ran on ci: gold flags would point at chunk ids of another corpus.
+- Fix: the api resolves the served corpus per request with ml's exact SQL (contract test
+  on the text and on the allowed subsets), compose feeds both services from one
+  variable, and none or several ready corpora is a 503, not a guess. Integration test
+  with two ready corpora (the ci fixture copied as full by `ops`).
+- Two slips on the way: the api's first subset list included `gen200`, which tags
+  questions but is not a corpus subset in ml (now pinned to ml's `SUBSET_SIZES` by a
+  test); and the new test built one Nest app per setting without closing them, so the
+  third app hit `api_ro`'s `CONNECTION LIMIT 6` (53300) and got 503s that looked like the
+  rule failing. Each test now closes its apps.
+- Lesson: when two services must agree on a rule, share the rule's text and its inputs
+  (one env variable), and test the agreement, not just each side.
