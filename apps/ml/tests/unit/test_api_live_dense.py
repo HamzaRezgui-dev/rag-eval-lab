@@ -150,7 +150,7 @@ def test_candidates_below_k_are_refused_with_the_fixed_422(ready):
     assert r.json() == {"code": "invalid_request", "message": "Request validation failed."}
 
 
-@pytest.mark.parametrize("reason", ["none", "ambiguous", "no_vectors", "shared_index"])
+@pytest.mark.parametrize("reason", ["none", "ambiguous"])
 def test_no_servable_corpus_is_503_not_ready_and_named_in_health(reason):
     fake = Fake(corpus_exc=CorpusUnavailableError(reason, "details for the log"))
     with TestClient(create_app(Settings.from_env(), fake, embedder_loader=None)) as c:
@@ -166,3 +166,97 @@ def test_offline_configs_stay_offline_with_a_model_loaded(ready):
     for config in ("hybrid_rerank", "dense:granite"):
         r = c.post("/retrieve", json={"query": "q", "config": config})
         assert r.status_code == 422 and r.json()["code"] == "config_offline_only"
+
+
+# --- per-config states: permanent (operator must act) vs transient --------------------
+
+
+class StateFake(Fake):
+    """config_states() and search() agree on one dense/hybrid state."""
+
+    def __init__(self, dense_state="ready"):
+        super().__init__()
+        self.dense_state = dense_state
+
+    def config_states(self):
+        return {"fts": "ready", "dense": self.dense_state, "hybrid": self.dense_state}
+
+    def search(self, query, k, question_id, config="fts", candidates=None):
+        if config != "fts" and self.dense_state != "ready":
+            raise CorpusUnavailableError(self.dense_state, "details for the log")
+        return super().search(query, k, question_id, config, candidates)
+
+
+def ready_client(fake):
+    c = TestClient(create_app(Settings.from_env(), fake, embedder_loader=FakeEmbedder))
+    c.__enter__()
+    assert wait_for(lambda: "model_loading" not in c.get("/health").json().get("problems", []))
+    return c
+
+
+@pytest.mark.parametrize("st", ["no_vectors", "no_index", "shared_index"])
+def test_a_permanent_state_is_a_non_retryable_422_and_degrades_health(st):
+    c = ready_client(StateFake(st))
+    try:
+        for config in ("dense", "hybrid"):
+            r = c.post("/retrieve", json={"query": "q", "config": config})
+            assert r.status_code == 422
+            assert r.json() == {
+                "code": "config_unavailable",
+                "message": "This config cannot be served by this deployment.",
+            }
+            assert "retry-after" not in r.headers
+        assert c.post("/retrieve", json={"query": "q", "config": "fts"}).status_code == 200
+        h = c.get("/health")
+        body = h.json()
+        assert h.status_code == 503 and body["status"] == "degraded"
+        assert body["problems"] == [f"dense_{st}", f"hybrid_{st}"]
+        assert body["configs"]["dense"]["state"] == st
+        assert body["configs"]["fts"]["state"] == "ready"
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_vectors_still_being_built_are_a_retryable_503():
+    c = ready_client(StateFake("embedding"))
+    try:
+        r = c.post("/retrieve", json={"query": "q", "config": "dense"})
+        assert r.status_code == 503 and r.json()["code"] == "not_ready"
+        assert r.headers["retry-after"] == "5"
+        assert c.get("/health").json()["problems"] == ["dense_embedding", "hybrid_embedding"]
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_all_ready_reports_every_config_ready_and_ok():
+    c = ready_client(StateFake("ready"))
+    try:
+        body = c.get("/health").json()
+        assert body["status"] == "ok" and "problems" not in body
+        assert {k: v["state"] for k, v in body["configs"].items()} == {
+            "fts": "ready",
+            "dense": "ready",
+            "hybrid": "ready",
+        }
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_model_states_show_per_config_without_double_counting():
+    gate = threading.Event()
+
+    def loader():
+        gate.wait(5)
+        return FakeEmbedder()
+
+    with TestClient(create_app(Settings.from_env(), StateFake(), embedder_loader=loader)) as c:
+        body = c.get("/health").json()
+        assert body["problems"] == ["model_loading"]
+        assert body["configs"]["dense"]["state"] == "model_loading"
+        assert body["configs"]["fts"]["state"] == "ready"
+        gate.set()
+    # fts-only deployment: dense/hybrid are off, which is not a problem
+    with TestClient(create_app(Settings.from_env(), StateFake(), embedder_loader=None)) as c:
+        body = c.get("/health").json()
+        assert body["status"] == "ok"
+        assert body["configs"]["dense"]["state"] == body["configs"]["hybrid"]["state"] == "off"

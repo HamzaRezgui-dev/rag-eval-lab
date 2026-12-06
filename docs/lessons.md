@@ -589,3 +589,17 @@ and settings (threads, context size, k).
 - Not concluded: whether hybrid helps at all. The cross-encoder might do as well on
   dense:bge's own top 20 (not run). Measured on 500 questions only; the full-dev2000
   run of N=20 would take about 2.8 h and was not done.
+
+### 2026-12-06: "not ready" that can never become ready
+- Milestone: M3 (found by backend-dev while wiring /api/search to dense)
+- What happened: when the served corpus had no bge vectors (or no HNSW index), ml-serve's
+  /health said 200 `ok` while every dense/hybrid request got 503 `not_ready` with
+  `Retry-After: 5`: clients were told to retry something only an operator can fix.
+- Fix: the corpus/vector check tells transient from permanent. No vector set, no HNSW
+  index, or an index shared by two corpora is permanent: /retrieve answers 422
+  `config_unavailable` (no Retry-After), and /health reports
+  `configs.<dense|hybrid>.state` (`no_vectors` | `no_index` | `shared_index`) with status
+  `degraded`. Vectors still being embedded or indexed, a model still loading or no ready
+  corpus yet stay 503 `not_ready` + Retry-After. Unit and integration tests for each state.
+- Lesson: a retryable error is a promise that waiting helps. Readiness has to be checked
+  per feature, with the same check the request path uses, or health and requests disagree.

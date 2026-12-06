@@ -204,9 +204,51 @@ def test_fts_on_the_other_corpus_returns_its_own_chunk_ids(two_corpora, client_f
 
 
 @pytest.mark.parametrize("config", ["dense", "hybrid"])
-def test_dense_on_a_corpus_without_vectors_is_503_not_ready(two_corpora, client_for, config):
-    r = client_for("full").post("/retrieve", json={"query": KNOWN_QUESTION, "config": config})
-    assert r.status_code == 503 and r.json()["code"] == "not_ready"
+def test_dense_on_a_corpus_without_vectors_is_a_non_retryable_422(two_corpora, client_for, config):
+    """No vector set for the served corpus: waiting cannot fix it, so no 503/Retry-After
+    (backend-dev found the endless retry), and /health says why."""
+    c = client_for("full")
+    r = c.post("/retrieve", json={"query": KNOWN_QUESTION, "config": config})
+    assert r.status_code == 422 and r.json()["code"] == "config_unavailable"
+    assert "retry-after" not in r.headers
+    h = c.get("/health")
+    assert h.status_code == 503 and h.json()["status"] == "degraded"
+    states = {k: v["state"] for k, v in h.json()["configs"].items()}
+    assert states == {"fts": "ready", "dense": "no_vectors", "hybrid": "no_vectors"}
+    assert h.json()["problems"] == ["dense_no_vectors", "hybrid_no_vectors"]
+
+
+def test_the_served_corpus_with_vectors_and_index_is_ready_everywhere(two_corpora, client_for):
+    body = client_for("ci").get("/health").json()
+    assert body["status"] == "ok"
+    assert {k: v["state"] for k, v in body["configs"].items()} == {
+        "fts": "ready",
+        "dense": "ready",
+        "hybrid": "ready",
+    }
+
+
+def test_a_missing_index_and_vectors_in_progress_are_told_apart(two_corpora):
+    with ops_vec_conn() as conn:
+        try:
+            ci = resolve_corpus(conn, "ci")
+            conn.execute("SELECT drop_embedding_index(%s)", (SYNTH.id,))  # rolled back below
+            with pytest.raises(CorpusUnavailableError) as err:
+                check_dense_ready(conn, ci, SYNTH.id)
+            assert err.value.reason == "no_index" and err.value.permanent
+            check_dense_ready(conn, ci, SYNTH.id, needs_index=False)  # exact mode is fine
+            conn.execute(
+                "UPDATE embedding_set SET status = 'indexing' WHERE corpus_id = %s "
+                "AND embedder_id = %s",
+                (ci.id, SYNTH.id),
+            )
+            with pytest.raises(CorpusUnavailableError) as err:
+                check_dense_ready(conn, ci, SYNTH.id)
+            assert err.value.reason == "embedding" and not err.value.permanent
+        finally:
+            conn.rollback()
+    with connect("ml_ro") as conn:  # the index is back after the rollback
+        check_dense_ready(conn, resolve_corpus(conn, "ci"), SYNTH.id)
 
 
 @pytest.mark.parametrize("config", ["fts", "dense", "hybrid"])

@@ -155,6 +155,34 @@ class PgRetriever:
         except (PoolTimeout, OperationalError) as exc:
             raise DatabaseUnavailableError from exc
 
+    def config_states(self) -> dict[str, str]:
+        """Per live config: "ready", or why it cannot be served now (a
+        CorpusUnavailableError reason, "model_loading"/"model_failed" are added by the
+        app). One corpus lookup, one dense-state query; for /health."""
+        from rag_eval_ml.embedders.registry import get_spec
+
+        try:
+            with self._pool.connection(timeout=0.5) as conn:
+                try:
+                    corpus = resolve_corpus(conn, self._settings.serve_subset)
+                except CorpusUnavailableError as exc:
+                    return dict.fromkeys(LIVE_CONFIG_FILES, f"corpus_{exc.reason}")
+                states = {"fts": "ready"}
+                for name, cfg in (("dense", self._live.dense), ("hybrid", self._live.hybrid)):
+                    try:
+                        check_dense_ready(
+                            conn,
+                            corpus,
+                            get_spec(cfg.embedder or "").id,
+                            needs_index=cfg.search_mode == "hnsw",
+                        )
+                        states[name] = "ready"
+                    except CorpusUnavailableError as exc:
+                        states[name] = exc.reason
+                return states
+        except (PoolTimeout, OperationalError) as exc:
+            raise DatabaseUnavailableError from exc
+
     def search(
         self,
         query: str,
@@ -179,7 +207,10 @@ class PgRetriever:
                     )
                     timings["fts"] = _ms(t0)
                 else:
-                    check_dense_ready(conn, corpus, embedder.spec.id)
+                    cfg = self._live.dense if config == "dense" else self._live.hybrid
+                    check_dense_ready(
+                        conn, corpus, embedder.spec.id, needs_index=cfg.search_mode == "hnsw"
+                    )
                     hits = self._dense_or_hybrid(
                         conn, embedder, corpus, query, k, config, candidates, timings
                     )

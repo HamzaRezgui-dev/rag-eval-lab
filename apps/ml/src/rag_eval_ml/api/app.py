@@ -232,6 +232,7 @@ def create_app(
             problems.append("db")
         if state["model"] in ("loading", "failed"):
             problems.append(f"model_{state['model']}")
+        configs = config_states(r, db_ok, problems)
         body: dict[str, Any] = {
             "status": "ok" if not problems else "degraded",
             "modelsLoaded": list(state["models_loaded"]),
@@ -240,10 +241,37 @@ def create_app(
         }
         if problems:
             body["problems"] = problems
-        live = getattr(r, "live", None)
-        if live is not None:
-            body["configs"] = live.describe()
+        if configs:
+            body["configs"] = configs
         return body
+
+    def config_states(r: Any, db_ok: bool, problems: list[str]) -> dict[str, Any]:
+        """configs.<fts|dense|hybrid>: the evaluated config it serves (hash, params) and
+        `state`: ready | off (fts-only deployment) | model_loading | model_failed |
+        corpus_none | corpus_ambiguous | embedding (vectors/index being built) |
+        no_vectors | no_index | shared_index. A live config that is not ready makes the
+        service degraded (problem `<config>_<state>`, unless already listed)."""
+        live = getattr(r, "live", None)
+        out: dict[str, Any] = {k: dict(v) for k, v in live.describe().items()} if live else {}
+        get_states = getattr(r, "config_states", None)
+        if get_states is None or not db_ok:
+            return out
+        try:
+            states = dict(get_states())
+        except Exception:  # noqa: BLE001 (health reports, never raises)
+            states = dict.fromkeys(LIVE_CONFIGS, "unknown")
+        for name in NEEDS_MODEL:
+            if state["model"] == "off":
+                states[name] = "off"
+            elif state["model"] != "ready":
+                states[name] = f"model_{state['model']}"
+        for name in LIVE_CONFIGS:
+            st = states.get(name, "unknown")
+            out.setdefault(name, {})["state"] = st
+            already = st == "off" or st.startswith(("model_", "corpus_"))
+            if st != "ready" and not already:
+                problems.append(f"{name}_{st}")
+        return out
 
     @app.get("/health")
     async def health():
@@ -276,7 +304,13 @@ def create_app(
                 )
         except LaneBusyError:
             return error(503, "busy", "Retrieval is busy, retry shortly.", {"Retry-After": "1"})
-        except (ModelNotReadyError, CorpusUnavailableError):
+        except CorpusUnavailableError as exc:
+            if exc.permanent:  # no vectors / no index / shared index: retrying cannot help
+                return error(
+                    422, "config_unavailable", "This config cannot be served by this deployment."
+                )
+            return error(503, "not_ready", "Retrieval is starting, retry shortly.", RETRY_5)
+        except ModelNotReadyError:
             return error(503, "not_ready", "Retrieval is starting, retry shortly.", RETRY_5)
         except DatabaseUnavailableError:
             return error(503, "db_unavailable", "Database unavailable.", {"Retry-After": "5"})
