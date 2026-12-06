@@ -758,3 +758,9 @@ Hamza approved the build with these defaults (open questions above are resolved 
   view, failure explorer); `/api/runs*` added to the web proxy allowlist; contract test
   of the UI client against `apps/api/openapi.json`; Playwright journeys "compare two
   runs" and "open a missed question" (runs API mocked in the browser).
+- 2026-12-06, devops (M3, CI part): `eval-gate.yml` runs `ml eval gate` in the ml-cli
+  image on changes to the gate's inputs, not required until calibrated on runners
+  (ADR-038; manual dispatch runs it 3 times in parallel); the e2e job fetches bge
+  (cached), embeds the ci corpus and checks dense search end to end with
+  `SERVE_SUBSET=ci`; the api integration step seeds runs as `ops` and fails on skipped
+  tests; actionlint in the lint job (decisions.md, M3 CI notes).

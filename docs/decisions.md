@@ -948,3 +948,43 @@ Numbers marked "est." are estimates, not measurements.
   16 threads, so it stays offline (ADR-027). The full-dev2000 run of N=20 (about 2.8 h)
   was not done; the Eval lab shows the sample runs, labelled `dev2000/sample500`.
 - Revisit when: N=50 or dense-then-rerank is measured on the same sample.
+
+## M3 CI notes (devops; small choices, no ADR needed)
+- `eval-gate.yml` runs the gate in the ml-cli image with the README command
+  (`docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline
+  /app/eval/baselines/ci.json`), so CI runs exactly the documented code path. Rejected:
+  the `ml-cli` job's approach (hash-locked venv installed on the runner). The gate needs
+  the database, which has no published port and sits on the internal `backend` network;
+  reaching it from the runner would need a CI-only published port, which breaks the "only
+  web publishes a port" rule the e2e job checks and makes CI differ from the docs. It
+  would not be cheaper either: the cli image built in 91 s on a runner with no cache (ml-cli
+  image run 47638876220), the venv install took 196 s cold in the M2 simulation. Also
+  rejected: a buildx layer cache in the Actions cache (a 3 GB entry against the 10 GB
+  repository quota, plus one more action to trust).
+- One bge cache entry for every job: key `models-bge-<hash of pins.py>`, path `.models`
+  (the `ml-cli` job's). Compose jobs copy it into the `models` volume, then
+  `fetch --what bge` re-verifies size and sha256, so cached bytes are never trusted; on a
+  miss the verified files are copied back out for the post-job save. The compose file
+  has no CI override.
+- The e2e job embeds the ci corpus (`ml-cli embed --embedder bge --subset ci`): since
+  9acae33 ml-serve is not ready without bge vectors for the served corpus (measured in the
+  local simulation: `/health` 503 with `dense_no_vectors`, `hybrid_no_vectors` after ingest,
+  200 after embed). A dense search through web (`.github/scripts/dense-smoke.mjs`, a ci
+  question with known gold paragraphs) checks the default config end to end; the
+  Playwright smoke journeys keep `config=fts`.
+- api integration tests run with `SEED_PGUSER=ops`. Skips are caught outside the tests:
+  Jest writes `--json` results and `.github/scripts/jest-no-skips.mjs` fails the step on
+  any skipped or todo test. Rejected: a `REQUIRE_SEED` flag inside the test files (a
+  change in apps/api, and it would not catch skips added later).
+- The gate is not a required check yet (ADR-038). Manual dispatch (`repeats`, default 3)
+  runs three matrix jobs in parallel, each on its own runner VM; each run records
+  `host.cpu_model`, writes its report to the job summary and uploads it. Manual runs have
+  their own concurrency group, so they never cancel each other. Make it required after
+  three runner passes with the baseline's metrics, or after rebuilding the baseline on a
+  runner if runner vectors move them.
+- Path filters cover everything the gate's result depends on: apps/ml, db, the ci
+  fixture, eval/configs, eval/baselines, docker-compose.yml and the workflow itself.
+- The runner disk cleanup (1 min 47 s in the ml-cli image workflow) runs only below a
+  free-space threshold (`.github/scripts/ensure-disk.sh`): 14 GB for e2e (about 9 GB of
+  images), 10 GB for the gate.
+- actionlint 1.7.12 (image pinned by digest, shellcheck included) runs in the lint job.

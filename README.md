@@ -188,7 +188,16 @@ core list valid on your machine (for example `0-3`).
 | Playwright | headers, gold highlighting, random question, XSS fixture rendered as text | `make up ingest e2e` |
 
 CI (`.github/workflows/ci.yml`) runs the same commands, plus gitleaks, npm audit,
-pip-audit, pip-licenses, Trivy (filesystem, licenses and images), actions pinned by SHA.
+pip-audit, pip-licenses, Trivy (filesystem, licenses and images), actionlint, actions
+pinned by SHA. The e2e job starts the full stack with the pinned bge files, ingests and
+embeds the `ci` fixture, runs the api integration tests (a skipped test fails the step),
+checks a dense search through web, then runs Playwright.
+
+`.github/workflows/eval-gate.yml` runs the retrieval regression gate (`ml eval gate`, in
+the ml-cli image, fresh database) on changes to apps/ml, db, the ci fixture, eval configs
+or the baseline, and uploads its report. It is not a required check until it has been
+calibrated on GitHub-hosted runners (ADR-038): Actions, "eval gate", "Run workflow" with
+`repeats: 3` runs three gates in parallel on separate runners.
 
 ## Tech choices (M1)
 

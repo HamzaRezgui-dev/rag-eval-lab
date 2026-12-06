@@ -49,6 +49,9 @@ and settings (threads, context size, k).
 | 2026-12-06 | dev machine (8 cores / 16 threads) | granite reranker r2 throughput, 200 real pairs (hybrid top 20 of 10 dev2000 questions; pair tokens p50 201, mean 245, max 1,922) | before: 2.1 pairs/s (batch 16 in rank order, max_length 1,124, 16 threads); after: 4.0 pairs/s at 16 and at 8 threads (length-sorted batches <= 16 pairs and <= 4,096 padded tokens, max_length 512). Uniform 103-token pairs: 14.7 pairs/s (16 threads), 3.8 (1 thread). torch matmul 570 GFLOPS at 16 threads | `rerank_probe*.py` in the session scratchpad (raw JSON quoted here) | dba9714 -> fix |
 | 2026-12-06 | dev machine, fresh volume | dev2000 eval runs at 5c03c33 (wall time) | fts 281 s; dense:bge hnsw 39 s, exact 85 s; dense:granite hnsw 39 s; hybrid hnsw 291 s and 296 s (repeat), hybrid exact 330 s; per-query p50: fts 109 ms, dense 3.1 to 3.6 ms (hnsw) / 28 ms (exact), hybrid 113 to 116 ms (hnsw) / 135 ms (exact). `full` not run (skipped on request) | [`summary.md`](../eval/reports/dev2000/summary.md), `eval-m3-*.json` | 5c03c33 |
 | 2026-12-06 | dev machine, fresh volume (project m3r), code a0ff69f | dev2000/sample500 runs (500 questions, seed `rag-eval-lab-v1:sample`) | fts 90 s; dense:bge hnsw 30 s, exact 41 s; hybrid 93 s; hybrid_rerank N=10 1,552 s (rerank p50 2.82 s/question), N=20 2,640 s (4.91 s/question, about 4.1 pairs/s); ranx check pass on all | [`sample500/summary.md`](../eval/reports/dev2000/sample500/summary.md) | a0ff69f |
+| 2026-12-06 | GitHub runner (ubuntu-24.04, 4 vCPU) | ml-cli image build, no layer cache | 91 s ("Build the cli target"); the disk cleanup before it took 107 s | ml-cli image run 47638876220 | bdaed87 |
+| 2026-12-06 | GitHub runner | e2e job before the M3 CI changes | 2 min 4 s in total: build + `up --wait` 57 s, Playwright (with its image build) 46 s | ci run 47639455406 | 2d9888f |
+| 2026-12-06 | dev machine, local simulation of the M3 e2e job and gate (cached image layers) | bge fetch cold 48 s, re-verify 3 s, volume seeded from the cache dir 2 s; `ml-cli embed --embedder bge --subset ci` 40 s at 4 ORT threads (container start included); api integration 46 tests 7 s; `eval gate` 62 to 68 s at 4 ORT threads, fresh database. A cold local ml-cli build took 414 s (home network; the runner figure above is the one to use) | `EMBED_THREADS=4`, project `rag-eval-lab-m3ci` | 6ccbdd4, 9acae33 |
 
 ## Entries
 
@@ -603,3 +606,28 @@ and settings (threads, context size, k).
   corpus yet stay 503 `not_ready` + Retry-After. Unit and integration tests for each state.
 - Lesson: a retryable error is a promise that waiting helps. Readiness has to be checked
   per feature, with the same check the request path uses, or health and requests disagree.
+
+### 2026-12-06: wiring the M3 CI: a check that skipped 29 of 46 tests, and `up --wait` on a one-shot
+- Milestone: M3 (CI)
+- What happened:
+  1. The e2e job's api integration step ran without `SEED_PGUSER`. Since the runs
+     endpoints landed, 29 of its 46 tests (22 seeded runs tests, 7 served-corpus tests)
+     skip themselves without it, and Jest exits 0 when tests are skipped: the step would
+     have stayed green while testing a third of the suite. Measured in a local
+     simulation: 46 passed with the seed role, 17 passed and 29 skipped without.
+  2. `docker compose up -d --wait db migrate` exited 1 with `container ... migrate-1
+     exited (0)`: naming the one-shot in `up --wait` makes its normal exit a failure.
+     (The e2e job's `up --wait` without service names passes, because there migrate is
+     only a dependency.)
+  3. actionlint (shellcheck SC2016) flagged inline `node -e '...'` checks with template
+     literals in single quotes.
+- Fix: the integration step passes `SEED_PGUSER=ops` and fails on any skipped test
+  (`jest --json` + `.github/scripts/jest-no-skips.mjs`); the gate waits for db with
+  `up --wait db` and runs migrate as `run --rm --no-deps migrate`; the inline checks moved
+  into `.github/scripts/*.mjs`, which can also be run by hand against a local stack.
+- Evidence: local simulation (throwaway project, own image tags, placeholder
+  credentials): e2e flow green (46/46 integration tests, dense smoke 5 results with both
+  gold paragraphs at ranks 1 and 2, Playwright 12 passed); the gate PASS in 62 to 68 s;
+  `--baseline` pointing at a missing file exits 2.
+- Lesson: a skipped test reports like a passing one. When tests skip themselves on
+  missing configuration, CI has to assert the skip count, not only the exit code.
