@@ -78,7 +78,71 @@ REVOKE UPDATE, DELETE ON rag.eval_run FROM ops;
 GRANT UPDATE (status, metrics, duration_ms, notes) ON rag.eval_run TO ops;
 
 -- migrate:down
+-- Reverse of the up section, in reverse order (fixed in the M2 re-review: the first
+-- version only restored the name function and left md5-named indexes orphaned, so
+-- build/drop after a rollback no longer found them).
 GRANT UPDATE, DELETE ON rag.embedder, rag.eval_result, rag.eval_run TO ops;
+
+-- The previous build function, without the 256MB maintenance_work_mem check.
+CREATE OR REPLACE FUNCTION rag.build_embedding_index(p_embedder text, p_m int, p_ef_construction int)
+RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = rag, public, pg_temp
+AS $fn$
+DECLARE
+  v_name text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM rag.embedder WHERE id = p_embedder) THEN
+    RAISE EXCEPTION 'unknown embedder %', p_embedder USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF p_m NOT BETWEEN 4 AND 64 OR p_ef_construction NOT BETWEEN 16 AND 512
+     OR p_ef_construction < 2 * p_m THEN
+    RAISE EXCEPTION 'hnsw parameters out of range' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  v_name := rag.embedding_index_name(p_embedder);
+  EXECUTE format('DROP INDEX IF EXISTS rag.%I', v_name);
+  EXECUTE format(
+    'CREATE INDEX %I ON rag.chunk_embedding USING hnsw (embedding vector_cosine_ops) '
+    'WITH (m = %s, ef_construction = %s) WHERE embedder_id = %L',
+    v_name, p_m, p_ef_construction, p_embedder);
+  RETURN v_name;
+END
+$fn$;
+
+-- Rename every embedder index back to the translate() name. Two embedders that collide
+-- under the old rule ('a.b' and 'a-b') cannot both keep an index: the rollback stops
+-- with an error instead of silently dropping one.
+DO $do$
+DECLARE
+  r record;
+  v_embedder text;
+  v_old text;
+BEGIN
+  FOR r IN
+    SELECT i.relname AS name, pg_get_expr(x.indpred, x.indrelid) AS pred
+    FROM pg_index x
+    JOIN pg_class i ON i.oid = x.indexrelid
+    JOIN pg_class t ON t.oid = x.indrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = 'rag' AND t.relname = 'chunk_embedding'
+      AND i.relname LIKE 'chunk\_embedding\_hnsw\_%'
+  LOOP
+    v_embedder := substring(r.pred FROM $re$embedder_id = '([^']+)'$re$);
+    CONTINUE WHEN v_embedder IS NULL;
+    v_old := 'chunk_embedding_hnsw_' || translate(v_embedder, '.-', '__');
+    CONTINUE WHEN r.name = v_old;
+    IF to_regclass(format('rag.%I', v_old)) IS NOT NULL THEN
+      RAISE EXCEPTION 'cannot roll back: index name % is needed by two embedders', v_old;
+    END IF;
+    EXECUTE format('ALTER INDEX rag.%I RENAME TO %I', r.name, v_old);
+  END LOOP;
+END
+$do$;
+UPDATE rag.embedding_set
+SET index_params = jsonb_set(index_params, '{index_name}',
+      to_jsonb('chunk_embedding_hnsw_' || translate(embedder_id, '.-', '__')))
+WHERE index_params ? 'index_name';
+
 CREATE OR REPLACE FUNCTION rag.embedding_index_name(p_embedder text)
 RETURNS text
 LANGUAGE sql IMMUTABLE STRICT
