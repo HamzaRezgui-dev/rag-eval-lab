@@ -18,7 +18,8 @@ chunk id ascending (plan.md section 9 tie rule).
   assumed for HNSW (plan.md section 7); the eval checks it before running.
 
 `hnsw.ef_search` is set with set_config(..., is_local => true) inside the transaction,
-never by string formatting (threat model SQL-2).
+never by string formatting (threat model SQL-2), together with enable_seqscan and
+enable_sort off, so the planner cannot swap the index for an exact scan.
 """
 
 from __future__ import annotations
@@ -58,7 +59,15 @@ WHERE c.corpus_id = %(corpus_id)s::int
 ORDER BY a.distance, a.chunk_id
 """
 
-SET_EF_SQL = "SELECT set_config('hnsw.ef_search', %(ef)s::text, true)"
+# hnsw mode, inside the transaction: ef_search, and no seq scan or explicit sort, so the
+# planner has to take the HNSW index. Without the last two, an ANALYZE on a small table
+# (the 992-row ci corpus) made the planner prefer a seq scan + top-N sort: the "hnsw" run
+# was silently exact (lessons.md, M2 re-review).
+SET_EF_SQL = """
+SELECT set_config('hnsw.ef_search', %(ef)s::text, true),
+       set_config('enable_seqscan', 'off', true),
+       set_config('enable_sort', 'off', true)
+"""
 
 MODES = ("exact", "hnsw")
 

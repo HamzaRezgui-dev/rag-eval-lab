@@ -13,7 +13,7 @@ import pytest
 from rag_eval_ml.embedders.base import as_array, l2_normalize
 from rag_eval_ml.eval.config import RetrievalConfig
 from rag_eval_ml.eval.runner import EvalSetupError, run_retrieval_eval
-from rag_eval_ml.retrieval.dense import EXACT_SQL, dense_search
+from rag_eval_ml.retrieval.dense import EXACT_SQL, HNSW_SQL, SET_EF_SQL, dense_search
 
 from .synthetic import SYNTH, hnsw_index_name, ops_vec_conn
 
@@ -260,3 +260,26 @@ def test_dense_search_rejects_wrong_dimensions(embedded):
     cid = embedded["corpus_id"]
     with ops_vec_conn(autocommit=True) as conn, pytest.raises(psycopg.errors.DataException):
         dense_search(conn, SYNTH.id, np.ones(128, dtype=np.float32), 10, cid)
+
+
+def test_hnsw_mode_keeps_the_index_when_the_planner_prefers_a_scan(embedded):
+    """Regression (M2 re-review): after an ANALYZE, the planner chose a seq scan + top-N
+    sort over the HNSW index on the 992-row ci table, so an "hnsw" run was silently
+    exact. Here index access is made to look expensive in the session (ops cannot
+    ANALYZE a table it does not own); with only ef_search set the plan drops the index,
+    with dense_search's settings it keeps it."""
+    cid = embedded["corpus_id"]
+    with ops_vec_conn(autocommit=False) as conn:
+        try:
+            q = _qvec(conn, cid)
+            params = {"q": q, "embedder": SYNTH.id, "corpus_id": cid, "k": 100}
+            conn.execute("SET LOCAL random_page_cost = 100000")
+            conn.execute("SET LOCAL cpu_index_tuple_cost = 1000")
+            conn.execute("SELECT set_config('hnsw.ef_search', '100', true)")
+            ef_only = "\n".join(r[0] for r in conn.execute("EXPLAIN " + HNSW_SQL, params))
+            conn.execute(SET_EF_SQL, {"ef": 100})
+            forced = "\n".join(r[0] for r in conn.execute("EXPLAIN " + HNSW_SQL, params))
+        finally:
+            conn.rollback()
+    assert hnsw_index_name(SYNTH.id) not in ef_only  # the failure mode is real
+    assert hnsw_index_name(SYNTH.id) in forced
