@@ -1,0 +1,50 @@
+{
+  "config": "dense:granite",
+  "event": "eval_done",
+  "overall": {
+    "both_hit@10": 0.7515,
+    "both_hit@2": 0.4165,
+    "both_hit@20": 0.8195,
+    "both_hit@5": 0.633,
+    "hit@1": 0.8835,
+    "hit@10": 0.989,
+    "hit@2": 0.943,
+    "hit@20": 0.994,
+    "hit@5": 0.9775,
+    "mrr": 0.9251,
+    "n": 2000,
+    "ndcg@10": 0.8227,
+    "recall@1": 0.4417,
+    "recall@10": 0.8702,
+    "recall@2": 0.6797,
+    "recall@20": 0.9067,
+    "recall@5": 0.8053
+  },
+  "ranx_check": {
+    "max_abs_diff": 0.0,
+    "n_questions": 2000,
+    "n_values": 24000,
+    "ranx_version": "0.3.21",
+    "status": "pass",
+    "tolerance": 1e-09
+  },
+  "rebuilt_index": [
+    {
+      "created_at": "2026-12-06T09:38:11.886465+00:00",
+      "id": "599e0c88-59ac-4962-be6a-428966350333",
+      "max_abs_metric_diff": 0.004975124378109541,
+      "within_tolerance": true
+    },
+    {
+      "created_at": "2026-12-06T09:38:48.251827+00:00",
+      "id": "cb2217af-d798-489e-8dd0-c201370e79b8",
+      "max_abs_metric_diff": 0.004975124378109541,
+      "within_tolerance": true
+    }
+  ],
+  "run_id": "3cd9239d-58b6-4f73-8987-49ad5b064a04",
+  "run_key": "9359b70af03ec9762a672bbce02c710222bbf3786c46d5588d2452766b429497",
+  "same_run_key": [],
+  "search_mode": "hnsw",
+  "subset": "dev2000"
+}

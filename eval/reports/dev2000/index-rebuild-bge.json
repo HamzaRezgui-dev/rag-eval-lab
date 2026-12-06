@@ -1,0 +1,12 @@
+{
+  "build_id": "6b284ca5e89f45278532ae92ae5ec086",
+  "build_ms": 4837,
+  "ef_construction": 64,
+  "embedder": "bge-small-en-v1.5",
+  "event": "index_built",
+  "index_bytes": 39591936,
+  "index_name": "chunk_embedding_hnsw_17b5ffc9615b6ba71725313a",
+  "m": 16,
+  "maintenance_work_mem": "192MB",
+  "parallel_maintenance_workers": 0
+}

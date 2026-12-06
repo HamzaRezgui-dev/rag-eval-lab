@@ -1,0 +1,37 @@
+{
+  "config": "dense:bge",
+  "event": "eval_done",
+  "overall": {
+    "both_hit@10": 0.7375,
+    "both_hit@2": 0.447,
+    "both_hit@20": 0.804,
+    "both_hit@5": 0.6465,
+    "hit@1": 0.8835,
+    "hit@10": 0.9875,
+    "hit@2": 0.943,
+    "hit@20": 0.9925,
+    "hit@5": 0.9735,
+    "mrr": 0.9247,
+    "n": 2000,
+    "ndcg@10": 0.8232,
+    "recall@1": 0.4417,
+    "recall@10": 0.8625,
+    "recall@2": 0.695,
+    "recall@20": 0.8982,
+    "recall@5": 0.81
+  },
+  "ranx_check": {
+    "max_abs_diff": 0.0,
+    "n_questions": 2000,
+    "n_values": 24000,
+    "ranx_version": "0.3.21",
+    "status": "pass",
+    "tolerance": 1e-09
+  },
+  "rebuilt_index": [],
+  "run_id": "396fa32e-81f6-402e-a630-740b578b9718",
+  "run_key": "fa44f7b9b97af4f8c22593ab01b1f89cf2ca0ed593881594465cecb14b1d32b1",
+  "same_run_key": [],
+  "search_mode": "exact",
+  "subset": "dev2000"
+}

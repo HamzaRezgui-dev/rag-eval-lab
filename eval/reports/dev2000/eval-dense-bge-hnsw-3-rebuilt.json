@@ -1,0 +1,50 @@
+{
+  "config": "dense:bge",
+  "event": "eval_done",
+  "overall": {
+    "both_hit@10": 0.7315,
+    "both_hit@2": 0.445,
+    "both_hit@20": 0.7975,
+    "both_hit@5": 0.6415,
+    "hit@1": 0.88,
+    "hit@10": 0.985,
+    "hit@2": 0.9405,
+    "hit@20": 0.9895,
+    "hit@5": 0.971,
+    "mrr": 0.9217,
+    "n": 2000,
+    "ndcg@10": 0.8195,
+    "recall@1": 0.44,
+    "recall@10": 0.8582,
+    "recall@2": 0.6927,
+    "recall@20": 0.8935,
+    "recall@5": 0.8063
+  },
+  "ranx_check": {
+    "max_abs_diff": 0.0,
+    "n_questions": 2000,
+    "n_values": 24000,
+    "ranx_version": "0.3.21",
+    "status": "pass",
+    "tolerance": 1e-09
+  },
+  "rebuilt_index": [
+    {
+      "created_at": "2026-12-06T09:34:25.925961+00:00",
+      "id": "0aab5894-b866-49e5-a92f-a58f70f54033",
+      "max_abs_metric_diff": 0.0012515644555695093,
+      "within_tolerance": true
+    },
+    {
+      "created_at": "2026-12-06T09:35:01.805710+00:00",
+      "id": "f204cb8e-88a0-4ae6-9317-2a6bca3c4cfe",
+      "max_abs_metric_diff": 0.0012515644555695093,
+      "within_tolerance": true
+    }
+  ],
+  "run_id": "9bcbae66-e24e-438b-ac2c-453b7e03e934",
+  "run_key": "b6ca1ccdb7a8ce0591f4aefd45a44d09a413e027db48c6ca4f2b938ea5633fa4",
+  "same_run_key": [],
+  "search_mode": "hnsw",
+  "subset": "dev2000"
+}

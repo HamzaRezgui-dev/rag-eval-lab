@@ -1,0 +1,36 @@
+{
+  "container_mem_peak_mb": 1376,
+  "embed_info": {
+    "batch_size": 64,
+    "document_seconds": 342.64,
+    "documents_per_second": 56.4,
+    "max_batch_tokens": 8192,
+    "n_batches": 361,
+    "new_document_vectors": 19327,
+    "new_question_vectors": 2000,
+    "question_ms_mean": 7.14,
+    "question_seconds": 14.27,
+    "threads": 16,
+    "truncated_documents": 38
+  },
+  "embedder": "bge-small-en-v1.5",
+  "embeddings_hash": "cfbc23234871d49e09c43f8ea4685abc36ea0ed887274d546957d6c60cba7669",
+  "event": "embed_done",
+  "id": 1,
+  "index_params": {
+    "build_id": "f239dfe1725645e08b8aa3ef476eb2a0",
+    "build_ms": 5613,
+    "ef_construction": 64,
+    "index_bytes": 39591936,
+    "index_name": "chunk_embedding_hnsw_17b5ffc9615b6ba71725313a",
+    "m": 16,
+    "maintenance_work_mem": "192MB",
+    "parallel_maintenance_workers": 0
+  },
+  "n_question_vectors": 2000,
+  "n_vectors": 19327,
+  "question_embeddings_hash": "10b95220b6830ee3cfe7c3e2435066c3037948077939c3ec938864ed15f8b287",
+  "skipped": null,
+  "status": "ready",
+  "subset": "dev2000"
+}

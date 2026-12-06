@@ -1,0 +1,224 @@
+[
+  {
+    "bytes": 63332352,
+    "kind": "table",
+    "relation": "chunk_embedding",
+    "total_bytes": 145383424
+  },
+  {
+    "bytes": 39591936,
+    "kind": "index",
+    "relation": "chunk_embedding_hnsw_291d9f4d483929a1dfecef71",
+    "total_bytes": 39591936
+  },
+  {
+    "bytes": 39591936,
+    "kind": "index",
+    "relation": "chunk_embedding_hnsw_17b5ffc9615b6ba71725313a",
+    "total_bytes": 39591936
+  },
+  {
+    "bytes": 30670848,
+    "kind": "table",
+    "relation": "chunk",
+    "total_bytes": 53198848
+  },
+  {
+    "bytes": 21864448,
+    "kind": "table",
+    "relation": "eval_result",
+    "total_bytes": 23461888
+  },
+  {
+    "bytes": 9224192,
+    "kind": "index",
+    "relation": "chunk_tsv_gin",
+    "total_bytes": 9248768
+  },
+  {
+    "bytes": 6553600,
+    "kind": "table",
+    "relation": "question_embedding",
+    "total_bytes": 6914048
+  },
+  {
+    "bytes": 5373952,
+    "kind": "table",
+    "relation": "document",
+    "total_bytes": 9003008
+  },
+  {
+    "bytes": 3137536,
+    "kind": "index",
+    "relation": "document_corpus_id_external_ref_key",
+    "total_bytes": 3137536
+  },
+  {
+    "bytes": 2818048,
+    "kind": "index",
+    "relation": "chunk_embedding_pkey",
+    "total_bytes": 2818048
+  },
+  {
+    "bytes": 2351104,
+    "kind": "index",
+    "relation": "chunk_corpus_uid_key",
+    "total_bytes": 2351104
+  },
+  {
+    "bytes": 1556480,
+    "kind": "index",
+    "relation": "eval_result_pkey",
+    "total_bytes": 1556480
+  },
+  {
+    "bytes": 622592,
+    "kind": "index",
+    "relation": "chunk_document_id_ordinal_key",
+    "total_bytes": 622592
+  },
+  {
+    "bytes": 458752,
+    "kind": "table",
+    "relation": "question",
+    "total_bytes": 876544
+  },
+  {
+    "bytes": 450560,
+    "kind": "index",
+    "relation": "chunk_pkey",
+    "total_bytes": 450560
+  },
+  {
+    "bytes": 450560,
+    "kind": "index",
+    "relation": "document_pkey",
+    "total_bytes": 450560
+  },
+  {
+    "bytes": 319488,
+    "kind": "index",
+    "relation": "question_embedding_pkey",
+    "total_bytes": 319488
+  },
+  {
+    "bytes": 311296,
+    "kind": "table",
+    "relation": "question_gold",
+    "total_bytes": 606208
+  },
+  {
+    "bytes": 180224,
+    "kind": "index",
+    "relation": "chunk_corpus_idx",
+    "total_bytes": 180224
+  },
+  {
+    "bytes": 155648,
+    "kind": "index",
+    "relation": "question_external_id_idx",
+    "total_bytes": 155648
+  },
+  {
+    "bytes": 155648,
+    "kind": "index",
+    "relation": "question_corpus_id_external_id_key",
+    "total_bytes": 155648
+  },
+  {
+    "bytes": 147456,
+    "kind": "index",
+    "relation": "question_gold_pkey",
+    "total_bytes": 147456
+  },
+  {
+    "bytes": 106496,
+    "kind": "index",
+    "relation": "question_gold_chunk_idx",
+    "total_bytes": 106496
+  },
+  {
+    "bytes": 65536,
+    "kind": "index",
+    "relation": "question_pkey",
+    "total_bytes": 65536
+  },
+  {
+    "bytes": 40960,
+    "kind": "table",
+    "relation": "eval_run",
+    "total_bytes": 172032
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "eval_run_run_key_idx",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "corpus_name_subset_key",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "corpus_corpus_hash_key",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "embedder_pkey",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "embedding_set_pkey",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "embedding_set_corpus_id_embedder_id_key",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "eval_run_pkey",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "eval_run_created_at_idx",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 16384,
+    "kind": "index",
+    "relation": "corpus_pkey",
+    "total_bytes": 16384
+  },
+  {
+    "bytes": 8192,
+    "kind": "table",
+    "relation": "embedding_set",
+    "total_bytes": 49152
+  },
+  {
+    "bytes": 8192,
+    "kind": "table",
+    "relation": "corpus",
+    "total_bytes": 65536
+  },
+  {
+    "bytes": 8192,
+    "kind": "table",
+    "relation": "embedder",
+    "total_bytes": 32768
+  }
+]

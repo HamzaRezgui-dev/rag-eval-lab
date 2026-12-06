@@ -7,8 +7,8 @@
 - documents after dedup: 66581 (7119 duplicates merged)
 - titles with differing text (kept as separate documents): 0
 - gold links: 14810; supporting facts with a missing title: 0; invalid sentence ids: 1
-- result: loaded (dry run)
-- container peak memory: 498 MB
+- result: dry run, not loaded
+- container peak memory: 462 MB
 
 Token lengths of the embedded document text (`title. paragraph`):
 

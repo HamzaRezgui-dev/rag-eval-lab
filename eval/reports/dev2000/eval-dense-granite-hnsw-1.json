@@ -1,0 +1,37 @@
+{
+  "config": "dense:granite",
+  "event": "eval_done",
+  "overall": {
+    "both_hit@10": 0.753,
+    "both_hit@2": 0.417,
+    "both_hit@20": 0.821,
+    "both_hit@5": 0.634,
+    "hit@1": 0.8835,
+    "hit@10": 0.989,
+    "hit@2": 0.943,
+    "hit@20": 0.994,
+    "hit@5": 0.9775,
+    "mrr": 0.9251,
+    "n": 2000,
+    "ndcg@10": 0.8231,
+    "recall@1": 0.4417,
+    "recall@10": 0.871,
+    "recall@2": 0.68,
+    "recall@20": 0.9075,
+    "recall@5": 0.8057
+  },
+  "ranx_check": {
+    "max_abs_diff": 0.0,
+    "n_questions": 2000,
+    "n_values": 24000,
+    "ranx_version": "0.3.21",
+    "status": "pass",
+    "tolerance": 1e-09
+  },
+  "rebuilt_index": [],
+  "run_id": "599e0c88-59ac-4962-be6a-428966350333",
+  "run_key": "8c78c466f0e941921db365bf327b92dada3579e86b3eba8145d829bc7ef180c1",
+  "same_run_key": [],
+  "search_mode": "hnsw",
+  "subset": "dev2000"
+}

@@ -1,0 +1,12 @@
+{
+  "build_id": "34c4ed2cede6452ca8da7d060e799f21",
+  "build_ms": 4686,
+  "ef_construction": 64,
+  "embedder": "granite-embedding-small-english-r2",
+  "event": "index_built",
+  "index_bytes": 39591936,
+  "index_name": "chunk_embedding_hnsw_291d9f4d483929a1dfecef71",
+  "m": 16,
+  "maintenance_work_mem": "192MB",
+  "parallel_maintenance_workers": 0
+}

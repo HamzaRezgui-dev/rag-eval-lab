@@ -1,0 +1,47 @@
+{
+  "embedder": "granite-embedding-small-english-r2",
+  "exact_mean_ms": 22.97,
+  "exact_p50_ms": 22.678,
+  "index_params": {
+    "build_id": "be3c351ab781401c906a0d36186acf23",
+    "build_ms": 5139,
+    "ef_construction": 64,
+    "index_bytes": 39591936,
+    "index_name": "chunk_embedding_hnsw_291d9f4d483929a1dfecef71",
+    "m": 16,
+    "maintenance_work_mem": "192MB",
+    "parallel_maintenance_workers": 0
+  },
+  "n_questions": 2000,
+  "n_vectors": 19327,
+  "rows": [
+    {
+      "ef_search": 40,
+      "mean_ms": 1.357,
+      "overlap@10": 0.97915,
+      "overlap@20": 0.9638,
+      "p50_ms": 1.345,
+      "questions_below_1@10": 297,
+      "questions_below_1@20": 757
+    },
+    {
+      "ef_search": 100,
+      "mean_ms": 1.871,
+      "overlap@10": 0.99305,
+      "overlap@20": 0.98917,
+      "p50_ms": 1.856,
+      "questions_below_1@10": 119,
+      "questions_below_1@20": 327
+    },
+    {
+      "ef_search": 200,
+      "mean_ms": 2.636,
+      "overlap@10": 0.99685,
+      "overlap@20": 0.99585,
+      "p50_ms": 2.607,
+      "questions_below_1@10": 54,
+      "questions_below_1@20": 140
+    }
+  ],
+  "subset": "dev2000"
+}
