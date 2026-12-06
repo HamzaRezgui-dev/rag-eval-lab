@@ -175,6 +175,12 @@ Numbers marked "est." are estimates, not measurements.
 - Why: simple, robust, easy to explain and to test with fixed lists.
 - Consequences: candidate depth and k are config fields stored with each run.
 - Revisit when: a measured weighted variant beats RRF on a held-out subset (not dev2000 itself).
+- Amendment (2026-12-06, M3, measured): on dev2000 RRF over Postgres FTS and dense:bge is
+  worse than dense:bge alone (overall both_hit@10 0.5810 vs 0.7310, MRR 0.6815 vs 0.9214;
+  lessons.md). RRF stays the implemented and evaluated `hybrid`, but the default live
+  config should be `dense`. Candidates to test on a held-out split (not dev2000): a
+  weighted RRF, a stronger lexical side (the bm25s reference run of open question 10),
+  or using FTS only to add candidates below the dense list.
 
 ## ADR-010: Retrieval metrics with ranx plus an own implementation, no Ragas
 - Date: 2026-12-05

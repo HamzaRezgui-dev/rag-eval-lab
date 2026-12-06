@@ -47,6 +47,7 @@ and settings (threads, context size, k).
 | 2026-12-06 | dev machine | live latency, ml-serve server-side, 300 sequential dev2000 questions per config, k 10 | fts p50 99.5 / p95 281 ms; dense p50 18.3 / p95 23.6 ms (embed 12.5, HNSW + text 4.7); hybrid p50 119.5 / p95 282 ms (embed 13.1, fts 100.6, dense 4.2, fuse 0.5) | same file; 1 core, not the VPS | e31bdf8 |
 | 2026-12-06 | dev machine | ci gate (ingest + embed + 3 exact runs), fresh database | 152 s at 1 ONNX thread, 91 s at 4, 99 s at 16 (machine shared with a rerank eval); vectors and metrics identical at 1/4/16 threads | [`calib-threads-*.md`](../eval/reports/ci/) | dba9714 |
 | 2026-12-06 | dev machine (8 cores / 16 threads) | granite reranker r2 throughput, 200 real pairs (hybrid top 20 of 10 dev2000 questions; pair tokens p50 201, mean 245, max 1,922) | before: 2.1 pairs/s (batch 16 in rank order, max_length 1,124, 16 threads); after: 4.0 pairs/s at 16 and at 8 threads (length-sorted batches <= 16 pairs and <= 4,096 padded tokens, max_length 512). Uniform 103-token pairs: 14.7 pairs/s (16 threads), 3.8 (1 thread). torch matmul 570 GFLOPS at 16 threads | `rerank_probe*.py` in the session scratchpad (raw JSON quoted here) | dba9714 -> fix |
+| 2026-12-06 | dev machine, fresh volume | dev2000 eval runs at 5c03c33 (wall time) | fts 281 s; dense:bge hnsw 39 s, exact 85 s; dense:granite hnsw 39 s; hybrid hnsw 291 s and 296 s (repeat), hybrid exact 330 s; per-query p50: fts 109 ms, dense 3.1 to 3.6 ms (hnsw) / 28 ms (exact), hybrid 113 to 116 ms (hnsw) / 135 ms (exact). `full` not run (skipped on request) | [`summary.md`](../eval/reports/dev2000/summary.md), `eval-m3-*.json` | 5c03c33 |
 
 ## Entries
 
@@ -481,3 +482,30 @@ and settings (threads, context size, k).
 - Lesson: estimate the cost of a model run from FLOPs (parameters x tokens x 2) and a
   100-pair probe before launching 40,000 pairs, and log progress so a slow run is visible
   in minutes, not hours.
+
+### 2026-12-06: hybrid (RRF) is worse than dense alone on dev2000
+- Milestone: M3
+- What happened: the first dev2000 hybrid run (RRF k 60, FTS top 50 + dense:bge HNSW
+  top 50) is far below dense:bge on every ranking metric (overall, HNSW for both):
+
+  | overall | fts | dense:bge | hybrid |
+  |---|---|---|---|
+  | hit@10 | 0.4665 | 0.9850 | 0.9605 |
+  | both_hit@5 | 0.0440 | 0.6410 | 0.3520 |
+  | both_hit@10 | 0.0980 | 0.7310 | 0.5810 |
+  | recall@10 | 0.2823 | 0.8580 | 0.7708 |
+  | MRR | 0.2127 | 0.9214 | 0.6815 |
+  | nDCG@10 | 0.1810 | 0.8193 | 0.6145 |
+
+  Bridge both_hit@10: 0.0788 / 0.6671 / 0.5056; comparison: 0.1741 / 0.9851 / 0.8806.
+- Root cause: RRF weights both lists equally. Postgres FTS here (`ts_rank_cd`, no IDF,
+  lessons above) has MRR 0.21, so its top ranks are mostly wrong paragraphs, and each of
+  them gets the same 1/(60 + r) credit as dense's (mostly right) top ranks. A wrong FTS
+  #1 that dense also lists somewhere in its top 50 outranks a right dense #2 that FTS
+  missed. Fusion helps when the two retrievers are comparably good and err differently;
+  here one is four times worse.
+- Not done on purpose: tuning RRF k or adding weights on dev2000 (ADR-009 asks for a
+  held-out subset to avoid fitting the eval set). The live default config should be
+  `dense`, not `hybrid`, until a measured fix exists.
+- Lesson: "hybrid beats dense" is a common claim, not a law; with a weak lexical side it
+  is the opposite. Measure before making hybrid the default.
