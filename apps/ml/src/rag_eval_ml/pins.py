@@ -155,6 +155,42 @@ GRANITE_EMBED_SMALL_R2 = PinnedRepo(
     ),
 )
 
+# Cross-encoder reranker for the offline `hybrid_rerank` config (ADR-027: ml-cli only,
+# never in ml-serve or its lock). ModernBertForSequenceClassification, one logit per
+# (query, passage) pair; loaded from model.safetensors with no remote code. Small files
+# were downloaded at this revision and hashed; the safetensors sha256 is the Hub's LFS oid.
+GRANITE_RERANKER_R2 = PinnedRepo(
+    repo="ibm-granite/granite-embedding-reranker-english-r2",
+    repo_type="model",
+    revision="d09d3d6971b689bf9c23839e45a470874d46e13a",
+    license_spdx="Apache-2.0",
+    files=(
+        PinnedFile(
+            "model.safetensors",
+            598436708,
+            "e72c8f7087dbfbdbfb9d75077f7b7b05b01b459730f735b468cbde71d66090e6",
+        ),
+        PinnedFile(
+            "tokenizer.json",
+            3583486,
+            "39bc3f741c62ba10b6f412f2bfaf2ee0e3241bd3801c3a056bb4e0dbdabcf416",
+        ),
+        PinnedFile(
+            "config.json", 1527, "bcefb1b941a5860a41cfe83a527cf50172cc59cd2b6275b67cbd228b02a9e12f"
+        ),
+        PinnedFile(
+            "tokenizer_config.json",
+            21032,
+            "fd514e3fd112962cfd80ee86828cc970dfdfa2b8176eb5a469d200b241c656b5",
+        ),
+        PinnedFile(
+            "special_tokens_map.json",
+            694,
+            "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+        ),
+    ),
+)
+
 # Generator tokenizer only (for chunk.n_tokens_gen; the GGUF itself is pinned in M4).
 GRANITE_GEN_TOKENIZER = PinnedRepo(
     repo="ibm-granite/granite-4.0-micro",
@@ -175,4 +211,5 @@ ALL_REPOS: dict[str, PinnedRepo] = {
     "bge": BGE_SMALL,
     "granite": GRANITE_EMBED_SMALL_R2,
     "gen-tokenizer": GRANITE_GEN_TOKENIZER,
+    "reranker": GRANITE_RERANKER_R2,
 }

@@ -1,0 +1,9 @@
+{
+  "name": "hybrid",
+  "description": "RRF (k 60) over Postgres FTS top 50 and dense:bge exact top 50 (reference; the CI gate uses exact search)",
+  "retriever": "hybrid",
+  "embedder": "bge",
+  "search_mode": "exact",
+  "rrf_k": 60,
+  "candidates": 50
+}

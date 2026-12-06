@@ -2,7 +2,9 @@
 
 The eval imports the same retrieval functions the live service uses (ADR-001): FTS via
 `fts_search` with the live OR query; dense via `dense_search` with the question vectors
-stored at embed time (computed one by one, like a live query).
+stored at embed time (computed one by one, like a live query); hybrid via
+`hybrid_search` (RRF over both); hybrid_rerank reorders the first top_n fused results
+with the cross-encoder (ml-cli only, ADR-027).
 
 A run is append-only: inserted as `running`, then `complete` (or `failed` with the
 error in `notes`, also on Ctrl-C). Every run records config hash, code version, model
@@ -28,7 +30,7 @@ import statistics
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 from psycopg import Connection
@@ -37,12 +39,14 @@ from psycopg.types.json import Jsonb
 from rag_eval_ml.adapters.hotpotqa import ADAPTER_NAME
 from rag_eval_ml.embed import eval_query_text
 from rag_eval_ml.embedders.base import as_array
-from rag_eval_ml.embedders.registry import get_spec
+from rag_eval_ml.embedders.registry import EmbedderSpec, document_text, get_spec
 from rag_eval_ml.eval.config import RetrievalConfig
 from rag_eval_ml.eval.metrics import Judged, aggregate, gold_rank_map, question_metrics
 from rag_eval_ml.eval.ranx_check import TOLERANCE, cross_check, ranx_available
 from rag_eval_ml.retrieval.dense import dense_search
-from rag_eval_ml.retrieval.fts import fts_search
+from rag_eval_ml.retrieval.fts import fts_search, hits_for_ids
+from rag_eval_ml.retrieval.fusion import rerank_order
+from rag_eval_ml.retrieval.hybrid import HybridParams, hybrid_search
 from rag_eval_ml.runinfo import code_version, db_versions, host_info
 
 log = logging.getLogger("rag_eval_ml.eval")
@@ -201,10 +205,72 @@ def _percentile(values: list[float], p: float) -> float:
     return s[min(len(s) - 1, round(p * (len(s) - 1)))]
 
 
+class Reranker(Protocol):
+    revision_info: dict[str, Any]
+
+    def score(self, query: str, passages: list[str]) -> list[float]: ...
+
+
+def retrieve_one(
+    conn: Connection,
+    config: RetrievalConfig,
+    spec: EmbedderSpec | None,
+    corpus_id: int,
+    text: str,
+    qvec: np.ndarray | None,
+    reranker: Reranker | None = None,
+) -> tuple[list[tuple[int, float]], dict[str, float]]:
+    """One question through the config: (chunk id, score) best first, to config.depth,
+    and the stage timings in ms."""
+    query = eval_query_text(text)
+    timings: dict[str, float] = {}
+    if config.retriever == "fts":
+        hits = fts_search(conn, query, config.depth, config.max_lexemes, corpus_id=corpus_id)
+        return [(h.chunk_id, h.score) for h in hits], timings
+    if config.retriever == "dense":
+        dhits = dense_search(
+            conn,
+            spec.id,
+            qvec,
+            config.depth,
+            corpus_id,
+            mode=config.search_mode,
+            ef_search=config.ef_search,
+        )
+        return [(h.chunk_id, h.score) for h in dhits], timings
+    params = HybridParams(
+        candidates=config.candidates,
+        rrf_k=config.rrf_k,
+        search_mode=config.search_mode,
+        ef_search=config.ef_search,
+        max_lexemes=config.max_lexemes,
+    )
+    result = hybrid_search(conn, query, qvec, spec.id, corpus_id, params)
+    timings.update({f"{k}_ms": v for k, v in result.timings_ms.items()})
+    ranked = result.fused[: config.depth]
+    if config.rerank is not None:
+        if reranker is None:
+            raise EvalSetupError("rerank config without a reranker")
+        t0 = time.perf_counter()
+        head = ranked[: config.rerank.top_n]
+        hits = hits_for_ids(conn, head, corpus_id)
+        if [h.chunk_id for h in hits] != [c for c, _ in head]:
+            raise EvalSetupError("rerank candidates are missing from the corpus")
+        scores = reranker.score(query, [document_text(h.title, h.text) for h in hits])
+        ranked = rerank_order(ranked, scores, config.rerank.top_n)
+        timings["rerank_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+    return ranked, timings
+
+
 def run_retrieval_eval(
-    conn: Connection, config: RetrievalConfig, subset: str, threads: int | None = None
+    conn: Connection,
+    config: RetrievalConfig,
+    subset: str,
+    threads: int | None = None,
+    reranker: Reranker | None = None,
 ) -> RunOutcome:
-    """conn: ops role, autocommit=True, pgvector types registered."""
+    """conn: ops role, autocommit=True, pgvector types registered. `reranker`: required
+    for configs with `rerank` (loaded by the caller in ml-cli)."""
     corpus = conn.execute(CORPUS_SQL, {"name": ADAPTER_NAME, "subset": subset}).fetchone()
     if corpus is None:
         raise EvalSetupError(f"subset {subset!r} is not ingested")
@@ -223,7 +289,11 @@ def run_retrieval_eval(
     embeddings_hashes: dict[str, Any] = {}
     qvecs: dict[int, np.ndarray] = {}
     spec = None
-    if config.retriever == "dense":
+    if config.rerank is not None:
+        if reranker is None:
+            raise EvalSetupError("this config reranks: load the reranker (ml-cli)")
+        model_revisions[config.rerank.model] = reranker.revision_info
+    if config.retriever in ("dense", "hybrid"):
         spec = get_spec(config.embedder or "")
         key = {"corpus_id": corpus_id, "embedder_id": spec.id}
         es = conn.execute(EMBEDDING_SET_SQL, key).fetchone()
@@ -280,7 +350,7 @@ def run_retrieval_eval(
         "embeddings_hashes": Jsonb(embeddings_hashes),
         "search_mode": config.search_mode,
         "run_key": run_key,
-        "live_available": bool(spec.live_available) if spec else True,
+        "live_available": config.live_equivalent,
     }
     conn.execute(INSERT_RUN_SQL, record)
     t_run = time.perf_counter()
@@ -291,26 +361,9 @@ def run_retrieval_eval(
         latencies: list[float] = []
         for qid, ext_id, text, qtype, gold_ids in questions:
             t0 = time.perf_counter()
-            if config.retriever == "fts":
-                hits = fts_search(
-                    conn,
-                    eval_query_text(text),
-                    config.depth,
-                    max_lexemes=config.max_lexemes,
-                    corpus_id=corpus_id,
-                )
-                ranked = [(h.chunk_id, h.score) for h in hits]
-            else:
-                dhits = dense_search(
-                    conn,
-                    spec.id,
-                    qvecs[qid],
-                    config.depth,
-                    corpus_id,
-                    mode=config.search_mode,
-                    ef_search=config.ef_search,
-                )
-                ranked = [(h.chunk_id, h.score) for h in dhits]
+            ranked, stage_ms = retrieve_one(
+                conn, config, spec, corpus_id, text, qvecs.get(qid), reranker
+            )
             ms = (time.perf_counter() - t0) * 1000
             latencies.append(ms)
             ranking = tuple(c for c, _ in ranked)
@@ -329,7 +382,7 @@ def run_retrieval_eval(
                     sorted(gold),
                     [ranks[g] for g in sorted(gold)],
                     Jsonb(m),
-                    Jsonb({"retrieval_ms": round(ms, 3)}),
+                    Jsonb({"retrieval_ms": round(ms, 3), **stage_ms}),
                 )
             )
         metrics: dict[str, Any] = aggregate(per_q_rows)

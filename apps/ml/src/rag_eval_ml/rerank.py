@@ -1,0 +1,95 @@
+"""Cross-encoder reranker for the offline `hybrid_rerank` config (ml-cli only, ADR-027).
+
+granite-embedding-reranker-english-r2 (Apache-2.0, 149M parameters,
+ModernBertForSequenceClassification, one logit per pair), pinned by commit and sha256
+(pins.GRANITE_RERANKER_R2). Loaded like the granite embedder (threat model SC-4, SC-5):
+the snapshot is verified strictly first (every pinned file's size and sha256, and no
+file that is not pinned), then transformers loads it from that directory only
+(`local_files_only`, offline), from model.safetensors (`use_safetensors=True`, no pickle),
+with `trust_remote_code=False`. torch is imported here only, so ml-serve (no torch in its
+image or lock) can never load it.
+
+Scores are the raw logits: the model card's sentence-transformers config applies a
+sigmoid, which is monotonic, so the order is the same. Pairs are (query, passage) with
+the passage embedded the same way as for the dense retriever ("title. paragraph");
+the query is the normalized question without any prefix. Pairs are scored in fixed
+batches in input order, so a run is reproducible on the same machine and thread count.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+from rag_eval_ml import hub
+from rag_eval_ml.pins import GRANITE_RERANKER_R2, PinnedRepo
+
+RERANKER_ALIASES: dict[str, PinnedRepo] = {"granite-reranker": GRANITE_RERANKER_R2}
+DEFAULT_BATCH = 16
+
+
+class CrossEncoderReranker:
+    def __init__(
+        self,
+        cache: Path,
+        pins: PinnedRepo = GRANITE_RERANKER_R2,
+        threads: int = 1,
+        batch_size: int = DEFAULT_BATCH,
+    ):
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+        import torch
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+        self.threads = threads
+        self.batch_size = batch_size
+        torch.set_num_threads(threads)
+        model_dir = hub.verify_repo(cache, pins)  # strict: pinned files only
+        self._torch = torch
+        self._tok = AutoTokenizer.from_pretrained(
+            str(model_dir), local_files_only=True, trust_remote_code=False
+        )
+        self._model = AutoModelForSequenceClassification.from_pretrained(
+            str(model_dir),
+            local_files_only=True,
+            trust_remote_code=False,
+            use_safetensors=True,
+            dtype=torch.float32,
+        ).eval()
+        if self._model.config.num_labels != 1:
+            raise ValueError("expected a single-logit cross-encoder")
+        self.max_length = int(self._tok.model_max_length)
+        self.revision_info: dict[str, Any] = {
+            "hf_repo": pins.repo,
+            "hf_revision": pins.revision,
+            "artifact": "model.safetensors",
+            "artifact_sha256": pins.file("model.safetensors").sha256,
+            "runtime": "torch-fp32",
+            "max_length": self.max_length,
+            "batch_size": batch_size,
+        }
+
+    def score(self, query: str, passages: list[str]) -> list[float]:
+        out: list[float] = []
+        torch = self._torch
+        with torch.inference_mode():
+            for i in range(0, len(passages), self.batch_size):
+                batch = passages[i : i + self.batch_size]
+                enc = self._tok(
+                    [query] * len(batch),
+                    batch,
+                    padding=True,
+                    truncation="only_second",
+                    max_length=self.max_length,
+                    return_tensors="pt",
+                )
+                logits = self._model(**enc).logits.view(-1).float()
+                out.extend(float(x) for x in logits)
+        return out
+
+
+def load_reranker(cache: Path, alias: str, threads: int) -> CrossEncoderReranker:
+    if alias not in RERANKER_ALIASES:
+        raise KeyError(f"unknown reranker {alias!r}; known: {sorted(RERANKER_ALIASES)}")
+    return CrossEncoderReranker(cache, RERANKER_ALIASES[alias], threads)

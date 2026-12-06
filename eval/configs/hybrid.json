@@ -1,0 +1,10 @@
+{
+  "name": "hybrid",
+  "description": "RRF (k 60) over Postgres FTS top 50 and dense:bge HNSW top 50 (ef_search 200); the live hybrid config",
+  "retriever": "hybrid",
+  "embedder": "bge",
+  "search_mode": "hnsw",
+  "ef_search": 200,
+  "rrf_k": 60,
+  "candidates": 50
+}

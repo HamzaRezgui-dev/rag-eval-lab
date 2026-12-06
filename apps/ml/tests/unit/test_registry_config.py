@@ -65,8 +65,79 @@ def test_eval_queries_use_the_live_normalization_without_the_length_cap():
 @pytest.mark.parametrize("path", sorted(CONFIGS.glob("*.json")), ids=lambda p: p.stem)
 def test_committed_configs_are_valid(path):
     cfg = load_config(str(path))
-    assert cfg.name in ("fts", "dense:bge", "dense:granite")
+    assert cfg.name in ("fts", "dense:bge", "dense:granite", "hybrid", "hybrid_rerank")
     assert len(cfg.config_hash) == 64
+    assert (cfg.rerank is not None) == (cfg.name == "hybrid_rerank")
+
+
+# Hashes recorded in the M2 dev2000 run reports (eval/reports/dev2000/runs/*.md). M3 added
+# optional fields (rrf_k, candidates, rerank); leaving them out of the canonical form when
+# unset keeps every M2 config hash, so earlier runs still match their configs.
+M2_CONFIG_HASHES = {
+    "fts": "5c9438f3a36caf76fa3e56d144ec23da4741bec56f60ea52d8724a50b9028371",
+    "dense-bge-exact": "9aa38c409375286a2d179c19711cc6266b6ab3f57208c8dfc96a939df19a09b9",
+    "dense-bge-hnsw": "eabfd6a53bbbfc38fc32cb876acf65f34dbd5b41307adbba164ab7ba4daf1836",
+    "dense-granite-exact": "a44603b59ad137e9b7d8437cc1e13fda7e541fa3c4bda7178f212f2a65f0b3b6",
+    "dense-granite-hnsw": "79aef98ec21d8f8ab58dc2cecb67c95dee1bd57c4c70e82791c951fdd18ef9fb",
+}
+
+
+@pytest.mark.parametrize(("stem", "expected"), sorted(M2_CONFIG_HASHES.items()))
+def test_m2_config_hashes_did_not_change(stem, expected):
+    assert load_config(str(CONFIGS / f"{stem}.json")).config_hash == expected
+
+
+def test_load_config_by_name_finds_the_committed_configs():
+    assert load_config("hybrid").retriever == "hybrid"
+
+
+HYBRID = {
+    "name": "hybrid",
+    "retriever": "hybrid",
+    "embedder": "bge",
+    "search_mode": "hnsw",
+    "ef_search": 200,
+    "rrf_k": 60,
+    "candidates": 50,
+}
+
+
+def test_hybrid_fields_enter_the_hash_and_the_live_flag():
+    base = RetrievalConfig.model_validate(HYBRID)
+    assert base.canonical()["rrf_k"] == 60 and "rerank" not in base.canonical()
+    assert base.live_equivalent
+    for change in ({"rrf_k": 10}, {"candidates": 60}, {"search_mode": "exact", "ef_search": None}):
+        assert RetrievalConfig.model_validate(HYBRID | change).config_hash != base.config_hash
+    rr = RetrievalConfig.model_validate(
+        HYBRID | {"name": "hybrid_rerank", "rerank": {"model": "granite-reranker", "top_n": 20}}
+    )
+    assert rr.canonical()["rerank"] == {"model": "granite-reranker", "top_n": 20}
+    assert not rr.live_equivalent
+    granite = RetrievalConfig.model_validate(HYBRID | {"embedder": "granite"})
+    assert not granite.live_equivalent
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"rrf_k": None},
+        {"candidates": None},
+        {"ef_search": 40},  # < candidates
+        {"depth": 101},  # > 2 x candidates
+        {"rerank": {"model": "granite-reranker", "top_n": 0}},
+        {"rerank": {"model": "other", "top_n": 20}},
+        {"rerank": {"model": "granite-reranker", "top_n": 20, "x": 1}},
+        {"retriever": "dense"},  # hybrid fields on a dense config
+    ],
+)
+def test_invalid_hybrid_configs_are_rejected(change):
+    with pytest.raises(ValidationError):
+        RetrievalConfig.model_validate(HYBRID | change)
+
+
+def test_fts_and_dense_refuse_hybrid_fields():
+    with pytest.raises(ValidationError):
+        RetrievalConfig(name="fts", retriever="fts", search_mode="fts", rrf_k=60)
 
 
 def test_config_hash_ignores_description_only():
