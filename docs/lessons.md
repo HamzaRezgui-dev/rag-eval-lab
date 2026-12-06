@@ -396,3 +396,21 @@ and settings (threads, context size, k).
   up -> down -> up on a throwaway compose project with real indexes and checks names,
   `index_params`, the function body and that a rollback refuses two embedders whose old
   names collide. Passed locally on 2026-12-06.
+
+### 2026-12-06: the secret scanner flagged 36 eval reports
+- Milestone: M2
+- What happened: the first CI run after pushing M2 (run 47638876281) failed in the
+  `security` job: gitleaks reported "leaks found: 36". Every other job was green.
+- Root cause: false positives. All 36 were the `run_key` field in committed eval reports
+  under `eval/reports/dev2000/`. It is a sha256 of the run's config, code version and
+  data hashes, not a secret, but gitleaks' `generic-api-key` rule matches "key" followed
+  by a high-entropy value. The suites never ran gitleaks locally, so this only showed on
+  GitHub.
+- Fix: `.gitleaks.toml` keeps the default rules and allowlists only `run_key` followed by
+  exactly 64 hex characters, only under `eval/reports/`, only for `generic-api-key`.
+- Evidence: gitleaks v8.30.1 over the full history: "no leaks found". In a throwaway repo
+  with the same config, a `run_key` hash passes and an `api_key` line in the same file is
+  still reported (1 leak).
+- Lesson: committed machine output (hashes, ids) looks like secrets to entropy rules.
+  Run the secret scanner locally before pushing generated reports, and keep any allowlist
+  as narrow as the false positive: one rule, one path, one exact value shape.

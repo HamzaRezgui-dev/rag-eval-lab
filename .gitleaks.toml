@@ -1,0 +1,16 @@
+# gitleaks config: the default rules, plus one narrow allowlist.
+# Eval reports carry `run_key`, a sha256 (64 hex chars) of the run's config, code version
+# and data hashes (apps/ml/src/rag_eval_ml/eval/runner.py). It is not a secret, but the
+# generic-api-key rule matches "key" followed by a high-entropy value. Only that exact
+# shape, only under eval/reports/, is allowed; every other rule and path stays as is.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "run_key hashes in committed eval reports"
+targetRules = ["generic-api-key"]
+paths = ['''^eval/reports/''']
+condition = "AND"
+regexTarget = "line"
+regexes = ['''run_key\W{0,4}[:=|]\W{0,4}[0-9a-f]{64}\b''']
