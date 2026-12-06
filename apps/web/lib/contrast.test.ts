@@ -43,7 +43,6 @@ const PAIRS: [string, string][] = [
   ['neg', 'card'],
   ['error-fg', 'error-bg'],
   ['warn-fg', 'warn-bg'],
-  ['fg', 'bar'],
 ];
 
 describe('color contrast (WCAG AA, 4.5:1 for text)', () => {

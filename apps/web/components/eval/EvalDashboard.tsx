@@ -13,6 +13,7 @@ import {
   groupValue,
   metricLabel,
   runLabel,
+  shortVersion,
 } from '@/lib/metrics';
 import { SUBSETS } from '@/lib/params';
 import type { Group, RunSummary, Subset } from '@/lib/types';
@@ -57,14 +58,12 @@ function sortRuns(runs: RunSummary[], metric: string): RunSummary[] {
 function MetricCell({ value, best }: { value: number | undefined; best: boolean }) {
   return (
     <td className={best ? 'num best' : 'num'}>
-      {typeof value === 'number' && (
-        <span
-          className="bar"
-          aria-hidden="true"
-          style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }}
-        />
-      )}
       <span className="val">{fmtMetric(value)}</span>
+      {typeof value === 'number' && (
+        <span className="track" aria-hidden="true">
+          <span className="fill" style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} />
+        </span>
+      )}
       {best && <span className="sr-only"> (best)</span>}
     </td>
   );
@@ -255,7 +254,7 @@ export function EvalDashboard({
                       <td className="run-meta">
                         <time dateTime={r.createdAt}>{fmtDate(r.createdAt)}</time>
                         <span className="sub">
-                          <code>{r.codeVersion}</code>
+                          <code>{shortVersion(r.codeVersion)}</code>
                           {host && <> on {host}</>}
                         </span>
                       </td>

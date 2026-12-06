@@ -11,6 +11,7 @@ import {
   fmtDelta,
   fmtMetric,
   metricLabel,
+  shortVersion,
 } from '@/lib/metrics';
 import type { CompareRow, RunComparison, RunDetail } from '@/lib/types';
 import { ErrorNotice } from '../ErrorNotice';
@@ -43,7 +44,7 @@ function RunCard({ label, run }: { label: 'A' | 'B'; run: RunDetail }) {
         <div>
           <dt>Code</dt>
           <dd>
-            <code>{run.codeVersion}</code>
+            <code title={run.codeVersion}>{shortVersion(run.codeVersion)}</code>
           </dd>
         </div>
         <div>

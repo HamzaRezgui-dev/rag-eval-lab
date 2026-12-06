@@ -131,3 +131,10 @@ export function fmtDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toISOString().slice(0, 10);
 }
+
+/** A 40-char commit SHA is shortened like git does; other version strings stay as they are. */
+export function shortVersion(v: string): string {
+  return /^[0-9a-f]{40}(-dirty)?$/.test(v)
+    ? v.slice(0, 12) + (v.endsWith('-dirty') ? '-dirty' : '')
+    : v;
+}

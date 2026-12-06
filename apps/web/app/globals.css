@@ -20,7 +20,6 @@
   --error-bg: #fdecec;
   --warn-fg: #7a4100;
   --warn-bg: #fff4e5;
-  --bar: #dbe5fb;
   --focus: #2456c7;
   --space: 16px;
   font-family:
@@ -405,21 +404,22 @@ caption .sub {
   font-size: 0.85rem;
 }
 .runs td.num {
-  position: relative;
   min-width: 92px;
 }
-.runs .bar {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  height: 22px;
-  max-width: calc(100% - 16px);
-  transform: translateY(-50%) scaleX(1);
-  background: var(--bar);
-  border-radius: 3px;
+.runs .track {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  margin-left: auto;
+  width: 72px;
+  background: var(--badge-bg);
+  border-radius: 2px;
+  overflow: hidden;
 }
-.runs .val {
-  position: relative;
+.runs .fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
 .runs .best .val {
   font-weight: 700;

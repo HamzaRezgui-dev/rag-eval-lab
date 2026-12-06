@@ -8,6 +8,7 @@ import {
   metricLabel,
   runLabel,
   scoreKind,
+  shortVersion,
 } from './metrics';
 
 describe('metric presentation', () => {
@@ -73,5 +74,15 @@ describe('run labels and live mapping', () => {
     expect(scoreKind('hybrid')).toBe('RRF score');
     expect(scoreKind(runRerank.config)).toBe('reranker score');
     expect(scoreKind(runDense.config)).toBe('cosine');
+  });
+});
+
+describe('shortVersion', () => {
+  it('shortens full SHAs only', () => {
+    expect(shortVersion('a0ff69f3d090a261af092945660c90be1258a037')).toBe('a0ff69f3d090');
+    expect(shortVersion('a0ff69f3d090a261af092945660c90be1258a037-dirty')).toBe(
+      'a0ff69f3d090-dirty',
+    );
+    expect(shortVersion('v0.3-2-gabc1234')).toBe('v0.3-2-gabc1234');
   });
 });
