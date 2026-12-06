@@ -15,7 +15,7 @@ from rag_eval_ml.eval.config import RetrievalConfig
 from rag_eval_ml.eval.runner import EvalSetupError, run_retrieval_eval
 from rag_eval_ml.retrieval.dense import EXACT_SQL, dense_search
 
-from .synthetic import SYNTH, ops_vec_conn
+from .synthetic import SYNTH, hnsw_index_name, ops_vec_conn
 
 QID = "5adde3a45542997545bbbdc2"
 OTHER = "synthetic-other-384"
@@ -220,9 +220,9 @@ def test_each_hnsw_query_uses_its_own_partial_index(embedded):
                 )
         finally:
             conn.rollback()
-    assert "chunk_embedding_hnsw_synthetic_bow_384" in plans[SYNTH.id]
+    assert hnsw_index_name(SYNTH.id) in plans[SYNTH.id]
     assert "synthetic_other_384" not in plans[SYNTH.id]
-    assert "chunk_embedding_hnsw_synthetic_other_384" in plans[OTHER]
+    assert hnsw_index_name(OTHER) in plans[OTHER]
 
 
 def test_hnsw_eval_refuses_two_corpora_on_one_embedder(embedded, synthetic_registered):

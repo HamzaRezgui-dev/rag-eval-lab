@@ -224,6 +224,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
             "overall": {k: round(v, 4) for k, v in overall.items()},
             "ranx_check": outcome.metrics["ranx_check"],
             "same_run_key": repro,
+            "rebuilt_index": outcome.rebuilt_index_runs,
         }
     )
     stem = args.config if "/" not in args.config else Path(args.config).stem
@@ -296,7 +297,9 @@ def cmd_compare_fts(args: argparse.Namespace) -> int:
 def _add_index_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--m", type=int, default=16)
     p.add_argument("--ef-construction", type=int, default=64)
-    p.add_argument("--maintenance-work-mem", default="192MB")
+    from rag_eval_ml.embed import ALLOWED_MAINTENANCE_WORK_MEM
+
+    p.add_argument("--maintenance-work-mem", default="192MB", choices=ALLOWED_MAINTENANCE_WORK_MEM)
 
 
 def build_parser() -> argparse.ArgumentParser:

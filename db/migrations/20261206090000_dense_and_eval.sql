@@ -11,7 +11,8 @@ ALTER TABLE rag.corpus
   ADD COLUMN status text NOT NULL DEFAULT 'ready' CHECK (status IN ('loading', 'ready'));
 
 -- uid: stable content key, comparable across databases and releases (serial ids are
--- not). Same formula as rag_eval_ml.ingest.chunk_uid: sha256(title || 0x1f || content_hash).
+-- not). Same formula as rag_eval_ml.ingest.chunk_uid:
+-- sha256(title || 0x1f || content_hash || 0x1f || ordinal).
 ALTER TABLE rag.chunk
   ADD COLUMN uid text,
   ADD COLUMN n_tokens_gen int;

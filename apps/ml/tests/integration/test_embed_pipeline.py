@@ -13,7 +13,14 @@ import pytest
 
 from rag_eval_ml.embed import embed_corpus
 
-from .synthetic import SyntheticEmbedder, ci_corpus_id, drop_embedder, ops_vec_conn, synth_spec
+from .synthetic import (
+    SyntheticEmbedder,
+    ci_corpus_id,
+    drop_embedder,
+    hnsw_index_name,
+    ops_vec_conn,
+    synth_spec,
+)
 
 MAX_TOKENS = 100  # truncation point of the test embedders (most ci paragraphs are longer)
 SPEC_A = synth_spec("synthetic-resume-a", max_tokens=MAX_TOKENS)
@@ -161,5 +168,5 @@ def test_resume_with_other_batch_settings_and_a_failed_index_build(conn, embedde
     assert info["embed_info"]["new_question_vectors"] == 0
     assert info["n_question_vectors"] == n_questions
     assert info["embeddings_hash"] == emb_hash
-    assert info["index_params"]["index_name"] == "chunk_embedding_hnsw_synthetic_resume_b"
+    assert info["index_params"]["index_name"] == hnsw_index_name(SPEC_B.id)
     assert info["index_params"]["m"] == 16

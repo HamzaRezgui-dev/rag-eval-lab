@@ -108,7 +108,7 @@ def ci_corpus_id(conn) -> int:
 
 
 def drop_embedder(conn: psycopg.Connection, embedder_id: str) -> None:
-    """Remove every trace of a test embedder (ops; autocommit=False). The index goes
+    """Remove the vectors, set and index of a test embedder (ops; autocommit=False). The index goes
     through the SECURITY DEFINER function, the only DDL ops has."""
     conn.rollback()
     if conn.execute("SELECT 1 FROM embedder WHERE id = %s", (embedder_id,)).fetchone():
@@ -116,5 +116,13 @@ def drop_embedder(conn: psycopg.Connection, embedder_id: str) -> None:
     for table in ("question_embedding", "chunk_embedding"):
         conn.execute(f"DELETE FROM {table} WHERE embedder_id = %s", (embedder_id,))
     conn.execute("DELETE FROM embedding_set WHERE embedder_id = %s", (embedder_id,))
-    conn.execute("DELETE FROM embedder WHERE id = %s", (embedder_id,))
+    # The embedder row stays: the registry is append-only for ops (an id never changes
+    # meaning), so a test embedder is reused with the same spec, never redefined.
     conn.commit()
+
+
+def hnsw_index_name(embedder_id: str) -> str:
+    """Same rule as rag.embedding_index_name (migration 20261206100000)."""
+    import hashlib
+
+    return "chunk_embedding_hnsw_" + hashlib.md5(embedder_id.encode()).hexdigest()[:24]  # noqa: S324 (a name, not security)

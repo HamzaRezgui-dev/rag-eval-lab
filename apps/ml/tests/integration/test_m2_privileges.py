@@ -11,7 +11,7 @@ import psycopg
 import pytest
 
 from .conftest import connect
-from .synthetic import SYNTH
+from .synthetic import SYNTH, hnsw_index_name
 
 M2_TABLES = {
     "embedder": "hf_repo",
@@ -25,7 +25,7 @@ DEFINER_FUNCTIONS = {
     "build_embedding_index": "rag.build_embedding_index(text, int, int)",
     "drop_embedding_index": "rag.drop_embedding_index(text)",
 }
-SYNTH_INDEX = "chunk_embedding_hnsw_synthetic_bow_384"
+SYNTH_INDEX = hnsw_index_name(SYNTH.id)
 
 
 def _indexes(conn) -> dict[str, str]:
@@ -131,16 +131,6 @@ def test_drop_removes_only_the_named_embedders_index(embedded):
             conn.rollback()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "BUG: rag.embedding_index_name maps '.' and '-' to '_', so two valid embedder ids "
-        "that differ only there ('a.b' vs 'a-b') share one index name; building the second "
-        "drops the first's HNSW index (DROP INDEX IF EXISTS) and its queries silently fall "
-        "back to a full scan"
-    ),
-)
 def test_two_embedders_never_share_an_index_name(embedded):
     twin = SYNTH.id.replace("-", ".")  # 'synthetic.bow.384': a valid, distinct id
     with connect("ops", autocommit=False) as conn:
@@ -203,16 +193,62 @@ def test_ops_cannot_hand_out_privileges(embedded):
         ).fetchone()[0]
 
 
-def test_ops_can_write_every_m2_table(embedded):
-    """The other side of least privilege: the batch path must not fail on a grant."""
+# What the batch path needs, per table (review item 8): vectors and embedding sets are
+# rewritten on resume; the registry and results are append-only; a run only moves
+# through its lifecycle columns.
+OPS_ALLOWED = [
+    "UPDATE embedding_set SET status = status WHERE false",
+    "DELETE FROM embedding_set WHERE false",
+    "DELETE FROM chunk_embedding WHERE false",
+    "DELETE FROM question_embedding WHERE false",
+    "UPDATE eval_run SET status = status, metrics = metrics, duration_ms = duration_ms, "
+    "notes = notes WHERE false",
+    "SELECT count(*) FROM embedder",
+    "SELECT count(*) FROM eval_result",
+]
+OPS_APPEND_ONLY = [
+    "UPDATE embedder SET hf_repo = hf_repo WHERE false",
+    "DELETE FROM embedder WHERE false",
+    "UPDATE eval_result SET answer = answer WHERE false",
+    "DELETE FROM eval_result WHERE false",
+    "DELETE FROM eval_run WHERE false",
+    "UPDATE eval_run SET config = config WHERE false",
+    "UPDATE eval_run SET run_key = run_key WHERE false",
+    "UPDATE eval_run SET code_version = code_version WHERE false",
+]
+
+
+@pytest.mark.parametrize("sql", OPS_ALLOWED)
+def test_ops_can_do_what_the_batch_path_needs(embedded, sql):
     with connect("ops", autocommit=False) as conn:
         try:
-            for table, col in M2_TABLES.items():
-                conn.execute(f"UPDATE {table} SET {col} = {col} WHERE false")
-                conn.execute(f"DELETE FROM {table} WHERE false")
-                conn.execute(f"SELECT count(*) FROM {table}")
+            conn.execute(sql)
         finally:
             conn.rollback()
+
+
+@pytest.mark.parametrize("sql", OPS_APPEND_ONLY)
+def test_ops_cannot_rewrite_the_registry_results_or_run_identity(embedded, sql):
+    with connect("ops") as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute(sql)
+
+
+def test_ops_build_refuses_a_maintenance_work_mem_above_the_cap(embedded):
+    with connect("ops", autocommit=False) as conn:
+        try:
+            conn.execute("SET maintenance_work_mem = '512MB'")
+            with pytest.raises(psycopg.errors.InvalidParameterValue, match="256MB"):
+                conn.execute("SELECT build_embedding_index(%s, 16, 64)", (SYNTH.id,))
+        finally:
+            conn.rollback()
+
+
+def test_index_names_from_before_the_review_migration_were_renamed(embedded):
+    """No index on chunk_embedding keeps the old translate('.-', '__') naming."""
+    with connect("ml_ro") as conn:
+        names = set(_indexes(conn))
+    assert not {n for n in names if n.startswith("chunk_embedding_hnsw_synthetic")}
+    assert SYNTH_INDEX in names
 
 
 # --- runtime roles: read-only on every M2 table ----------------------------------------

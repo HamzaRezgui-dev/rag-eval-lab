@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import time
+import uuid
 from collections.abc import Sequence
 from typing import Any
 
@@ -102,6 +103,10 @@ SET n_vectors = %(n_vectors)s, n_question_vectors = %(n_q)s,
 WHERE id = %(set_id)s
 """
 SET_MWM_SQL = "SELECT set_config('maintenance_work_mem', %(mwm)s::text, false)"
+BUILD_SETTINGS_SQL = """
+SELECT current_setting('maintenance_work_mem'),
+       current_setting('max_parallel_maintenance_workers')::int
+"""
 BUILD_INDEX_SQL = "SELECT build_embedding_index(%(embedder_id)s, %(m)s, %(efc)s)"
 INDEX_SIZE_SQL = "SELECT pg_relation_size(to_regclass('rag.' || %(name)s::text))"
 FINISH_INDEX_SQL = """
@@ -292,6 +297,16 @@ def embed_corpus(
     return {**_set_info(conn, set_id), "skipped": None}
 
 
+# maintenance_work_mem values the CLI accepts for an index build. The db container has a
+# 768 MB limit with shared_buffers 192 MB; the SECURITY DEFINER build function refuses
+# anything above 256MB as well (migration 20261206100000, review item 4).
+ALLOWED_MAINTENANCE_WORK_MEM = ("64MB", "128MB", "192MB", "256MB")
+
+
+class BuildSettingsError(ValueError):
+    pass
+
+
 def build_hnsw(
     conn: Connection,
     set_id: int,
@@ -300,7 +315,12 @@ def build_hnsw(
     ef_construction: int = 64,
     maintenance_work_mem: str = "192MB",
 ) -> dict[str, Any]:
-    """(Re)build the partial HNSW index of one embedder and record time and size."""
+    """(Re)build the partial HNSW index of one embedder and record time, size and a new
+    build_id (the graph differs per build, so eval runs key on it)."""
+    if maintenance_work_mem not in ALLOWED_MAINTENANCE_WORK_MEM:
+        raise BuildSettingsError(
+            f"maintenance_work_mem must be one of {ALLOWED_MAINTENANCE_WORK_MEM}"
+        )
     with conn.transaction():
         conn.execute(SET_STATUS_SQL, {"status": "indexing", "set_id": set_id})
     conn.commit()
@@ -312,14 +332,16 @@ def build_hnsw(
     conn.commit()
     build_ms = round((time.perf_counter() - t0) * 1000)
     size = conn.execute(INDEX_SIZE_SQL, {"name": name}).fetchone()[0]
+    mwm_used, workers = conn.execute(BUILD_SETTINGS_SQL).fetchone()
     params = {
+        "build_id": uuid.uuid4().hex,
         "index_name": name,
         "m": m,
         "ef_construction": ef_construction,
-        "maintenance_work_mem": maintenance_work_mem,
+        "maintenance_work_mem": mwm_used,
         "build_ms": build_ms,
         "index_bytes": size,
-        "parallel_maintenance_workers": 0,
+        "parallel_maintenance_workers": workers,
     }
     with conn.transaction():
         conn.execute(FINISH_INDEX_SQL, {"params": Jsonb(params), "set_id": set_id})
