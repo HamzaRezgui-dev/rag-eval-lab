@@ -7,7 +7,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/runs/runs_queries.sql', 'dist/runs/runs_queries.sql')\"",
     "start": "node dist/main.js",
     "dev": "tsc -p tsconfig.build.json && node dist/main.js",
     "lint": "eslint . && prettier --check .",

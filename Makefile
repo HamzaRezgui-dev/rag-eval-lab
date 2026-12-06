@@ -51,10 +51,11 @@ test-api: ## Jest unit + supertest e2e (ml and db faked)
 
 NODE_IMAGE ?= node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 
-test-api-int: ## api against real Postgres as api_ro (needs `make up ingest` or db + migrate + ingest)
+test-api-int: ## api against real Postgres as api_ro (needs `make up ingest` or db + migrate + ingest); seeds test eval runs as ops
 	cd apps/api && npm ci
 	$(DOCKER) run --rm --network rag-eval-lab_backend \
 	  -e PGHOST=db -e PGDATABASE=rag -e PGUSER=api_ro -e PGPASSWORD="$$API_RO_PASSWORD" \
+	  -e SEED_PGUSER=ops -e SEED_PGPASSWORD="$$OPS_PASSWORD" \
 	  -v "$(CURDIR)/apps:/apps" -w /apps/api $(NODE_IMAGE) \
 	  npx jest --config test/jest-int.config.js
 

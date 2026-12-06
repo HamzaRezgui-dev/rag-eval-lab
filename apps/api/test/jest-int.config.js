@@ -8,4 +8,7 @@ module.exports = {
   testRegex: 'test/integration/.*\\.int-spec\\.ts$',
   transform: { '^.+\\.ts$': 'ts-jest' },
   moduleFileExtensions: ['ts', 'js', 'json'],
+  // One suite at a time: they share one database, and questions.int-spec terminates this
+  // client's api_ro sessions on purpose, which killed queries of a suite running beside it.
+  maxWorkers: 1,
 };

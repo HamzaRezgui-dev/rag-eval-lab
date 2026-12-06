@@ -11,6 +11,8 @@ import { DbModule } from './db/db.module';
 import { HealthController } from './health/health.controller';
 import { QuestionsController } from './questions/questions.controller';
 import { QuestionsRepository } from './questions/questions.repository';
+import { RunsController } from './runs/runs.controller';
+import { RunsRepository } from './runs/runs.repository';
 import { FETCH, MlClient } from './search/ml.client';
 import { SearchController } from './search/search.controller';
 
@@ -30,12 +32,13 @@ import { SearchController } from './search/search.controller';
     }),
     DbModule,
   ],
-  controllers: [HealthController, SearchController, QuestionsController],
+  controllers: [HealthController, SearchController, QuestionsController, RunsController],
   providers: [
     { provide: APP_CONFIG, useValue: config },
     { provide: FETCH, useValue: globalThis.fetch.bind(globalThis) },
     MlClient,
     QuestionsRepository,
+    RunsRepository,
     { provide: APP_GUARD, useClass: ClientIpThrottlerGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     {
