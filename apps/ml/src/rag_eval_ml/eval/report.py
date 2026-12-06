@@ -11,7 +11,8 @@ from typing import Any
 
 from psycopg import Connection
 
-from rag_eval_ml.eval.runner import RunOutcome, max_metric_diff
+from rag_eval_ml.eval.metrics import BOTH_HIT_MIN_K
+from rag_eval_ml.eval.runner import HNSW_REBUILD_TOLERANCE, RunOutcome, max_metric_diff
 
 GROUPS = ("overall", "bridge", "comparison")
 
@@ -26,7 +27,7 @@ def metric_table(metrics: dict[str, Any], ks: Sequence[int]) -> str:
     cols = (
         [f"recall@{k}" for k in ks]
         + [f"hit@{k}" for k in ks]
-        + [f"both_hit@{k}" for k in ks]
+        + [f"both_hit@{k}" for k in ks if k >= BOTH_HIT_MIN_K]
         + ["mrr", "ndcg@10"]
     )
     lines = ["| metric | " + " | ".join(GROUPS) + " |", "|---|" + "---|" * len(GROUPS)]
@@ -67,12 +68,26 @@ def run_report(outcome: RunOutcome) -> str:
         "",
     ]
     if outcome.same_key_runs:
-        lines.append("Earlier runs with the same run_key (reproducibility):")
+        same = "same graph, " if r["search_mode"] == "hnsw" else ""
+        lines.append(f"Earlier runs with the same run_key ({same}expected identical):")
         lines.append("")
         for prev in outcome.same_key_runs:
             d = max_metric_diff(m, prev["metrics"])
-            verdict = "identical" if d == 0 else f"max abs metric diff {d:.6f}"
+            verdict = "identical" if d == 0 else f"DIFFERENT: max abs metric diff {d:.6f}"
             lines.append(f"- `{prev['id']}` ({prev['created_at']}): {verdict}")
+        lines.append("")
+    if outcome.rebuilt_index_runs:
+        lines.append(
+            "Runs on another build of the same HNSW index (rebuilt index, tolerance "
+            f"{HNSW_REBUILD_TOLERANCE} absolute per metric):"
+        )
+        lines.append("")
+        for prev in outcome.rebuilt_index_runs:
+            verdict = "within tolerance" if prev["within_tolerance"] else "OUTSIDE tolerance"
+            lines.append(
+                f"- `{prev['id']}` ({prev['created_at']}): max abs metric diff "
+                f"{prev['max_abs_metric_diff']:.6f}, {verdict}"
+            )
         lines.append("")
     return "\n".join(lines)
 
@@ -91,8 +106,8 @@ def ingest_report_md(report: dict[str, Any]) -> str:
         f"{report['titles_with_differing_text']}",
         f"- gold links: {report.get('n_gold_links')}; supporting facts with a missing title: "
         f"{report['gold_missing_title']}; invalid sentence ids: {report['gold_invalid_sent_id']}",
-        f"- result: {report.get('skipped') or 'loaded'}"
-        + (" (dry run)" if report.get("dry_run") else ""),
+        "- result: "
+        + ("dry run, not loaded" if report.get("dry_run") else (report.get("skipped") or "loaded")),
         f"- container peak memory: {report.get('container_mem_peak_mb')} MB",
         "",
     ]
@@ -158,11 +173,22 @@ FROM eval_run r JOIN corpus c ON c.id = r.corpus_id
 WHERE r.subset = %(subset)s AND r.status = 'complete' AND r.kind = 'retrieval'
 ORDER BY r.config_name, r.search_mode, r.config_hash, r.created_at DESC
 """
+UNFINISHED_SQL = """
+SELECT count(*) FILTER (WHERE status = 'running'), count(*) FILTER (WHERE status = 'failed')
+FROM eval_run WHERE subset = %(subset)s AND kind = 'retrieval'
+"""
 
 
 def summary_md(conn: Connection, subset: str, ks: Sequence[int] = (1, 2, 5, 10, 20)) -> str:
     runs = conn.execute(SUMMARY_SQL, {"subset": subset}).fetchall()
+    running, failed = conn.execute(UNFINISHED_SQL, {"subset": subset}).fetchone()
     lines = [f"# Retrieval runs on `{subset}` (latest complete run per config)", ""]
+    if running or failed:
+        lines += [
+            f"Not shown: {running} run(s) still marked `running` (interrupted or in progress) "
+            f"and {failed} failed run(s); only `complete` runs count.",
+            "",
+        ]
     if not runs:
         return "\n".join([*lines, "No complete runs.", ""])
     first = runs[0]
@@ -175,7 +201,7 @@ def summary_md(conn: Connection, subset: str, ks: Sequence[int] = (1, 2, 5, 10, 
         cols = (
             [f"recall@{k}" for k in ks]
             + [f"hit@{k}" for k in ks]
-            + [f"both_hit@{k}" for k in ks]
+            + [f"both_hit@{k}" for k in ks if k >= BOTH_HIT_MIN_K]
             + ["mrr", "ndcg@10"]
         )
         lines += [

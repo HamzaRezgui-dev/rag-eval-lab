@@ -23,7 +23,7 @@ from rag_eval_ml.ingest import chunk_uid, ingest, load_ci_fixture
 from rag_eval_ml.retrieval.dense import EXACT_SQL, HNSW_SQL, dense_search
 
 from .conftest import connect
-from .synthetic import SYNTH, SyntheticEmbedder, ops_vec_conn
+from .synthetic import SYNTH, SyntheticEmbedder, hnsw_index_name, ops_vec_conn
 
 # --- schema, grants, ingest versioning --------------------------------------------------
 
@@ -116,7 +116,7 @@ def test_embedding_resumes_after_a_crash_and_completes(embedded):
     assert info["n_vectors"] == n_chunks
     assert info["n_question_vectors"] == n_questions
     assert info["embed_info"]["new_document_vectors"] == n_chunks - embedded["partial"]
-    assert info["index_params"]["index_name"] == "chunk_embedding_hnsw_synthetic_bow_384"
+    assert info["index_params"]["index_name"] == hnsw_index_name(SYNTH.id)
     assert info["index_params"]["index_bytes"] > 0
 
 
@@ -200,7 +200,7 @@ def test_planner_uses_the_partial_hnsw_index_only_in_hnsw_mode(embedded):
         params = {"q": q, "embedder": SYNTH.id, "corpus_id": embedded["corpus_id"], "k": 10}
         hnsw_plan = _plan(conn, HNSW_SQL, params)
         exact_plan = _plan(conn, EXACT_SQL, params)
-    assert "chunk_embedding_hnsw_synthetic_bow_384" in hnsw_plan
+    assert hnsw_index_name(SYNTH.id) in hnsw_plan
     assert "hnsw" not in exact_plan
 
 
@@ -304,6 +304,19 @@ def test_hnsw_run_after_an_index_rebuild_stays_close(embedded, synthetic_registe
         conn.commit()
         build_hnsw(conn, set_id, SYNTH.id)
     second = _run(cfg)
+    again = _run(cfg)
+    # A rebuild is a new graph: new run_key, compared under the rebuild tolerance.
+    assert second.record["run_key"] != first.record["run_key"]
+    assert first.run_id not in {r["id"] for r in second.same_key_runs}
+    rebuilt = {r["id"]: r for r in second.rebuilt_index_runs}
+    assert first.run_id in rebuilt
+    assert rebuilt[first.run_id]["within_tolerance"] == (
+        rebuilt[first.run_id]["max_abs_metric_diff"] <= 0.005
+    )
+    # Same graph: same run_key, identical metrics.
+    assert again.record["run_key"] == second.record["run_key"]
+    assert second.run_id in {r["id"] for r in again.same_key_runs}
+    assert again.metrics["overall"] == second.metrics["overall"]
     for key in ("recall@10", "mrr", "ndcg@10"):
         assert abs(first.metrics["overall"][key] - second.metrics["overall"][key]) <= 0.02
         assert abs(first.metrics["overall"][key] - exact.metrics["overall"][key]) <= 0.02
@@ -340,4 +353,4 @@ def test_db_sizes_lists_tables_and_indexes(embedded, monkeypatch, capsys):
     rows = json.loads(capsys.readouterr().out)
     names = {r["relation"] for r in rows}
     assert {"chunk", "chunk_embedding", "chunk_tsv_gin"} <= names
-    assert "chunk_embedding_hnsw_synthetic_bow_384" in names
+    assert hnsw_index_name(SYNTH.id) in names

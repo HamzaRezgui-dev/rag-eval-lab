@@ -17,7 +17,7 @@ import pytest
 
 from rag_eval_ml.eval import runner
 from rag_eval_ml.eval.config import RetrievalConfig
-from rag_eval_ml.eval.runner import compute_run_key, run_retrieval_eval
+from rag_eval_ml.eval.runner import EvalSetupError, compute_run_key, run_retrieval_eval
 from rag_eval_ml.ingest import Source, ingest, load_ci_fixture
 from rag_eval_ml.tokens import TokenCounts
 
@@ -109,9 +109,12 @@ def test_hnsw_run_records_every_versioning_field_consistently(
             "index_params": {
                 "m": index_params["m"],
                 "ef_construction": index_params["ef_construction"],
+                # identifies the graph build: a rebuilt index gives another run_key
+                "build_id": index_params["build_id"],
             },
         }
     }
+    assert len(index_params["build_id"]) == 32
     assert row["search_mode"] == "hnsw" and row["live_available"] is False
     # run_key is recomputable from the stored fields alone
     assert row["run_key"] == compute_run_key(
@@ -291,16 +294,6 @@ def test_missing_token_counts_trigger_one_reload_then_ingest_is_idempotent(embed
             assert ingest(conn, source, "ci")["skipped"] == "same corpus_hash, already ready"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "FINDING: a question whose gold paragraphs were all dropped at ingest (invalid "
-        "sentence ids) is stored with no question_gold rows, and QUESTIONS_SQL inner-joins "
-        "question_gold, so the run silently evaluates 99 of 100 questions; metrics.py says "
-        "such a question should score 0"
-    ),
-)
 def test_a_question_that_lost_all_gold_is_still_counted(embedded, fixtures_dir):
     source = load_ci_fixture(fixtures_dir)
     recs = copy.deepcopy(source.records)
@@ -308,9 +301,59 @@ def test_a_question_that_lost_all_gold_is_still_counted(embedded, fixtures_dir):
     with ops_vec_conn(autocommit=False) as conn:
         with conn.transaction(force_rollback=True):
             report = ingest(conn, Source(recs, source.dataset_revision), "ci")
-            # preconditions: pytest.fail is not an AssertionError, so it cannot pass as xfail
             if (report["n_questions"], report["n_gold_links"]) != (100, 198):
                 pytest.fail(f"unexpected ingest report: {report}")
             out = run_retrieval_eval(conn, FTS, "ci")
             assert out.record["n_questions"] == 100
             assert out.metrics["overall"]["n"] == 100
+            assert out.metrics["n_questions_without_gold"] == 1
+
+
+def test_a_question_without_gold_fails_a_real_subset(embedded, fixtures_dir):
+    """Outside the ci fixture a question that lost its gold means the data is broken:
+    the run is refused instead of scoring it 0 silently."""
+    source = load_ci_fixture(fixtures_dir)
+    recs = copy.deepcopy(source.records)
+    recs[0]["supporting_facts"]["sent_id"] = [999] * len(recs[0]["supporting_facts"]["sent_id"])
+    with ops_vec_conn(autocommit=False) as conn:
+        with conn.transaction(force_rollback=True):
+            # the 100 ci records loaded under the dev2000 name (2000 > 100: all of them)
+            ingest(conn, Source(recs, source.dataset_revision), "dev2000")
+            with pytest.raises(EvalSetupError, match="1 questions of dev2000 have no gold"):
+                run_retrieval_eval(conn, FTS, "dev2000")
+
+
+def test_an_interrupted_run_is_marked_failed_not_left_running(embedded, monkeypatch):
+    """KeyboardInterrupt is a BaseException: the run must still be closed as failed."""
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner, "fts_search", interrupted)
+    with ops_vec_conn(autocommit=True) as conn:
+        before = {r[0] for r in conn.execute("SELECT id FROM eval_run").fetchall()}
+        with pytest.raises(KeyboardInterrupt):
+            run_retrieval_eval(conn, FTS, "ci")
+        rows = conn.execute(
+            "SELECT id, status, notes FROM eval_run WHERE NOT (id = ANY(%s))", (list(before),)
+        ).fetchall()
+    assert len(rows) == 1
+    assert rows[0][1] == "failed" and rows[0][2].startswith("KeyboardInterrupt")
+
+
+def test_summary_ignores_unfinished_runs_and_says_so(embedded):
+    from rag_eval_ml.eval.report import summary_md
+
+    with ops_vec_conn(autocommit=False) as conn:
+        with conn.transaction(force_rollback=True):
+            corpus_id = conn.execute("SELECT id FROM corpus WHERE subset = 'ci'").fetchone()[0]
+            conn.execute(
+                "INSERT INTO eval_run (kind, config_name, config, config_hash, corpus_id, "
+                "corpus_hash, corpus_size, subset, n_questions, code_version, search_mode, "
+                "run_key, live_available, status) VALUES ('retrieval', 'stale-config', '{}', "
+                "'h', %s, 'c', 1, 'ci', 1, 'x', 'fts', 'k', true, 'running')",
+                (corpus_id,),
+            )
+            text = summary_md(conn, "ci")
+    assert "stale-config" not in text
+    assert "still marked `running`" in text

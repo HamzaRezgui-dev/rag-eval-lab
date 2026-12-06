@@ -18,7 +18,8 @@ def test_hand_computed_both_gold_found():
     assert m["recall@2"] == 0.5
     assert m["recall@5"] == 1.0
     assert (m["hit@1"], m["hit@2"], m["hit@5"]) == (0.0, 1.0, 1.0)
-    assert (m["both_hit@1"], m["both_hit@2"], m["both_hit@5"]) == (0.0, 0.0, 1.0)
+    assert "both_hit@1" not in m  # 0 by construction with two gold: not reported
+    assert (m["both_hit@2"], m["both_hit@5"]) == (0.0, 1.0)
     assert m["mrr"] == 0.5
     dcg = 1 / L2(3) + 1 / L2(5)
     idcg = 1 / L2(2) + 1 / L2(3)
@@ -86,7 +87,6 @@ def test_metric_names_order():
     assert metric_names((1, 5)) == [
         "recall@1",
         "hit@1",
-        "both_hit@1",
         "recall@5",
         "hit@5",
         "both_hit@5",
@@ -130,8 +130,9 @@ def test_properties_hold_on_random_rankings(seed):
         # monotonic in k
         assert m[f"recall@{small}"] <= m[f"recall@{big}"]
         assert m[f"hit@{small}"] <= m[f"hit@{big}"]
-        assert m[f"both_hit@{small}"] <= m[f"both_hit@{big}"]
-    for k in ks:
+        if small >= 2:
+            assert m[f"both_hit@{small}"] <= m[f"both_hit@{big}"]
+    for k in ks[1:]:  # both_hit is reported from k = 2
         assert m[f"both_hit@{k}"] <= m[f"recall@{k}"] <= m[f"hit@{k}"]
         assert m[f"both_hit@{k}"] == (1.0 if m[f"recall@{k}"] == 1.0 else 0.0)
     assert 0.0 <= m["ndcg@10"] <= 1.0 + 1e-12
@@ -155,7 +156,7 @@ def test_k_larger_than_the_ranking_uses_what_was_retrieved():
     m = question_metrics([5, 1], {1, 2}, ks=(1, 2, 5, 10, 20))
     assert [m[f"recall@{k}"] for k in (1, 2, 5, 10, 20)] == [0.0, 0.5, 0.5, 0.5, 0.5]
     assert [m[f"hit@{k}"] for k in (1, 2, 5, 10, 20)] == [0.0, 1.0, 1.0, 1.0, 1.0]
-    assert all(m[f"both_hit@{k}"] == 0.0 for k in (1, 2, 5, 10, 20))
+    assert all(m[f"both_hit@{k}"] == 0.0 for k in (2, 5, 10, 20))
     # IDCG still assumes both gold could have been placed: a short list is not a free pass.
     assert m["ndcg@10"] == pytest.approx((1 / L2(3)) / (1 + 1 / L2(3)), abs=1e-12)
     full = question_metrics([2, 1], {1, 2}, ks=(20,))
@@ -178,7 +179,8 @@ def test_single_gold_question(rank, ndcg):
     m = question_metrics(ranking, {7}, ks=(1, 2, 5, 10))
     assert m["ndcg@10"] == pytest.approx(ndcg, abs=1e-12)
     assert m["mrr"] == pytest.approx(1 / rank)
-    for k in (1, 2, 5, 10):
+    assert m["hit@1"] == m["recall@1"] == (1.0 if rank <= 1 else 0.0)
+    for k in (2, 5, 10):
         assert (
             m[f"both_hit@{k}"] == m[f"hit@{k}"] == m[f"recall@{k}"] == (1.0 if rank <= k else 0.0)
         )

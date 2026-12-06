@@ -5,9 +5,17 @@ The eval imports the same retrieval functions the live service uses (ADR-001): F
 stored at embed time (computed one by one, like a live query).
 
 A run is append-only: inserted as `running`, then `complete` (or `failed` with the
-error in `notes`). Every run records config hash, code version, model revisions, host,
-corpus size and hash, embeddings hashes and a run_key. Runs with the same run_key are
-expected to give the same metrics; the report compares them.
+error in `notes`, also on Ctrl-C). Every run records config hash, code version, model
+revisions, host, corpus size and hash, embeddings hashes and a run_key.
+
+Reproducibility, two separate checks:
+- same run_key: same corpus, vectors, config, code and, for HNSW, the same index build
+  (`build_id` of the graph). Expected identical metrics; the report says "same graph".
+- HNSW runs that differ only in the index build ("rebuilt index"): pgvector draws graph
+  levels at random, so a rebuild may move a few questions. Checked against
+  HNSW_REBUILD_TOLERANCE.
+Every question of the corpus is evaluated, including one whose gold paragraphs were all
+lost at ingest (it scores 0); outside the `ci` subset such a question fails the run.
 """
 
 from __future__ import annotations
@@ -43,8 +51,10 @@ SELECT id, corpus_hash, n_chunks, status, dataset_revision FROM corpus
 WHERE name = %(name)s AND subset = %(subset)s
 """
 QUESTIONS_SQL = """
-SELECT q.id, q.external_id, q.text, q.qtype, array_agg(g.chunk_id ORDER BY g.chunk_id)
-FROM question q JOIN question_gold g ON g.question_id = q.id
+SELECT q.id, q.external_id, q.text, q.qtype,
+       coalesce(array_agg(g.chunk_id ORDER BY g.chunk_id) FILTER (WHERE g.chunk_id IS NOT NULL),
+                ARRAY[]::bigint[])
+FROM question q LEFT JOIN question_gold g ON g.question_id = q.id
 WHERE q.corpus_id = %(corpus_id)s
 GROUP BY q.id, q.external_id, q.text, q.qtype
 ORDER BY q.id
@@ -84,10 +94,24 @@ SELECT id, metrics, created_at FROM eval_run
 WHERE run_key = %(run_key)s AND status = 'complete' AND id <> %(id)s
 ORDER BY created_at
 """
+REBUILT_SQL = """
+SELECT id, metrics, created_at, embeddings_hashes FROM eval_run
+WHERE config_hash = %(config_hash)s AND corpus_hash = %(corpus_hash)s
+  AND code_version = %(code_version)s AND search_mode = 'hnsw' AND status = 'complete'
+  AND run_key <> %(run_key)s
+ORDER BY created_at
+"""
 COPY_RESULTS_SQL = """
 COPY eval_result (run_id, question_id, ranked_chunk_ids, scores, gold_chunk_ids, gold_ranks,
                   metrics, timings) FROM STDIN
 """
+
+
+# Max absolute difference per metric between HNSW runs on two builds of the same index
+# (lessons.md: largest seen on dev2000 was 0.00063).
+HNSW_REBUILD_TOLERANCE = 0.005
+# Subsets where a question without gold is tolerated (test fixtures).
+TEST_SUBSETS = frozenset({"ci"})
 
 
 class EvalSetupError(Exception):
@@ -106,6 +130,7 @@ class RunOutcome:
     metrics: dict[str, Any]
     record: dict[str, Any]
     same_key_runs: list[dict[str, Any]] = field(default_factory=list)
+    rebuilt_index_runs: list[dict[str, Any]] = field(default_factory=list)
 
 
 def compute_run_key(
@@ -139,6 +164,11 @@ def run_retrieval_eval(
     if corpus_status != "ready" or not corpus_hash:
         raise EvalSetupError(f"corpus {corpus_id} is not ready (re-run ingest)")
     questions = conn.execute(QUESTIONS_SQL, {"corpus_id": corpus_id}).fetchall()
+    n_without_gold = sum(1 for q in questions if not q[4])
+    if n_without_gold and subset not in TEST_SUBSETS:
+        raise EvalSetupError(
+            f"{n_without_gold} questions of {subset} have no gold paragraph (lost at ingest)"
+        )
 
     model_revisions: dict[str, Any] = {"dataset": {"hotpotqa": dataset_revision}}
     embedding_set_ids: list[int] = []
@@ -163,8 +193,9 @@ def run_retrieval_eval(
             spec.id: {"embeddings_hash": emb_hash, "question_embeddings_hash": q_hash}
         }
         if config.search_mode == "hnsw":
+            # build_id identifies the graph: a rebuilt index gives a new run_key.
             embeddings_hashes[spec.id]["index_params"] = {
-                k: index_params.get(k) for k in ("m", "ef_construction")
+                k: index_params.get(k) for k in ("m", "ef_construction", "build_id")
             }
         model_revisions[spec.id] = spec.revision_info()
         qvecs = {int(q): as_array(v) for q, v in conn.execute(QUESTION_VECTORS_SQL, key).fetchall()}
@@ -255,6 +286,7 @@ def run_retrieval_eval(
             "host_label": host["label"],
         }
         metrics["depth"] = config.depth
+        metrics["n_questions_without_gold"] = n_without_gold
         if ranx_available():
             from importlib.metadata import version
 
@@ -272,7 +304,7 @@ def run_retrieval_eval(
         conn.execute(
             COMPLETE_RUN_SQL, {"metrics": Jsonb(metrics), "duration_ms": duration_ms, "id": run_id}
         )
-    except Exception as exc:
+    except BaseException as exc:  # also KeyboardInterrupt / SystemExit: never leave "running"
         conn.execute(
             FAIL_RUN_SQL,
             {
@@ -287,6 +319,28 @@ def run_retrieval_eval(
         {"id": str(r[0]), "metrics": r[1], "created_at": r[2].isoformat()}
         for r in conn.execute(SAME_KEY_SQL, {"run_key": run_key, "id": run_id}).fetchall()
     ]
+    rebuilt = []
+    if config.search_mode == "hnsw":
+        for r in conn.execute(
+            REBUILT_SQL,
+            {
+                "config_hash": config.config_hash,
+                "corpus_hash": corpus_hash,
+                "code_version": code,
+                "run_key": run_key,
+            },
+        ).fetchall():
+            if _without_build(r[3]) != _without_build(embeddings_hashes):
+                continue  # other vectors, not just another build of the same index
+            d = max_metric_diff(metrics, r[1])
+            rebuilt.append(
+                {
+                    "id": str(r[0]),
+                    "created_at": r[2].isoformat(),
+                    "max_abs_metric_diff": d,
+                    "within_tolerance": d <= HNSW_REBUILD_TOLERANCE,
+                }
+            )
     return RunOutcome(
         run_id=run_id,
         config=config,
@@ -294,7 +348,19 @@ def run_retrieval_eval(
         metrics=metrics,
         record={k: (v.obj if isinstance(v, Jsonb) else v) for k, v in record.items()},
         same_key_runs=same,
+        rebuilt_index_runs=rebuilt,
     )
+
+
+def _without_build(hashes: dict[str, Any]) -> dict[str, Any]:
+    """embeddings_hashes with the index build id removed (same vectors, any graph)."""
+    out = {}
+    for emb, h in hashes.items():
+        h = dict(h)
+        if "index_params" in h:
+            h["index_params"] = {k: v for k, v in h["index_params"].items() if k != "build_id"}
+        out[emb] = h
+    return out
 
 
 QUALITY_PREFIXES = ("recall@", "hit@", "both_hit@", "mrr", "ndcg@")

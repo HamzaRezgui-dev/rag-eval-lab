@@ -105,8 +105,10 @@ def test_recorded_run_own_equals_ranx_equals_stored(path):
     assert check["max_abs_diff"] <= TOLERANCE
     agg = aggregate((it.qtype, question_metrics(it.ranking, it.gold, rec["ks"])) for it in items)
     for group in ("overall", "bridge", "comparison"):
-        for name, value in rec["metrics"][group].items():
-            assert agg[group][name] == pytest.approx(value, abs=1e-12), (group, name)
+        # Runs recorded before both_hit@1 was dropped (0 by construction) still carry it.
+        assert set(rec["metrics"][group]) - set(agg[group]) <= {"both_hit@1"}
+        for name, value in agg[group].items():
+            assert value == pytest.approx(rec["metrics"][group][name], abs=1e-12), (group, name)
 
 
 def test_a_recorded_run_is_committed():

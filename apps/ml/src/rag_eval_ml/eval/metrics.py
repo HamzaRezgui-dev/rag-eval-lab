@@ -8,7 +8,9 @@ re-sorts by score.
 Per question, with G the gold set and r_1..r_D the ranking (depth D):
 - recall@k   = |G ∩ top k| / |G|
 - hit@k      = 1 if |G ∩ top k| >= 1
-- both_hit@k = 1 if G ⊆ top k  (all gold in the top k: the multi-hop requirement; own only)
+- both_hit@k = 1 if G ⊆ top k  (all gold in the top k: the multi-hop requirement; own only).
+               Reported for k >= 2 only: with two gold paragraphs both_hit@1 is 0 by
+               construction and only adds a column of zeros.
 - mrr        = 1 / rank of the first gold chunk within depth D, else 0 (MRR@D)
 - ndcg@k     = DCG@k / IDCG@k, DCG = sum over gold at rank i <= k of 1 / log2(i + 1),
                IDCG = sum_{i=1}^{min(|G|, k)} 1 / log2(i + 1)
@@ -23,6 +25,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 DEFAULT_KS: tuple[int, ...] = (1, 2, 5, 10, 20)
+BOTH_HIT_MIN_K = 2
 NDCG_K = 10
 
 
@@ -48,7 +51,9 @@ def _check(ranking: Sequence[int]) -> None:
 def metric_names(ks: Sequence[int] = DEFAULT_KS, ndcg_k: int = NDCG_K) -> list[str]:
     names = []
     for k in ks:
-        names += [f"recall@{k}", f"hit@{k}", f"both_hit@{k}"]
+        names += [f"recall@{k}", f"hit@{k}"]
+        if k >= BOTH_HIT_MIN_K:
+            names.append(f"both_hit@{k}")
     return [*names, "mrr", f"ndcg@{ndcg_k}"]
 
 
@@ -67,7 +72,8 @@ def question_metrics(
         found = sum(1 for r in ranks if r <= k)
         out[f"recall@{k}"] = found / n_gold if n_gold else 0.0
         out[f"hit@{k}"] = 1.0 if found >= 1 else 0.0
-        out[f"both_hit@{k}"] = 1.0 if n_gold and found == n_gold else 0.0
+        if k >= BOTH_HIT_MIN_K:
+            out[f"both_hit@{k}"] = 1.0 if n_gold and found == n_gold else 0.0
     out["mrr"] = 1.0 / ranks[0] if ranks else 0.0
     dcg = sum(1.0 / math.log2(r + 1) for r in ranks if r <= ndcg_k)
     idcg = sum(1.0 / math.log2(i + 1) for i in range(1, min(n_gold, ndcg_k) + 1))

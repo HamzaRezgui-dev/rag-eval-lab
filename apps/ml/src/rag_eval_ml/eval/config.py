@@ -43,6 +43,8 @@ class RetrievalConfig(BaseModel):
             raise ValueError("hnsw needs ef_search >= depth (pgvector returns at most ef_search)")
         if self.search_mode != "hnsw" and self.ef_search is not None:
             raise ValueError("ef_search only applies to hnsw")
+        if not self.ks or min(self.ks) < 1 or list(self.ks) != sorted(set(self.ks)):
+            raise ValueError("ks must be non-empty, >= 1, unique and sorted ascending")
         if max(self.ks) > self.depth or self.store_top > self.depth:
             raise ValueError("ks and store_top must not exceed depth")
         return self
