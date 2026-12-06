@@ -16,7 +16,8 @@
     "test": "jest",
     "test:e2e": "jest --config test/jest-e2e.config.js",
     "test:all": "jest && jest --config test/jest-e2e.config.js",
-    "test:int": "jest --config test/jest-int.config.js"
+    "test:int": "jest --config test/jest-int.config.js",
+    "openapi": "npm run build && node dist/openapi-cli.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.12",

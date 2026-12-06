@@ -1,0 +1,1994 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "HealthController_live",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Liveness, no dependencies (Docker HEALTHCHECK).",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "HealthController_health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unreachable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Readiness: 200 if the database answers; ml is reported only.",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/search": {
+      "post": {
+        "operationId": "SearchController_search",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "payload_too_large: body over 16 KB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type: body is not application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "config_offline_only | config_unavailable | query_too_long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ranked paragraphs for a question with one live retrieval config.",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/questions": {
+      "get": {
+        "operationId": "QuestionsController_list",
+        "parameters": [
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bridge",
+                "comparison"
+              ]
+            }
+          },
+          {
+            "name": "subset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ci",
+                "dev2000",
+                "gen200",
+                "full"
+              ]
+            }
+          },
+          {
+            "name": "random",
+            "required": false,
+            "in": "query",
+            "description": "true: one random question matching the filters (page is ignored).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "HotpotQA questions of the served corpus, 20 per page.",
+        "tags": [
+          "questions"
+        ]
+      }
+    },
+    "/api/questions/{id}": {
+      "get": {
+        "operationId": "QuestionsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One question with its answer and gold paragraphs.",
+        "tags": [
+          "questions"
+        ]
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "operationId": "RunsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "retrieval",
+                "generation"
+              ]
+            }
+          },
+          {
+            "name": "subset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ci",
+                "dev2000",
+                "gen200",
+                "full"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Complete eval runs, newest first, paginated.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/latest": {
+      "get": {
+        "operationId": "RunsController_latest",
+        "parameters": [
+          {
+            "name": "subset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ci",
+                "dev2000",
+                "gen200",
+                "full"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestRuns"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Newest complete retrieval run per config: the main dashboard table.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/compare": {
+      "get": {
+        "operationId": "RunsController_compare",
+        "parameters": [
+          {
+            "name": "ids",
+            "required": true,
+            "in": "query",
+            "description": "Exactly two run ids, comma-separated: `a,b`. Deltas are b - a.",
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12},[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "example": "0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d,9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunComparison"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Metric deltas (b - a) of two runs, overall and by question type.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{id}": {
+      "get": {
+        "operationId": "RunsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One complete run with metrics by question type.",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{id}/results": {
+      "get": {
+        "operationId": "RunsController_results",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bridge",
+                "comparison"
+              ]
+            }
+          },
+          {
+            "name": "missed",
+            "required": false,
+            "in": "query",
+            "description": "both: no gold paragraph in the top k; one: some but not all gold paragraphs in the top k.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "one",
+                "both"
+              ]
+            }
+          },
+          {
+            "name": "k",
+            "required": false,
+            "in": "query",
+            "description": "Cutoff that defines \"missed\" and nFound.",
+            "schema": {
+              "minimum": 1,
+              "maximum": 20,
+              "default": 10,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResultsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited (per client, Retry-After set).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable, Retry-After set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Failure explorer: per-question results with gold ranks and the ranked list.",
+        "tags": [
+          "runs"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "rag-eval-lab api",
+    "description": "Public api behind web (/api/*). Every error is {code, message}; 429 and 503 carry Retry-After. Question and paragraph text is HotpotQA / Wikipedia, CC BY-SA 4.0.",
+    "version": "m3",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "schemas": {
+      "LiveBody": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "HealthDeps": {
+        "type": "object",
+        "properties": {
+          "db": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "down"
+            ]
+          },
+          "ml": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "down"
+            ],
+            "description": "degraded: ml answers but cannot serve every config yet (e.g. model loading)."
+          },
+          "llm": {
+            "type": "string",
+            "enum": [
+              "not_configured"
+            ]
+          }
+        },
+        "required": [
+          "db",
+          "ml",
+          "llm"
+        ]
+      },
+      "HealthBody": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "deps": {
+            "$ref": "#/components/schemas/HealthDeps"
+          }
+        },
+        "required": [
+          "status",
+          "deps"
+        ]
+      },
+      "ErrorBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "invalid_request"
+          },
+          "message": {
+            "type": "string",
+            "example": "Request validation failed."
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "SearchDto": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300,
+            "description": "Normalized first (NFKC, control characters removed, whitespace collapsed); then 3..300 Unicode code points and at most 600 UTF-8 bytes."
+          },
+          "config": {
+            "type": "string",
+            "enum": [
+              "fts",
+              "dense",
+              "hybrid",
+              "hybrid_rerank",
+              "dense:granite"
+            ],
+            "description": "Live: the configs in LIVE_CONFIGS (fts, dense, hybrid). hybrid_rerank and dense:granite answer 422 config_offline_only; a config this deployment does not serve answers 422 config_unavailable."
+          },
+          "k": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 10
+          },
+          "questionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{24}$",
+            "description": "HotpotQA question id: results then carry gold flags."
+          }
+        },
+        "required": [
+          "question",
+          "config"
+        ]
+      },
+      "GoldFlag": {
+        "type": "object",
+        "properties": {
+          "isGold": {
+            "type": "boolean"
+          },
+          "sentIds": {
+            "description": "Supporting sentence ids (0-based).",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "isGold",
+          "sentIds"
+        ]
+      },
+      "SearchResult": {
+        "type": "object",
+        "properties": {
+          "chunkId": {
+            "type": "integer"
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "number",
+            "description": "fts: ts_rank_cd; dense: cosine similarity; hybrid: RRF score. Only the order is comparable across configs."
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "sentences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gold": {
+            "description": "Only when questionId was sent.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GoldFlag"
+              }
+            ]
+          }
+        },
+        "required": [
+          "chunkId",
+          "rank",
+          "score",
+          "title",
+          "text",
+          "sentences"
+        ]
+      },
+      "SearchTimings": {
+        "type": "object",
+        "properties": {
+          "embed": {
+            "type": "number"
+          },
+          "fts": {
+            "type": "number"
+          },
+          "dense": {
+            "type": "number"
+          },
+          "fuse": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total"
+        ]
+      },
+      "LicenseDto": {
+        "type": "object",
+        "properties": {
+          "spdx": {
+            "type": "string",
+            "example": "CC-BY-SA-4.0"
+          },
+          "attribution": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spdx",
+          "attribution"
+        ]
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "type": "string",
+            "enum": [
+              "fts",
+              "dense",
+              "hybrid",
+              "hybrid_rerank",
+              "dense:granite"
+            ]
+          },
+          "k": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            }
+          },
+          "timingsMs": {
+            "description": "Milliseconds, measured in ml-serve.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SearchTimings"
+              }
+            ]
+          },
+          "license": {
+            "$ref": "#/components/schemas/LicenseDto"
+          }
+        },
+        "required": [
+          "config",
+          "k",
+          "results",
+          "timingsMs",
+          "license"
+        ]
+      },
+      "QuestionItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "HotpotQA question id (24 hex chars)."
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "bridge",
+              "comparison"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "type"
+        ]
+      },
+      "QuestionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "20 per page.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionItem"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "total"
+        ]
+      },
+      "GoldParagraph": {
+        "type": "object",
+        "properties": {
+          "chunkId": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "sentIds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "chunkId",
+          "title",
+          "sentIds"
+        ]
+      },
+      "QuestionDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "HotpotQA question id (24 hex chars)."
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "bridge",
+              "comparison"
+            ]
+          },
+          "answer": {
+            "type": "string"
+          },
+          "gold": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoldParagraph"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "type",
+          "answer",
+          "gold"
+        ]
+      },
+      "RunListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "retrieval",
+              "generation"
+            ]
+          },
+          "configName": {
+            "type": "string",
+            "example": "dense-bge-hnsw"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The config exactly as hashed (snake_case keys): name, retriever, embedder, search_mode, ef_search, depth, ks, store_top, max_lexemes, rrf_k, candidates, rerank {model, top_n}, description."
+          },
+          "configHash": {
+            "type": "string"
+          },
+          "searchMode": {
+            "type": "string",
+            "enum": [
+              "fts",
+              "exact",
+              "hnsw"
+            ]
+          },
+          "subset": {
+            "type": "string",
+            "example": "dev2000"
+          },
+          "corpusSize": {
+            "type": "integer",
+            "description": "Paragraphs in the corpus the run searched."
+          },
+          "nQuestions": {
+            "type": "integer"
+          },
+          "liveAvailable": {
+            "type": "boolean",
+            "description": "false: evaluated offline only, not servable live (ADR-027)."
+          },
+          "metrics": {
+            "type": "object",
+            "description": "eval_run.metrics as stored by the eval CLI. Groups overall | bridge | comparison map metric names (recall@k, hit@k, both_hit@k for k >= 2, mrr, ndcg@10; k in 1, 2, 5, 10, 20) to numbers. Other keys: latency_ms {p50, p95, mean, host_label}, depth, ranx_check, n_questions_without_gold.",
+            "properties": {
+              "overall": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "bridge": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "comparison": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "additionalProperties": true
+          },
+          "codeVersion": {
+            "type": "string",
+            "description": "git describe of the code that made the run."
+          },
+          "host": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Host the run was measured on (label, cpu, ...)."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "corpusHash": {
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "integer",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "configName",
+          "config",
+          "configHash",
+          "searchMode",
+          "subset",
+          "corpusSize",
+          "nQuestions",
+          "liveAvailable",
+          "metrics",
+          "codeVersion",
+          "host",
+          "createdAt",
+          "corpusHash",
+          "durationMs"
+        ]
+      },
+      "RunPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunListItem"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ]
+      },
+      "RunSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "retrieval",
+              "generation"
+            ]
+          },
+          "configName": {
+            "type": "string",
+            "example": "dense-bge-hnsw"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The config exactly as hashed (snake_case keys): name, retriever, embedder, search_mode, ef_search, depth, ks, store_top, max_lexemes, rrf_k, candidates, rerank {model, top_n}, description."
+          },
+          "configHash": {
+            "type": "string"
+          },
+          "searchMode": {
+            "type": "string",
+            "enum": [
+              "fts",
+              "exact",
+              "hnsw"
+            ]
+          },
+          "subset": {
+            "type": "string",
+            "example": "dev2000"
+          },
+          "corpusSize": {
+            "type": "integer",
+            "description": "Paragraphs in the corpus the run searched."
+          },
+          "nQuestions": {
+            "type": "integer"
+          },
+          "liveAvailable": {
+            "type": "boolean",
+            "description": "false: evaluated offline only, not servable live (ADR-027)."
+          },
+          "metrics": {
+            "type": "object",
+            "description": "eval_run.metrics as stored by the eval CLI. Groups overall | bridge | comparison map metric names (recall@k, hit@k, both_hit@k for k >= 2, mrr, ndcg@10; k in 1, 2, 5, 10, 20) to numbers. Other keys: latency_ms {p50, p95, mean, host_label}, depth, ranx_check, n_questions_without_gold.",
+            "properties": {
+              "overall": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "bridge": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "comparison": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "additionalProperties": true
+          },
+          "codeVersion": {
+            "type": "string",
+            "description": "git describe of the code that made the run."
+          },
+          "host": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Host the run was measured on (label, cpu, ...)."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "configName",
+          "config",
+          "configHash",
+          "searchMode",
+          "subset",
+          "corpusSize",
+          "nQuestions",
+          "liveAvailable",
+          "metrics",
+          "codeVersion",
+          "host",
+          "createdAt"
+        ]
+      },
+      "LatestRuns": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Newest complete retrieval run per (subset, config, search mode, config hash).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "RunDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "retrieval",
+              "generation"
+            ]
+          },
+          "configName": {
+            "type": "string",
+            "example": "dense-bge-hnsw"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The config exactly as hashed (snake_case keys): name, retriever, embedder, search_mode, ef_search, depth, ks, store_top, max_lexemes, rrf_k, candidates, rerank {model, top_n}, description."
+          },
+          "configHash": {
+            "type": "string"
+          },
+          "searchMode": {
+            "type": "string",
+            "enum": [
+              "fts",
+              "exact",
+              "hnsw"
+            ]
+          },
+          "subset": {
+            "type": "string",
+            "example": "dev2000"
+          },
+          "corpusSize": {
+            "type": "integer",
+            "description": "Paragraphs in the corpus the run searched."
+          },
+          "nQuestions": {
+            "type": "integer"
+          },
+          "liveAvailable": {
+            "type": "boolean",
+            "description": "false: evaluated offline only, not servable live (ADR-027)."
+          },
+          "metrics": {
+            "type": "object",
+            "description": "eval_run.metrics as stored by the eval CLI. Groups overall | bridge | comparison map metric names (recall@k, hit@k, both_hit@k for k >= 2, mrr, ndcg@10; k in 1, 2, 5, 10, 20) to numbers. Other keys: latency_ms {p50, p95, mean, host_label}, depth, ranx_check, n_questions_without_gold.",
+            "properties": {
+              "overall": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "bridge": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "comparison": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "description": "Questions in this group."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "additionalProperties": true
+          },
+          "codeVersion": {
+            "type": "string",
+            "description": "git describe of the code that made the run."
+          },
+          "host": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Host the run was measured on (label, cpu, ...)."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "corpusHash": {
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "integer",
+            "nullable": true
+          },
+          "modelRevisions": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "embeddingsHashes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "runKey": {
+            "type": "string",
+            "description": "Runs with the same key must reproduce the same metrics."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "configName",
+          "config",
+          "configHash",
+          "searchMode",
+          "subset",
+          "corpusSize",
+          "nQuestions",
+          "liveAvailable",
+          "metrics",
+          "codeVersion",
+          "host",
+          "createdAt",
+          "corpusHash",
+          "durationMs",
+          "modelRevisions",
+          "embeddingsHashes",
+          "runKey"
+        ]
+      },
+      "CompareRow": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string",
+            "enum": [
+              "overall",
+              "bridge",
+              "comparison"
+            ]
+          },
+          "metric": {
+            "type": "string",
+            "example": "both_hit@10",
+            "description": "Metric name, or \"n\"."
+          },
+          "a": {
+            "type": "number",
+            "nullable": true
+          },
+          "b": {
+            "type": "number",
+            "nullable": true
+          },
+          "delta": {
+            "type": "number",
+            "nullable": true,
+            "description": "b - a"
+          }
+        },
+        "required": [
+          "group",
+          "metric",
+          "a",
+          "b",
+          "delta"
+        ]
+      },
+      "RunComparison": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/RunDetail"
+          },
+          "b": {
+            "$ref": "#/components/schemas/RunDetail"
+          },
+          "sameCorpus": {
+            "type": "boolean",
+            "description": "Both runs searched the same corpus; if false the numbers are not comparable."
+          },
+          "rows": {
+            "description": "Metrics present in both runs, by group.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompareRow"
+            }
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "sameCorpus",
+          "rows"
+        ]
+      },
+      "GoldHit": {
+        "type": "object",
+        "properties": {
+          "chunkId": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "rank": {
+            "type": "integer",
+            "nullable": true,
+            "description": "1-based rank within the retrieval depth (100); null if not retrieved."
+          }
+        },
+        "required": [
+          "chunkId",
+          "title",
+          "rank"
+        ]
+      },
+      "RankedHit": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "integer"
+          },
+          "chunkId": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "isGold": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rank",
+          "chunkId",
+          "score",
+          "title",
+          "isGold"
+        ]
+      },
+      "RunResultItem": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "description": "HotpotQA question id (24 hex chars)."
+          },
+          "question": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "bridge",
+              "comparison"
+            ]
+          },
+          "answer": {
+            "type": "string"
+          },
+          "gold": {
+            "description": "Gold paragraphs and where they landed.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoldHit"
+            }
+          },
+          "ranked": {
+            "description": "Retrieved list, stored to depth 20.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankedHit"
+            }
+          },
+          "nFound": {
+            "type": "integer",
+            "description": "Gold paragraphs within the top k."
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Per-question metrics as stored."
+          },
+          "timings": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Per-question timings (ms) on the run host."
+          }
+        },
+        "required": [
+          "questionId",
+          "question",
+          "type",
+          "answer",
+          "gold",
+          "ranked",
+          "nFound",
+          "metrics",
+          "timings"
+        ]
+      },
+      "MissedSummaryRow": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "bridge",
+              "comparison"
+            ]
+          },
+          "n": {
+            "type": "integer"
+          },
+          "foundAll": {
+            "type": "integer"
+          },
+          "missedOne": {
+            "type": "integer"
+          },
+          "missedBoth": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "n",
+          "foundAll",
+          "missedOne",
+          "missedBoth"
+        ]
+      },
+      "RunResultsPage": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "k": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunResultItem"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "Rows matching the filters."
+          },
+          "summary": {
+            "description": "Per question type at this k, ignoring the type and missed filters.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissedSummaryRow"
+            }
+          },
+          "license": {
+            "$ref": "#/components/schemas/LicenseDto"
+          }
+        },
+        "required": [
+          "runId",
+          "k",
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "summary",
+          "license"
+        ]
+      }
+    }
+  }
+}
