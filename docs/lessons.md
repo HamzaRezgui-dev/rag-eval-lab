@@ -366,3 +366,33 @@ and settings (threads, context size, k).
   fixes follow it: the only edit to 20261206100000 is its `down` section, which had a
   bug (it left md5-named indexes orphaned) and only ever runs on a rollback; every
   forward change is in 20261206110000.
+
+### 2026-12-06: "hnsw" runs could silently be exact (the mirror image of the first bug)
+- Milestone: M2 (re-review)
+- What happened: after the index identity went into the run key, one of five full test
+  suite runs failed: two HNSW runs on the same graph (same build_id, oid, relfilenode)
+  gave different metrics (both_hit@20 0.46 vs 0.48 on the 100-question ci subset).
+- Root cause, checked with EXPLAIN as superuser on the ci data: before `ANALYZE` the HNSW
+  query used the partial index; after `ANALYZE` the planner preferred a seq scan plus a
+  top-N sort for the 992-row table. Autovacuum analyzed `chunk_embedding` once in every
+  suite run (`pg_stat_all_tables.autovacuum_count = 1`), so whether a run was approximate
+  or exact depended on timing. The earlier bug was the exact query taking the index;
+  this one is the approximate query leaving it.
+- Fix: the hnsw transaction also sets `enable_seqscan` and `enable_sort` off (local), so
+  only the HNSW index can supply the order (commit 2cb3a6f). The probe then shows the
+  index before and after ANALYZE; three full suite runs passed. A regression test makes
+  index access look expensive in the session and checks both sides.
+- The committed dev2000 HNSW runs did use the index: their overlap with exact search
+  was below 1 (0.9956 / 0.9968 at ef 200) and their p50 latency was about 2 to 3 ms vs
+  23 ms for the exact scan, which a seq scan cannot produce.
+- Lesson: a plan that is right today can change after the next ANALYZE. When a mode
+  promises a specific access path, enforce it in the transaction and test it under
+  adverse statistics, not only once.
+
+### 2026-12-06: migration down sections deserve a test too
+- The first review migration's `down` restored the name function but left md5-named
+  indexes behind, so build/drop after a rollback could no longer find them. Fixed (only
+  the `down` section of 20261206100000 changed). `db/migration-roundtrip.sh` now runs
+  up -> down -> up on a throwaway compose project with real indexes and checks names,
+  `index_params`, the function body and that a rollback refuses two embedders whose old
+  names collide. Passed locally on 2026-12-06.
