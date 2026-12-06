@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-06",
+  "host": "dev machine (AMD Ryzen 7 7700, 16 threads, WSL2, Docker Engine 29.7.2)",
+  "code_version": "e31bdf8 (ml image built at that commit)",
+  "settings": {
+    "mem_limit": "512m",
+    "memswap_limit": "512m (no swap)",
+    "cpuset": "0",
+    "cpus": 1.0,
+    "ORT_INTRA_OP_NUM_THREADS": 1,
+    "lane": "1 running, 8 waiting, 2 s max wait",
+    "SERVE_SUBSET": "dev2000",
+    "corpus": "19,327 chunks, bge HNSW m16/efc64, ef_search 200"
+  },
+  "model_load": {
+    "model": "bge-small-en-v1.5 onnx/model.onnx (sha256-verified)",
+    "load_and_warmup_ms": 948,
+    "health_200_after_s": "about 2"
+  },
+  "memory_after_load": {
+    "cgroup_memory_current_bytes": 478388224,
+    "cgroup_memory_peak_bytes": 492376064,
+    "process_VmRSS_kB": 300272,
+    "process_VmHWM_kB": 300272,
+    "docker_stats": "388.2MiB / 512MiB"
+  },
+  "memory_after_all_load": {
+    "cgroup_memory_current_bytes": 482779136,
+    "cgroup_memory_peak_bytes": 497446912,
+    "memory_stat_anon_bytes": 258818048,
+    "memory_stat_file_bytes": 219648000,
+    "process_VmRSS_kB": 304240,
+    "process_VmHWM_kB": 304240,
+    "oom_kill": 0
+  },
+  "note": "cgroup memory includes ~209 MiB of page cache (the model file read for the sha256 check and the session), which the kernel reclaims under the limit; process peak RSS is 297 MiB.",
+  "sequential_300_questions_per_config_ms": {
+    "seq_fts": {
+      "client_p50": 101.7,
+      "client_p95": 283.4,
+      "fts_p50": 98.8,
+      "total_p50": 99.5,
+      "fts_p95": 280.3,
+      "total_p95": 281.0
+    },
+    "seq_dense": {
+      "client_p50": 20.6,
+      "client_p95": 25.9,
+      "embed_p50": 12.5,
+      "dense_p50": 4.7,
+      "total_p50": 18.3,
+      "embed_p95": 17.0,
+      "dense_p95": 7.3,
+      "total_p95": 23.6
+    },
+    "seq_hybrid": {
+      "client_p50": 122.2,
+      "client_p95": 284.5,
+      "embed_p50": 13.1,
+      "fts_p50": 100.6,
+      "dense_p50": 4.2,
+      "fuse_p50": 0.5,
+      "total_p50": 119.5,
+      "embed_p95": 17.6,
+      "fts_p95": 259.1,
+      "dense_p95": 7.2,
+      "fuse_p95": 0.8,
+      "total_p95": 282.1
+    }
+  },
+  "burst_16_threads_mixed": {
+    "requests": 6000,
+    "threads": 16,
+    "seconds": 6.9,
+    "status_counts": {
+      "503": 5945,
+      "200": 55
+    }
+  },
+  "sustained_8_threads_dense_hybrid": {
+    "requests": 2000,
+    "threads": 8,
+    "seconds": 160.4,
+    "status_counts": {
+      "200": 1999,
+      "503": 1
+    }
+  }
+}

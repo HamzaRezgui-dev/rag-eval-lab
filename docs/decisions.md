@@ -764,3 +764,45 @@ Numbers marked "est." are estimates, not measurements.
   the last layer; runs made from a dirty tree say so.
 - both_hit@1 is 0 by construction (two gold paragraphs cannot fit in one slot); it is
   reported anyway for a uniform table.
+
+## ADR-036: ml-serve serves an explicitly chosen corpus; dense refuses a shared HNSW index
+- Date: 2026-12-06
+- Status: Accepted (M3, data-engineer)
+- Context: M1 served "the newest corpus" (`max(corpus.id)`). A second corpus in the same
+  database (ci next to dev2000, or a crashed half-loaded ingest) silently took over every
+  search. With dense search live, a second problem appears: the partial HNSW index is per
+  embedder (ADR-006) and the corpus filter is applied after the index scan, so two corpora
+  with the same embedder make the HNSW result list shorter than k, silently.
+- Options considered:
+  1. Keep `max(corpus.id)`. Pros: no config. Cons: wrong as soon as two corpora exist.
+  2. `SERVE_SUBSET` env: serve the `ready` corpus of that subset; when unset, exactly one
+     ready corpus must exist; zero or two is an error (503 `not_ready`, named in
+     `/health` as `corpus_none` / `corpus_ambiguous`). Dense and hybrid also require the
+     corpus's embedding set to be `ready` and to be the only set of that embedder
+     (`no_vectors` / `shared_index`). Pros: explicit, fails loudly, same rule as the eval
+     (one corpus per embedder for HNSW). Cons: one more env var.
+  3. pgvector 0.8 iterative index scans with the corpus filter inside the scan. Pros:
+     several corpora per embedder would work. Cons: changes the SQL the M2 ANN numbers
+     were measured with, and the scan cost becomes unbounded (`max_scan_tuples`).
+- Decision: Option 2. Resolution runs per request on the request's own connection, so a
+  re-ingest (new corpus id) is picked up at once and one request never mixes corpora.
+  Production keeps one corpus per release schema (ADR-022), so the rule always holds there.
+- Consequences: integration tests load two corpora (ci and a second copy as `full`) and
+  check fts/dense/hybrid, gold flags and health; `compare-fts` takes `--subset`.
+- Revisit when: several corpora must be searchable at once (then option 3, re-measured).
+
+## ADR-037: Live dense/hybrid parameters come from the evaluated config files
+- Date: 2026-12-06
+- Status: Accepted (M3, data-engineer)
+- Context: ef_search, RRF k, candidate depth and the lexeme cap decide the live ranking.
+  If they were separate env settings, the served ranking could drift from the evaluated one.
+- Options considered: (1) env vars with defaults; (2) ml-serve reads
+  `eval/configs/fts.json`, `dense-bge-hnsw.json` and `hybrid.json` (baked into the image)
+  and reports their config hashes in `/health` (`configs`).
+- Decision: Option 2. Served = evaluated, checkable by config hash against `eval_run`.
+- Consequences: changing a live parameter means changing a config file, which changes its
+  hash and requires a new eval run. The only request-time override is `candidates` for
+  hybrid (bounded 1..100 and >= k), kept for the plan's `/retrieve` contract.
+- Model files: in the dev/CI compose the bge files reach ml-serve through the `models`
+  volume, mounted read-only (filled by `fetch`, the only service with egress). Baking
+  them into the production image (ADR-025) stays an M5 build step.
