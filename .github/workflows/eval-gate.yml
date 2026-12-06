@@ -1,0 +1,166 @@
+name: eval gate
+
+# Retrieval regression gate (plan.md M3, ADR-038): ingest the committed `ci` fixture into
+# a fresh database, embed it with the pinned bge ONNX model, run fts, dense:bge and hybrid
+# with exact search, and compare with eval/baselines/ci.json. Exit codes of `ml eval gate`:
+# 0 pass, 1 regression or stale baseline, 2 setup error.
+#
+# Runs in the ml-cli image, through the same compose service and command as on the dev
+# machine (README), so CI runs exactly the gate's code path. The db has no published port
+# and `backend` is an internal network, so a venv on the runner could not reach it without
+# opening a port only in CI (decisions.md, M3 CI notes).
+#
+# Not a required check yet: ADR-038 asks for calibration on GitHub-hosted runners first.
+# Calibrate with Actions > eval gate > Run workflow (repeats: 3): three parallel jobs, each
+# on its own runner, each uploading its report.
+on:
+  # Everything the gate's result depends on: code, schema, fixture, configs, baseline.
+  pull_request:
+    paths:
+      - apps/ml/**
+      - db/**
+      - data/fixtures/ci/**
+      - eval/configs/**
+      - eval/baselines/**
+      - docker-compose.yml
+      - .github/workflows/eval-gate.yml
+      - .github/scripts/ensure-disk.sh
+  push:
+    branches: [main]
+    paths:
+      - apps/ml/**
+      - db/**
+      - data/fixtures/ci/**
+      - eval/configs/**
+      - eval/baselines/**
+      - docker-compose.yml
+      - .github/workflows/eval-gate.yml
+      - .github/scripts/ensure-disk.sh
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: "Gate runs in parallel (3 for the runner calibration of ADR-038)"
+        type: choice
+        options: ["3", "1"]
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Manual runs never cancel each other (calibration); PR/push runs cancel older ones.
+  group: eval-gate-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'auto' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  gate:
+    name: gate (${{ matrix.repeat }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        repeat: ${{ fromJSON(inputs.repeats == '3' && '[1, 2, 3]' || '[1]') }}
+    env:
+      CODE_VERSION: ${{ github.sha }}
+      REPORT_NAME: gate-runner-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.repeat }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate throwaway credentials for this run
+        # Masked before export: GITHUB_ENV values are printed in every later step's env dump.
+        run: |
+          for v in POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "$v=$value" >> "$GITHUB_ENV"
+          done
+      - name: Runner facts
+        # The runs record the CPU model themselves (host.cpu_model); the label says where.
+        # ml-cli runs as the runner's uid so it can write the report into the checkout.
+        run: |
+          lscpu | sed -n 's/^Model name: *//p' | head -n 1
+          nproc
+          {
+            echo "CLI_UID=$(id -u)"
+            echo "CLI_GID=$(id -g)"
+            echo "HOST_LABEL=GitHub runner ubuntu-24.04 (eval-gate.yml)"
+          } >> "$GITHUB_ENV"
+      - name: Disk space for about 5 GB of images
+        run: bash .github/scripts/ensure-disk.sh 10
+      - name: Build images (db, migrate, ml for fetch, ml-cli)
+        run: |
+          start=$(date +%s)
+          docker compose --profile tools build db migrate fetch ml-cli
+          echo "build seconds: $(( $(date +%s) - start ))"
+          df -h /
+      - name: Restore the pinned bge snapshot
+        # Same key and path as the ml-cli job in ci.yml, so either workflow fills it.
+        id: models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .models
+          key: models-bge-${{ hashFiles('apps/ml/src/rag_eval_ml/pins.py') }}
+      - name: Seed the models volume from the cache
+        if: steps.models.outputs.cache-hit == 'true'
+        run: |
+          docker compose --profile tools run --rm --no-deps -v "$PWD/.models:/seed:ro" \
+            --entrypoint sh fetch -c 'cp -R /seed/. /cache/'
+      - name: Fetch or verify the pinned bge files (size + sha256)
+        run: docker compose --profile tools run --rm fetch --what bge
+      - name: Keep the verified files for the cache
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .models
+          sudo chown 10001:10001 .models
+          docker compose --profile tools run --rm --no-deps -v "$PWD/.models:/out" \
+            --entrypoint sh fetch -c 'cp -R /cache/. /out/'
+          du -sh .models
+      - name: Start db and migrate (fresh volume)
+        # `up --wait` on the one-shot migrate itself exits 1 once it has exited (even with
+        # code 0), so db is waited for and migrate runs as a plain one-shot.
+        run: |
+          docker compose up -d --wait --wait-timeout 120 db
+          docker compose run --rm --no-deps migrate
+      - name: ml eval gate
+        # --no-deps: db and migrate are up; `run` must not recreate them (lessons.md, M1).
+        run: |
+          set +e
+          start=$(date +%s)
+          docker compose --profile tools run --rm --no-deps ml-cli eval gate \
+            --baseline /app/eval/baselines/ci.json --report-name "$REPORT_NAME"
+          code=$?
+          set -e
+          echo "gate seconds: $(( $(date +%s) - start )), exit code: $code"
+          case "$code" in
+            0) echo "gate passed" ;;
+            1) echo "::error title=eval gate::regression or stale baseline (exit 1); see the report" ;;
+            2) echo "::error title=eval gate::setup error (exit 2): model files, database or baseline" ;;
+            *) echo "::error title=eval gate::unexpected exit code $code" ;;
+          esac
+          exit "$code"
+      - name: Report in the job summary
+        if: always()
+        run: |
+          report="eval/reports/ci/$REPORT_NAME.md"
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No gate report (the gate did not get past setup)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: eval-gate-report-${{ matrix.repeat }}
+          path: |
+            eval/reports/ci/${{ env.REPORT_NAME }}.md
+            eval/reports/ci/${{ env.REPORT_NAME }}.json
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200 db migrate
+      - name: Teardown
+        if: always()
+        run: docker compose --profile tools down -v
