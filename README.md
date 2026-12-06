@@ -7,9 +7,8 @@ models (later milestones). Design: [`docs/plan.md`](docs/plan.md),
 [`docs/system-design.md`](docs/system-design.md),
 [`docs/threat-model.md`](docs/threat-model.md).
 
-**Status: milestone 2 of 6 (dense retrieval and the metrics core).** The live demo still
-serves Postgres FTS only; dense and hybrid search go live in M3 with the eval dashboard,
-generation in M4.
+**Status: milestone 3 of 6, retrieval side done.** ml-serve serves `fts`, `dense` and
+`hybrid`; the api, the search page and the eval dashboard follow in M3, generation in M4.
 
 ![Search for a HotpotQA question with the gold paragraph highlighted](docs/img/m1-search.png)
 
@@ -81,6 +80,42 @@ Reports land in `eval/reports/<subset>/` (raw JSON of every step of the 2026-12-
 included). Times on the dev machine: ingest 15 s, bge embedding 6 min, granite 11 min,
 one eval run 30 s (HNSW) to 4.5 min (FTS); see `docs/lessons.md` for the spread.
 `ml-cli` is a 3.1 GB torch image for the dev machine and CI only; it is never deployed.
+
+## What M3 adds (retrieval side): live dense, hybrid, a reranker and a CI gate
+
+- **ml-serve** loads the pinned bge ONNX model (the same file as the eval) and serves
+  `dense` (HNSW, ef_search 200) and `hybrid` (RRF k 60 over the FTS and dense top 50).
+  Their parameters are read from the evaluated config files, so the live ranking is the
+  measured one. It serves an explicitly chosen corpus (`SERVE_SUBSET`) and is not ready
+  until the model, the database and the corpus are.
+  Measured with a 512 MB limit, no swap, one core: peak RSS 297 MiB, 0 OOM kills under
+  burst load; dense p50 18 ms per query (embedding 12.5 ms), fts 100 ms, hybrid 120 ms
+  ([`serve-memory.json`](eval/reports/dev2000/serve-memory.json)).
+- **Hybrid is worse than dense here.** On all of dev2000, RRF over Postgres FTS and
+  dense:bge gives both_hit@10 0.581 vs 0.731 for dense alone, MRR 0.682 vs 0.921: the
+  lexical side is too weak (MRR 0.21) for equal-weight fusion (ADR-009 amendment). The
+  recommended default live config is `dense`.
+- **A cross-encoder reranker** (granite-embedding-reranker-english-r2, offline only) on the
+  fused top 20 beats dense alone on a fixed 500-question dev2000 sample: both_hit@5 0.704
+  vs 0.640, MRR 0.959 vs 0.929 (39 questions better, 7 worse at both_hit@5). At k = 10 it
+  is level (0.724 vs 0.712, not significant). It costs about 5 s per question on 16
+  threads of the dev machine, so it is never live (ADR-027, ADR-039;
+  [`sample500/summary.md`](eval/reports/dev2000/sample500/summary.md)).
+- **CI regression gate**: `ml eval gate` ingests the committed `ci` fixture, runs fts,
+  dense:bge and hybrid with exact search and fails if a gated metric drops by more than
+  one question's worth in any question group (ADR-038). Deliberately dropping the title
+  prefix or the bge query instruction makes it fail; the restored code passes
+  ([`eval/reports/ci/`](eval/reports/ci/)). Both regressions fail by a small margin on
+  this small subset (lessons.md).
+
+```sh
+# the bge files must be in the models volume for dense/hybrid
+docker compose --profile tools run --rm fetch --what bge
+# regression gate on the ci fixture (fresh database)
+docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /app/eval/baselines/ci.json
+# rerank sweep on the fixed 500-question sample (reranker files: fetch --what reranker)
+docker compose --profile tools run --rm --no-deps ml-cli eval retrieval --config hybrid-rerank-n20 --subset dev2000 --sample 500
+```
 
 ## Architecture (M1)
 

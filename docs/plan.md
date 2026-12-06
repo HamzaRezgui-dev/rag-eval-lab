@@ -743,8 +743,10 @@ Hamza approved the build with these defaults (open questions above are resolved 
   files (ADR-037); the bge files reach ml-serve through the read-only `models` volume in
   the dev compose (baking into the prod image stays M5). `/retrieve` is backward
   compatible: new timing keys and a 503 `not_ready`. `hybrid_rerank` with the granite
-  reranker runs in ml-cli only; its top N is not chosen yet: the reranker measured 4.0
-  pairs/s on this machine, so the sweep moves to a fixed 500-question sample (lessons.md). `ml eval gate` and
+  reranker runs in ml-cli only; top N = 20, chosen on a fixed 500-question dev2000
+  sample (ADR-039; the reranker does about 4 pairs/s here, lessons.md). On dev2000,
+  `hybrid` (RRF) is worse than `dense` alone (ADR-009 amendment), so `dense` is the
+  recommended default live config. `ml eval gate` and
   `eval/baselines/ci.json` with a per-group tolerance of one question (ADR-038). The
   dashboard read queries are in `apps/ml/tests/contract/runs_queries.sql`.
 - 2026-12-06, backend-dev (M3, api part): `/api/runs*` on top of the shared read queries

@@ -48,6 +48,7 @@ and settings (threads, context size, k).
 | 2026-12-06 | dev machine | ci gate (ingest + embed + 3 exact runs), fresh database | 152 s at 1 ONNX thread, 91 s at 4, 99 s at 16 (machine shared with a rerank eval); vectors and metrics identical at 1/4/16 threads | [`calib-threads-*.md`](../eval/reports/ci/) | dba9714 |
 | 2026-12-06 | dev machine (8 cores / 16 threads) | granite reranker r2 throughput, 200 real pairs (hybrid top 20 of 10 dev2000 questions; pair tokens p50 201, mean 245, max 1,922) | before: 2.1 pairs/s (batch 16 in rank order, max_length 1,124, 16 threads); after: 4.0 pairs/s at 16 and at 8 threads (length-sorted batches <= 16 pairs and <= 4,096 padded tokens, max_length 512). Uniform 103-token pairs: 14.7 pairs/s (16 threads), 3.8 (1 thread). torch matmul 570 GFLOPS at 16 threads | `rerank_probe*.py` in the session scratchpad (raw JSON quoted here) | dba9714 -> fix |
 | 2026-12-06 | dev machine, fresh volume | dev2000 eval runs at 5c03c33 (wall time) | fts 281 s; dense:bge hnsw 39 s, exact 85 s; dense:granite hnsw 39 s; hybrid hnsw 291 s and 296 s (repeat), hybrid exact 330 s; per-query p50: fts 109 ms, dense 3.1 to 3.6 ms (hnsw) / 28 ms (exact), hybrid 113 to 116 ms (hnsw) / 135 ms (exact). `full` not run (skipped on request) | [`summary.md`](../eval/reports/dev2000/summary.md), `eval-m3-*.json` | 5c03c33 |
+| 2026-12-06 | dev machine, fresh volume (project m3r), code a0ff69f | dev2000/sample500 runs (500 questions, seed `rag-eval-lab-v1:sample`) | fts 90 s; dense:bge hnsw 30 s, exact 41 s; hybrid 93 s; hybrid_rerank N=10 1,552 s (rerank p50 2.82 s/question), N=20 2,640 s (4.91 s/question, about 4.1 pairs/s); ranx check pass on all | [`sample500/summary.md`](../eval/reports/dev2000/sample500/summary.md) | a0ff69f |
 
 ## Entries
 
@@ -573,3 +574,18 @@ and settings (threads, context size, k).
   rule failing. Each test now closes its apps.
 - Lesson: when two services must agree on a rule, share the rule's text and its inputs
   (one env variable), and test the agreement, not just each side.
+
+### 2026-12-06: the reranker rescues hybrid, and only then beats dense
+- Milestone: M3 (ADR-039)
+- What happened: on the fixed 500-question sample, reranking the fused top 20 with the
+  granite cross-encoder lifts hybrid from both_hit@5 0.332 to 0.704 and MRR 0.701 to
+  0.959, above dense:bge alone (0.640 / 0.929). Reranking only the top 10 does not:
+  N=10 cannot change any @10 metric (both_hit@10 stays at hybrid's 0.574) and its
+  both_hit@5 (0.564) stays below dense.
+- Why: RRF's top 10 is polluted by FTS hits (lessons above), so the gold paragraphs often
+  sit at ranks 11 to 20 of the fused list; only a reranking window that reaches them can
+  bring them back. Per question, against dense: both_hit@5 39 better / 7 worse
+  (p = 1.8e-6), both_hit@10 14 / 8 (p = 0.29). The gain is at the top of the list.
+- Not concluded: whether hybrid helps at all. The cross-encoder might do as well on
+  dense:bge's own top 20 (not run). Measured on 500 questions only; the full-dev2000
+  run of N=20 would take about 2.8 h and was not done.

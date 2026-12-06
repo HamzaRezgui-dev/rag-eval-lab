@@ -905,3 +905,46 @@ Numbers marked "est." are estimates, not measurements.
   failures are the interesting ones. `missed=all` in the URL means no filter.
 - Component tests: Testing Library + jsdom (dev only). A test reads `globals.css` and
   checks WCAG AA contrast for every text/background pair in use.
+
+## ADR-039: hybrid_rerank reranks the top 20 (measured on a 500-question dev2000 sample)
+- Date: 2026-12-06
+- Status: Accepted (M3, data-engineer; offline config only, ADR-027)
+- Context: plan.md M3 asks for the rerank depth N "chosen by measurement on dev2000",
+  starting at 20. The granite reranker r2 does about 4 pairs/s on the dev machine
+  (lessons.md), so a sweep over the full 2,000 questions would take hours per N. Hamza
+  chose: N in {10, 20} on a fixed sample, about one hour of reranking.
+- Sample: 500 dev2000 questions (400 bridge, 100 comparison), stratified and selected by
+  sha256 of `rag-eval-lab-v1:sample` + question id (`ml eval retrieval --sample 500`,
+  stored as subset `dev2000/sample500`). Every config below ran on the same 500 questions,
+  code version a0ff69f, dev machine (AMD Ryzen 7 7700, 16 threads). Report:
+  `eval/reports/dev2000/sample500/summary.md`.
+- Measured (overall, n = 500; dense and hybrid with HNSW ef_search 200):
+
+  | config | both_hit@2 | both_hit@5 | both_hit@10 | recall@10 | MRR | nDCG@10 | rerank s/question (p50) |
+  |---|---|---|---|---|---|---|---|
+  | fts | 0.0060 | 0.0460 | 0.1020 | 0.2920 | 0.2141 | 0.1851 | |
+  | dense:bge | 0.4460 | 0.6400 | 0.7120 | 0.8480 | 0.9289 | 0.8189 | |
+  | hybrid (RRF) | 0.1240 | 0.3320 | 0.5740 | 0.7670 | 0.7008 | 0.6209 | |
+  | hybrid_rerank N=10 | 0.4760 | 0.5640 | 0.5740 | 0.7670 | 0.9384 | 0.7905 | 2.8 |
+  | hybrid_rerank N=20 | 0.5660 | 0.7040 | 0.7240 | 0.8550 | 0.9594 | 0.8557 | 4.9 |
+
+  Bridge (n = 400) both_hit@5: dense 0.5625, N=10 0.4975, N=20 0.6350; both_hit@10:
+  0.6500, 0.5100, 0.6600. Comparison (n = 100) both_hit@5: 0.9500, 0.8300, 0.9800.
+- Options considered:
+  1. N=10: reorders only the fused top 10, so every @10 metric equals hybrid's (both_hit@10
+     0.574) and both_hit@5 stays below dense alone. Rejected.
+  2. N=20: best on every overall metric in the table, and the only config that beats
+     dense:bge alone. Paired per question against dense:bge (exact two-sided sign test):
+     both_hit@2 80 better / 20 worse (p = 1.1e-9), both_hit@5 39 / 7 (p = 1.8e-6), hit@1
+     33 / 12 (p = 0.0025); both_hit@10 14 / 8 (p = 0.29, not significant).
+  3. N=50: not measured (about 2.5x the cost of N=20 per question).
+- Decision: N=20 (`eval/configs/hybrid-rerank-n20.json`, config name `hybrid_rerank`).
+- Why: it is the only reranked depth that improves on dense:bge, and the gain is clear
+  at the top of the list (k <= 5), which is what a generator with k_gen 3 sees (ADR-026).
+  At k = 10 it is level with dense.
+- Consequences: the gain comes from the reranker reordering a candidate list that RRF had
+  made worse than dense; reranking dense:bge's own top 20 might do as well or better and
+  is the obvious next experiment (not run). Cost on this machine: 4.9 s per question on
+  16 threads, so it stays offline (ADR-027). The full-dev2000 run of N=20 (about 2.8 h)
+  was not done; the Eval lab shows the sample runs, labelled `dev2000/sample500`.
+- Revisit when: N=50 or dense-then-rerank is measured on the same sample.

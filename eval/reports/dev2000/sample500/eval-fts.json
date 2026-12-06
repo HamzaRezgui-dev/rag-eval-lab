@@ -1,0 +1,37 @@
+{
+  "config": "fts",
+  "event": "eval_done",
+  "overall": {
+    "both_hit@10": 0.102,
+    "both_hit@2": 0.006,
+    "both_hit@20": 0.202,
+    "both_hit@5": 0.046,
+    "hit@1": 0.088,
+    "hit@10": 0.482,
+    "hit@2": 0.172,
+    "hit@20": 0.668,
+    "hit@5": 0.334,
+    "mrr": 0.2141,
+    "n": 500,
+    "ndcg@10": 0.1851,
+    "recall@1": 0.044,
+    "recall@10": 0.292,
+    "recall@2": 0.089,
+    "recall@20": 0.435,
+    "recall@5": 0.19
+  },
+  "ranx_check": {
+    "max_abs_diff": 0.0,
+    "n_questions": 500,
+    "n_values": 6000,
+    "ranx_version": "0.3.21",
+    "status": "pass",
+    "tolerance": 1e-09
+  },
+  "rebuilt_index": [],
+  "run_id": "fcaf1770-a6dc-45fa-9397-343221c9ee30",
+  "run_key": "21cf4155162946cc29b511962be44f6584838960f762b366a9b186537d124792",
+  "same_run_key": [],
+  "search_mode": "fts",
+  "subset": "dev2000"
+}

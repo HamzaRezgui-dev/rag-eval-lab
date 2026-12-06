@@ -1,0 +1,37 @@
+{
+  "config": "hybrid_rerank",
+  "event": "eval_done",
+  "overall": {
+    "both_hit@10": 0.574,
+    "both_hit@2": 0.476,
+    "both_hit@20": 0.728,
+    "both_hit@5": 0.564,
+    "hit@1": 0.916,
+    "hit@10": 0.96,
+    "hit@2": 0.952,
+    "hit@20": 0.986,
+    "hit@5": 0.96,
+    "mrr": 0.9384,
+    "n": 500,
+    "ndcg@10": 0.7905,
+    "recall@1": 0.458,
+    "recall@10": 0.767,
+    "recall@2": 0.714,
+    "recall@20": 0.857,
+    "recall@5": 0.762
+  },
+  "ranx_check": {
+    "max_abs_diff": 0.0,
+    "n_questions": 500,
+    "n_values": 6000,
+    "ranx_version": "0.3.21",
+    "status": "pass",
+    "tolerance": 1e-09
+  },
+  "rebuilt_index": [],
+  "run_id": "60b1b48f-2e22-460d-8e96-28edc3c022aa",
+  "run_key": "16901b2e526b170696d5f95316188bcfd4414f8d922066e8429a0d3989db25c5",
+  "same_run_key": [],
+  "search_mode": "hnsw",
+  "subset": "dev2000"
+}
