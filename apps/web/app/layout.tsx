@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { Nav } from '@/components/Nav';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -15,14 +16,21 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body>
+        <a className="skip" href="#main">
+          Skip to content
+        </a>
         <header className="top">
-          <h1>rag-eval-lab</h1>
-          <p>
-            Multi-hop retrieval over HotpotQA. Milestone 1: Postgres full-text search (lexical,
-            BM25-like but not BM25).
-          </p>
+          <div className="brand">
+            <h1>rag-eval-lab</h1>
+            <p>
+              Multi-hop retrieval over HotpotQA, measured with stored and reproducible eval runs.
+              Open-weight models on a CPU-only box: Postgres full-text search, dense (bge-small,
+              ONNX) and hybrid (RRF) live.
+            </p>
+          </div>
+          <Nav />
         </header>
-        <main>{children}</main>
+        <main id="main">{children}</main>
         <footer className="footer" data-testid="attribution">
           Questions and paragraphs from HotpotQA (Yang et al., 2018), licensed{' '}
           <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">
