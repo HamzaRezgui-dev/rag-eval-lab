@@ -264,10 +264,12 @@ def cmd_eval_ann(args: argparse.Namespace) -> int:
 
 def cmd_eval_summary(args: argparse.Namespace) -> int:
     from rag_eval_ml.eval.report import summary_md
+    from rag_eval_ml.eval.runner import sample_label
 
+    label = sample_label(args.subset, args.sample or None)
     with _connect(autocommit=True) as conn:
-        text = summary_md(conn, args.subset)
-    _write_report(args, f"{args.subset}/summary.md", text)
+        text = summary_md(conn, label)
+    _write_report(args, f"{label}/summary.md", text)
     return 0
 
 
@@ -462,6 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     eva.set_defaults(func=cmd_eval_ann)
     evs = evsub.add_parser("summary", help="latest complete run per config")
     evs.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    evs.add_argument("--sample", type=int, default=0, help="runs made with --sample N")
     evs.add_argument("--report-dir", default=None)
     evs.set_defaults(func=cmd_eval_summary)
 
