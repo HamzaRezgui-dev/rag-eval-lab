@@ -1,138 +1,160 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { errorMessage } from '@/lib/text';
-import type { ApiErrorBody, QuestionDetail, QuestionItem, SearchResponse } from '@/lib/types';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, isAbort } from '@/lib/api';
+import { scoreKind } from '@/lib/metrics';
+import { DEFAULT_CONFIG, QUESTION_ID, SEARCH_KS } from '@/lib/params';
+import type { LiveConfig, QuestionDetail, SearchResponse } from '@/lib/types';
+import { ErrorNotice } from './ErrorNotice';
 import { Passage } from './Passage';
+import { Timings } from './Timings';
 
 type TypeFilter = '' | 'bridge' | 'comparison';
 
-const QUESTION_ID = /^[0-9a-f]{24}$/;
-
-/** Shareable links carry a HotpotQA question id only, never free text (PRIV-2). */
-function setQidInUrl(id: string | null) {
+/** Shareable links carry a HotpotQA question id and the config, never free text (PRIV-2). */
+function syncUrl(id: string | null, config: LiveConfig) {
   const url = new URL(window.location.href);
-  url.search = id ? `?qid=${id}` : '';
+  const qs = new URLSearchParams();
+  if (id) qs.set('qid', id);
+  if (config !== DEFAULT_CONFIG) qs.set('config', config);
+  url.search = qs.toString();
   window.history.replaceState(null, '', url);
 }
 
-const CONFIGS = [
+// Live configs first (dense is the default: it beats hybrid on the stored dev2000 runs,
+// ADR-009 amendment). Offline-only configs are listed but disabled (ADR-027).
+const CONFIGS: { value: string; label: string; live: boolean }[] = [
+  { value: 'dense', label: 'Dense (bge-small)', live: true },
+  { value: 'hybrid', label: 'Hybrid (RRF of FTS + dense)', live: true },
   { value: 'fts', label: 'Postgres FTS (lexical)', live: true },
-  { value: 'dense', label: 'Dense (bge-small), coming in M3', live: false },
-  { value: 'hybrid', label: 'Hybrid (RRF), coming in M3', live: false },
+  { value: 'hybrid_rerank', label: 'Hybrid + reranker: evaluated offline only', live: false },
+  { value: 'dense:granite', label: 'Dense (granite): evaluated offline only', live: false },
 ];
 
-async function readError(res: Response): Promise<string> {
-  const body = (await res.json().catch(() => ({}))) as Partial<ApiErrorBody>;
-  return errorMessage(res.status, body.code ?? '', res.headers.get('retry-after'));
+interface Props {
+  initialConfig?: LiveConfig;
+  initialK?: number;
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error(await readError(res));
-  return (await res.json()) as T;
-}
-
-export function SearchApp() {
+export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = 10 }: Props) {
   const [question, setQuestion] = useState('');
-  const [config, setConfig] = useState('fts');
-  const [k, setK] = useState(10);
+  const [config, setConfig] = useState<LiveConfig>(initialConfig);
+  const [k, setK] = useState(initialK);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('');
   const [picked, setPicked] = useState<QuestionDetail | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
   const [response, setResponse] = useState<SearchResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
+  const inflight = useRef<AbortController | null>(null);
+  const last = useRef<{ text: string; questionId?: string } | null>(null);
 
-  async function runSearch(text: string, questionId?: string) {
+  async function runSearch(text: string, questionId?: string, cfg = config, kk = k) {
+    inflight.current?.abort();
+    const ctrl = new AbortController();
+    inflight.current = ctrl;
+    last.current = { text, questionId };
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/search', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ question: text, config, k, ...(questionId ? { questionId } : {}) }),
-      });
-      if (!res.ok) {
-        setResponse(null);
-        setError(await readError(res));
-        return;
-      }
-      setResponse((await res.json()) as SearchResponse);
-    } catch {
-      setError('Network error. Retry shortly.');
+      const res = await api.search(
+        { question: text, config: cfg, k: kk, ...(questionId ? { questionId } : {}) },
+        ctrl.signal,
+      );
+      setResponse(res);
+    } catch (err) {
+      if (isAbort(err)) return;
+      setResponse(null);
+      setError(err);
     } finally {
-      setLoading(false);
+      if (inflight.current === ctrl) setLoading(false);
     }
   }
 
+  const pickedMatches = picked !== null && picked.text === question;
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    await runSearch(question, picked?.text === question ? picked.id : undefined);
+    await runSearch(question, pickedMatches ? picked.id : undefined);
   }
 
-  async function loadQuestion(id: string) {
-    await applyQuestion(await getJson<QuestionDetail>(`/api/questions/${id}`));
-  }
-
-  async function applyQuestion(detail: QuestionDetail) {
+  async function applyQuestion(detail: QuestionDetail, cfg = config) {
     setPicked(detail);
     setQuestion(detail.text);
-    setQidInUrl(detail.id);
-    await runSearch(detail.text, detail.id);
+    syncUrl(detail.id, cfg);
+    await runSearch(detail.text, detail.id, cfg);
   }
 
   async function onRandom() {
     setError(null);
     setShowAnswer(false);
     try {
-      const qs = new URLSearchParams({ random: 'true' });
-      if (typeFilter) qs.set('type', typeFilter);
-      const page = await getJson<{ items: QuestionItem[] }>(`/api/questions?${qs.toString()}`);
+      const page = await api.questions({
+        random: true,
+        ...(typeFilter ? { type: typeFilter } : {}),
+      });
       const item = page.items[0];
       if (!item) {
         setError('No questions loaded yet. Run the ingest command first.');
         return;
       }
-      await loadQuestion(item.id);
+      await applyQuestion(await api.question(item.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Request failed.');
+      setError(err);
     }
   }
 
   function onQuestionChange(value: string) {
     setQuestion(value);
-    if (picked && value !== picked.text) setQidInUrl(null);
+    if (picked && value !== picked.text) syncUrl(null, config);
   }
 
-  // Deep link: /?qid=<HotpotQA id> loads that question on first render.
+  function onConfigChange(value: LiveConfig) {
+    setConfig(value);
+    syncUrl(pickedMatches ? picked.id : null, value);
+    // Re-run the current search so configs can be compared on the same question.
+    if (response && last.current) void runSearch(last.current.text, last.current.questionId, value);
+  }
+
+  function onKChange(value: number) {
+    setK(value);
+    if (response && last.current) {
+      void runSearch(last.current.text, last.current.questionId, config, value);
+    }
+  }
+
+  function onRetry() {
+    if (last.current) void runSearch(last.current.text, last.current.questionId);
+  }
+
+  // Deep link: /?qid=<HotpotQA id>[&config=...] loads that question on first render.
   useEffect(() => {
     const qid = new URLSearchParams(window.location.search).get('qid');
     if (!qid || !QUESTION_ID.test(qid)) return;
     let cancelled = false;
-    getJson<QuestionDetail>(`/api/questions/${qid}`).then(
+    api.question(qid).then(
       (detail) => {
         if (!cancelled) void applyQuestion(detail);
       },
       (err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Request failed.');
+        if (!cancelled) setError(err);
       },
     );
     return () => {
       cancelled = true;
+      inflight.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
 
-  const goldIds = new Set(
-    picked && picked.text === question ? picked.gold.map((g) => g.chunkId) : [],
-  );
+  const goldIds = new Set(pickedMatches ? picked.gold.map((g) => g.chunkId) : []);
   const found = new Set(response?.results.filter((r) => r.gold?.isGold).map((r) => r.chunkId));
-  const missing =
-    picked && picked.text === question ? picked.gold.filter((g) => !found.has(g.chunkId)) : [];
+  const missing = pickedMatches ? picked.gold.filter((g) => !found.has(g.chunkId)) : [];
+  const scoreLabel = response ? scoreKind(response.config) : '';
 
   return (
     <div className="app">
+      <h2 className="sr-only">Search</h2>
       <form className="search" onSubmit={onSubmit} aria-label="Search">
         <label htmlFor="question" className="sr-only">
           Question
@@ -149,7 +171,12 @@ export function SearchApp() {
         <div className="controls">
           <label>
             Retrieval
-            <select value={config} onChange={(e) => setConfig(e.target.value)} data-testid="config">
+            <select
+              value={config}
+              onChange={(e) => onConfigChange(e.target.value as LiveConfig)}
+              data-testid="config"
+              aria-describedby="config-help"
+            >
               {CONFIGS.map((c) => (
                 <option key={c.value} value={c.value} disabled={!c.live}>
                   {c.label}
@@ -159,8 +186,8 @@ export function SearchApp() {
           </label>
           <label>
             k
-            <select value={k} onChange={(e) => setK(Number(e.target.value))} data-testid="k">
-              {[5, 10, 20].map((n) => (
+            <select value={k} onChange={(e) => onKChange(Number(e.target.value))} data-testid="k">
+              {SEARCH_KS.map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
@@ -169,6 +196,7 @@ export function SearchApp() {
           </label>
           <button
             type="submit"
+            className="primary"
             disabled={loading || question.trim().length < 3}
             data-testid="search"
           >
@@ -191,16 +219,17 @@ export function SearchApp() {
             Random HotpotQA question
           </button>
         </div>
+        <p id="config-help" className="hint">
+          Dense is the default: it ranks gold paragraphs higher than hybrid in the stored evaluation
+          runs (see the Eval lab). Reranking and the granite embedder are evaluated offline only:
+          too expensive for this 4-core CPU.
+        </p>
       </form>
 
-      {error && (
-        <p className="error" role="alert" data-testid="error">
-          {error}
-        </p>
-      )}
+      {error !== null && <ErrorNotice error={error} onRetry={onRetry} />}
 
-      {picked && picked.text === question && (
-        <section className="picked" data-testid="picked">
+      {pickedMatches && (
+        <section className="picked" data-testid="picked" aria-label="Picked question">
           <span className="badge">{picked.type}</span> HotpotQA question <code>{picked.id}</code>.
           Gold paragraphs:{' '}
           {picked.gold.map((g, i) => (
@@ -210,7 +239,12 @@ export function SearchApp() {
             </span>
           ))}
           .{' '}
-          <button type="button" className="link" onClick={() => setShowAnswer((v) => !v)}>
+          <button
+            type="button"
+            className="link"
+            aria-expanded={showAnswer}
+            onClick={() => setShowAnswer((v) => !v)}
+          >
             {showAnswer ? 'Hide' : 'Show'} gold answer
           </button>
           {showAnswer && <span data-testid="gold-answer"> {picked.answer}</span>}
@@ -218,10 +252,9 @@ export function SearchApp() {
       )}
 
       {response && (
-        <section aria-label="Results">
+        <section aria-label="Results" aria-busy={loading}>
           <p className="meta" data-testid="meta">
-            {response.results.length} paragraphs, config <code>{response.config}</code>, FTS{' '}
-            {response.timingsMs.fts ?? '-'} ms, total {response.timingsMs.total ?? '-'} ms
+            {response.results.length} paragraphs, config <code>{response.config}</code>
             {goldIds.size > 0 && (
               <>
                 {' '}
@@ -229,6 +262,7 @@ export function SearchApp() {
               </>
             )}
           </p>
+          <Timings timings={response.timingsMs} />
           {missing.length > 0 && (
             <p className="missing" data-testid="missing-gold">
               Not in the top {response.k}: {missing.map((g) => g.title).join(', ')}
@@ -237,11 +271,17 @@ export function SearchApp() {
           {response.results.length === 0 ? (
             <p data-testid="no-results">No paragraph matches these words.</p>
           ) : (
-            <ol className="results">
-              {response.results.map((r) => (
-                <Passage key={r.chunkId} result={r} />
-              ))}
-            </ol>
+            <>
+              <p className="hint" data-testid="score-note">
+                Score: {scoreLabel}. Each config scores on its own scale; only the order is
+                comparable across configs.
+              </p>
+              <ol className="results">
+                {response.results.map((r) => (
+                  <Passage key={r.chunkId} result={r} scoreLabel={scoreLabel} />
+                ))}
+              </ol>
+            </>
           )}
         </section>
       )}

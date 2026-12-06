@@ -2,7 +2,13 @@ import { sentenceSegments, wikipediaUrl } from '@/lib/text';
 import type { SearchResult } from '@/lib/types';
 
 /** One retrieved paragraph. Text only: React escapes every string (XSS-1). */
-export function Passage({ result }: { result: SearchResult }) {
+export function Passage({
+  result,
+  scoreLabel = 'score',
+}: {
+  result: SearchResult;
+  scoreLabel?: string;
+}) {
   const isGold = result.gold?.isGold === true;
   const segments = sentenceSegments(result.sentences, result.gold?.sentIds);
   return (
@@ -23,7 +29,8 @@ export function Passage({ result }: { result: SearchResult }) {
             gold
           </span>
         )}
-        <span className="score" title="ts_rank_cd score">
+        <span className="score">
+          <span className="sr-only">{scoreLabel} </span>
           {result.score.toFixed(3)}
         </span>
       </div>

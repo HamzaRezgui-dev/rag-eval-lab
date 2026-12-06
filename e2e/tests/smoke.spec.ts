@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 
 // Known ci-fixture question (see apps/ml/tests/integration/test_ingest_fts.py):
 // FTS ranks "Jean-Pierre Jeunet" (gold) at 2 and misses "Delmer Daves" (gold).
+// These journeys pin config fts: the default (dense) needs the bge model and embeddings,
+// which this CI stack does not fetch.
 const QID = '5adde3a45542997545bbbdc2';
 
 test('home page renders with attribution and security headers', async ({ page }) => {
@@ -17,7 +19,7 @@ test('home page renders with attribution and security headers', async ({ page })
 });
 
 test('a dataset question shows gold paragraphs highlighted', async ({ page }) => {
-  await page.goto(`/?qid=${QID}`);
+  await page.goto(`/?qid=${QID}&config=fts`);
   await expect(page.getByTestId('picked')).toContainText('Jean-Pierre Jeunet');
   const gold = page.locator('[data-testid="result"][data-gold="true"]');
   await expect(gold).toHaveCount(1);
@@ -30,15 +32,17 @@ test('a dataset question shows gold paragraphs highlighted', async ({ page }) =>
 
 test('random question button runs a search', async ({ page }) => {
   await page.goto('/');
+  await page.getByTestId('config').selectOption('fts');
   await page.getByTestId('type-filter').selectOption('comparison');
   await page.getByTestId('random').click();
   await expect(page.getByTestId('picked')).toContainText('comparison');
   await expect(page.getByTestId('result').first()).toBeVisible();
-  expect(page.url()).toMatch(/\?qid=[0-9a-f]{24}$/);
+  expect(page.url()).toMatch(/\?qid=[0-9a-f]{24}&config=fts$/);
 });
 
 test('free-text search works and the question never lands in the URL', async ({ page }) => {
   await page.goto('/');
+  await page.getByTestId('config').selectOption('fts');
   const q = 'Which film director was born in San Francisco?';
   await page.getByTestId('question-input').fill(q);
   await page.getByTestId('search').click();
