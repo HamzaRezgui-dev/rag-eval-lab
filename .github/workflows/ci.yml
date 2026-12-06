@@ -173,10 +173,15 @@ jobs:
       - run: npm run build
 
   e2e:
-    # Full stack from a clean checkout, ingest, then Playwright in its pinned image.
+    # Full stack from a clean checkout: bge files, ingest and embed of the ci fixture, so
+    # the default search config (dense) works end to end; then Playwright in its pinned image.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     needs: [test-ml, test-api, test-web]
+    env:
+      # ml and api serve this corpus (ADR-036); the int tests add a second one (`full`).
+      SERVE_SUBSET: ci
+      CODE_VERSION: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -189,39 +194,86 @@ jobs:
             echo "::add-mask::$value"
             echo "$v=$value" >> "$GITHUB_ENV"
           done
+          # ml-cli runs as the runner's uid (it can write reports into the checkout).
+          echo "CLI_UID=$(id -u)" >> "$GITHUB_ENV"
+          echo "CLI_GID=$(id -g)" >> "$GITHUB_ENV"
+      - name: Disk space for about 9 GB of images (stack, ml-cli, Playwright)
+        run: bash .github/scripts/ensure-disk.sh 14
+      - name: Build images (stack, ml-cli and Playwright in parallel)
+        run: |
+          start=$(date +%s)
+          docker compose --profile tools --profile e2e build db migrate ml api web ml-cli e2e
+          echo "build seconds: $(( $(date +%s) - start ))"
+          df -h /
+      - name: Restore the pinned bge snapshot
+        # Same key and path as the ml-cli job, so whichever job runs first fills it.
+        id: models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .models
+          key: models-bge-${{ hashFiles('apps/ml/src/rag_eval_ml/pins.py') }}
+      - name: Seed the models volume from the cache
+        if: steps.models.outputs.cache-hit == 'true'
+        run: |
+          docker compose --profile tools run --rm --no-deps -v "$PWD/.models:/seed:ro" \
+            --entrypoint sh fetch -c 'cp -R /seed/. /cache/'
+      - name: Fetch or verify the pinned bge files (size + sha256)
+        # Before `up`: ml-serve loads (and sha256-checks) the model at startup.
+        run: docker compose --profile tools run --rm fetch --what bge
+      - name: Keep the verified files for the cache
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .models
+          sudo chown 10001:10001 .models
+          docker compose --profile tools run --rm --no-deps -v "$PWD/.models:/out" \
+            --entrypoint sh fetch -c 'cp -R /cache/. /out/'
       - name: Start stack
-        run: docker compose up -d --build --wait --wait-timeout 180
+        run: docker compose up -d --wait --wait-timeout 180
       - name: Ingest ci fixture
         # --no-deps: the stack is already up and migrated. Without it, Compose 2.38 (runner)
         # recreated db and migrate here, which killed ml's pooled connection (lessons.md).
         run: docker compose run --rm --no-deps ops ingest --subset ci
+      - name: Embed ci fixture (bge, ONNX; ml-cli as ops)
+        run: |
+          start=$(date +%s)
+          docker compose --profile tools run --rm --no-deps ml-cli embed --embedder bge --subset ci
+          echo "embed seconds: $(( $(date +%s) - start ))"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: apps/api/package-lock.json
-      - name: api integration tests (real repository SQL as api_ro)
+      - name: api integration tests (real repository SQL as api_ro; test runs seeded as ops)
         # npm ci on the runner (the backend network has no internet), then Jest runs in
-        # the pinned Node image attached to the internal network, next to db.
+        # the pinned Node image attached to the internal network, next to db. The seeded
+        # suites (runs, served corpus) skip without SEED_PGUSER, so a skip fails the step.
         run: |
           (cd apps/api && npm ci)
+          mkdir -p "$RUNNER_TEMP/api-int"
           docker run --rm --network rag-eval-lab_backend \
             -e PGHOST=db -e PGDATABASE=rag -e PGUSER=api_ro -e PGPASSWORD="$API_RO_PASSWORD" \
-            -v "$PWD/apps/api:/app" -w /app "$NODE_IMAGE" \
-            npx jest --config test/jest-int.config.js
+            -e SEED_PGUSER=ops -e SEED_PGPASSWORD="$OPS_PASSWORD" \
+            -v "$PWD/apps/api:/app" -v "$RUNNER_TEMP/api-int:/results" -w /app "$NODE_IMAGE" \
+            npx jest --config test/jest-int.config.js --json --outputFile=/results/int.json
+          node .github/scripts/jest-no-skips.mjs "$RUNNER_TEMP/api-int/int.json"
       - name: Health checks
+        # ml readiness: db, bge model loaded and sha256-checked, served corpus (ci) ready.
         run: |
           curl -fsS http://127.0.0.1:3000/healthz
           curl -fsS http://127.0.0.1:3000/api/health
           docker compose exec -T api node -e "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1))"
-          docker compose exec -T ml python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"
+          docker compose exec -T ml python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/health').read().decode())"
+      - name: Dense search through web (the default config, end to end)
+        # A ci question with known gold paragraphs: dense must return k results with
+        # embedding timings and find at least one gold paragraph. Playwright pins fts.
+        run: node .github/scripts/dense-smoke.mjs http://127.0.0.1:3000
       - name: Only web publishes a port
         run: |
           published="$(docker compose config --format json | jq -c '[.services | to_entries[] | select(.value.ports) | .key] | sort')"
           echo "services publishing ports: $published"
           test "$published" = '["web"]'
       - name: Playwright
-        run: docker compose --profile e2e run --name e2e-run --build e2e
+        run: docker compose --profile e2e run --name e2e-run e2e
         env:
           CI: "1"
       - name: Collect Playwright report
