@@ -509,3 +509,35 @@ and settings (threads, context size, k).
   `dense`, not `hybrid`, until a measured fix exists.
 - Lesson: "hybrid beats dense" is a common claim, not a law; with a weak lexical side it
   is the opposite. Measure before making hybrid the default.
+
+### 2026-12-06: a statement timeout that looked like a database outage
+- Milestone: M3 (api, runs endpoints)
+- What happened: the new integration test "a statement past the 2 s timeout becomes a 503
+  db_timeout" failed with `db_unavailable` instead. Run alone, the same `SELECT pg_sleep(3)`
+  as `api_ro` failed with SQLSTATE 57014 as expected.
+- Root cause: Jest ran the two integration files in parallel workers against one
+  database. `questions.int-spec` deliberately terminates every `api` session of this
+  client address (the pool-recovery regression test), and that included the runs suite's
+  session in the middle of `pg_sleep`. The driver then reported 57P01 (admin shutdown),
+  which the api correctly maps to `db_unavailable`. The mapping was right; the test was
+  measuring the other suite.
+- Fix: `maxWorkers: 1` in `test/jest-int.config.js`, with the reason in a comment.
+  Two consecutive runs of the whole suite then passed.
+- Lesson: integration suites that share a database share its side effects. A test that
+  kills sessions or changes global state forces serial runs, or it needs its own
+  database. Check the actual error code before trusting a mapping test's failure.
+
+### 2026-12-06: ml-serve reports "ok" while dense search cannot serve
+- Milestone: M3 (api smoke against the real ml-serve)
+- What happened: in a throwaway stack with the ci fixture ingested but not embedded,
+  ml `/health` answered 200 `{"status": "ok", "modelsLoaded": ["bge-small-en-v1.5"]}` and
+  the api reported `deps.ml: "ok"`, yet every dense and hybrid search returned 503
+  `not_ready` (relayed by the api as `busy`, Retry-After 5), indefinitely.
+- Root cause: ml's readiness checks the database, the model and that one corpus can be
+  served, but not that the served corpus has a ready bge embedding set; the
+  `no_vectors` check only runs inside `/retrieve`. A retryable 503 for a condition that
+  never clears tells clients to retry forever.
+- Status: reported to the data-engineer (apps/ml is outside the api's scope). The api
+  side is correct for the documented contract; it cannot tell "loading" from "never".
+- Lesson: a readiness probe should check what the advertised features need, not only
+  that the process and its dependencies are up.

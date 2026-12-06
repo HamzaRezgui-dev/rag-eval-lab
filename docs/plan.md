@@ -291,10 +291,11 @@ and used for the contract test.
 | `POST /api/ask` | `{question, config, k?: 1..5, questionId?}` | Before the stream: 429 + Retry-After (per-IP rate limit or an ask already in flight from this IP), 503 + Retry-After (capacity). Then `text/event-stream`: `accepted`, `retrieval` {results}, `queued` {position, etaS}, `token` {delta}, `done` {answer, citations:[chunkId], gold?: {answer}, timings:{retrievalMs, queueMs, ttftMs, promptTokens, promptTokS, genTokens, genTokS}}, `error` {code: retrieval_unavailable\|generator_unavailable\|queue_timeout\|truncated\|invalid_output, message}, heartbeat comments every 10 s. See ADR-021 |
 | `GET /api/questions` | `?type=bridge\|comparison&subset=&random=true&page=` | `{items:[{id, text, type}], page, total}` |
 | `GET /api/questions/:id` | | `{id, text, type, answer, gold:[{chunkId, title, sentIds}]}` |
-| `GET /api/runs` | `?kind=&subset=` | `{items:[{id, kind, config, subset, corpusSize, metrics, codeVersion, host, createdAt}]}` |
-| `GET /api/runs/:id` | | run with metrics by type |
-| `GET /api/runs/:id/results` | `?type=&missed=one\|both&page=` | per-question results with gold ranks |
-| `GET /api/runs/compare` | `?ids=a,b` | metric deltas overall and by type |
+| `GET /api/runs` | `?kind=&subset=&page=&pageSize=` (pageSize <= 50) | `{items:[{id, kind, configName, config, configHash, searchMode, subset, corpusSize, corpusHash, nQuestions, liveAvailable, metrics, codeVersion, host, createdAt, durationMs}], page, pageSize, total}` |
+| `GET /api/runs/latest` | `?subset=` | `{items:[...]}`: newest complete retrieval run per config (M3) |
+| `GET /api/runs/:id` | | run with metrics by type, plus modelRevisions, embeddingsHashes, runKey |
+| `GET /api/runs/:id/results` | `?type=&missed=one\|both&k=1..20&page=&pageSize=` | `{runId, k, items:[{questionId, question, type, answer, gold:[{chunkId, title, rank}], ranked:[{rank, chunkId, score, title, isGold}], nFound, metrics, timings}], page, pageSize, total, summary, license}` |
+| `GET /api/runs/compare` | `?ids=a,b` (exactly two UUIDs) | `{a, b, sameCorpus, rows:[{group, metric, a, b, delta}]}` (delta = b - a) |
 
 Internal only (not proxied by `web`):
 - `api` `POST /internal/answer`: non-streaming version of `/api/ask` for generation eval.
@@ -746,3 +747,7 @@ Hamza approved the build with these defaults (open questions above are resolved 
   pairs/s on this machine, so the sweep moves to a fixed 500-question sample (lessons.md). `ml eval gate` and
   `eval/baselines/ci.json` with a per-group tolerance of one question (ADR-038). The
   dashboard read queries are in `apps/ml/tests/contract/runs_queries.sql`.
+- 2026-12-06, backend-dev (M3, api part): `/api/runs*` on top of the shared read queries
+  (section 8 table updated with the real shapes; `GET /api/runs/latest` added for the
+  dashboard's main table), dense and hybrid live in compose, OpenAPI committed as
+  `apps/api/openapi.json` for the web contract test (decisions.md, M3 api notes).

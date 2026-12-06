@@ -841,3 +841,34 @@ Numbers marked "est." are estimates, not measurements.
   the runner before making it required; if runner vectors move metrics, the tolerance
   stays and the baseline is rebuilt on the runner.
 - Revisit when: the runner calibration shows variation, or ci grows.
+
+## M3 api implementation notes (backend-dev; small choices, no ADR needed)
+- `/api/runs*` SQL has one source: `apps/ml/tests/contract/runs_queries.sql`, which ml's
+  integration suite runs as `api_ro`. The api keeps a byte-identical copy in
+  `apps/api/src/runs/runs_queries.sql` (the api image and the CI integration step only
+  see `apps/api`), loads it by `-- name:` at startup and fails fast if a query is missing;
+  a unit test compares the two files byte for byte. Rejected: reading the ml file at run
+  time (outside the api build context) and re-typing the SQL in TypeScript (two sources).
+- Run ids are checked against a UUID regex and lowercased before SQL; `compare` takes
+  exactly `ids=a,b`. Pages are at most 50 rows, `page` <= 500, `k` 1..20 (DOS-7).
+- The failure-explorer queries of one request run one after another, not in parallel:
+  the api pool has 4 connections, and one request should not hold all of them.
+- jsonb columns (`config`, `metrics`, `host`, per-question `metrics`/`timings`) are
+  returned as stored, snake_case keys included: `config` is exactly what `config_hash`
+  covers, and metric names such as `both_hit@10` are not identifiers anyway. Columns are
+  camelCase. Gold and ranked lists are zipped into objects; titles are only attached
+  when the joined title list has the same length as the id list (never shifted).
+- Database errors: `statement_timeout` (57014) is a 503 `db_timeout` with Retry-After 1;
+  connection loss, shutdown and pool-wait timeouts are a 503 `db_unavailable` with
+  Retry-After 5 (questions too). Anything else stays a generic 500.
+- ml's new 503 `not_ready` maps like every other ml 503: public code `busy`, ml's
+  Retry-After (5). ml's 422 `config_unavailable` (fts-only ml) and `config_offline_only`
+  pass through with fixed api texts. The api never sends `candidates`.
+- `/health` now reads ml's `/health` (was `/health/live`) and reports `deps.ml` as
+  `ok | degraded | down`; ml's `problems`, `corpus` and `configs` are not relayed (EXP-8).
+- OpenAPI: `@nestjs/swagger` decorators, document committed as `apps/api/openapi.json`
+  (`npm run openapi`), drift caught by a unit test. No Swagger UI route exists.
+  `swagger-ui-dist` (a dependency of @nestjs/swagger) pulls `@scarf/scarf`, an
+  install-time analytics hook; it never runs because `.npmrc` sets `ignore-scripts=true`.
+- `LIVE_CONFIGS` defaults to `fts` in code (safe if unset) and is `fts,dense,hybrid` in
+  compose.
