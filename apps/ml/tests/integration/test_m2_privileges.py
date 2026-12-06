@@ -53,7 +53,12 @@ def test_definer_functions_pin_search_path_and_belong_to_rag_owner(ml_conn):
         assert secdef, name
         assert owner == "rag_owner", name
         # pg_temp last: a temporary object can never shadow rag.* inside the function.
-        assert config == ["search_path=rag, public, pg_temp"], name
+        assert config[0] == "search_path=rag, public, pg_temp", name
+        # the build never inherits the caller's parallel workers (migration 20261206110000)
+        expected_rest = (
+            ["max_parallel_maintenance_workers=0"] if name == "build_embedding_index" else []
+        )
+        assert config[1:] == expected_rest, name
 
 
 def test_no_other_security_definer_function_exists(ml_conn):

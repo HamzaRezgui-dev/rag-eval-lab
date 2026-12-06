@@ -95,6 +95,13 @@ SELECT id, metrics, created_at FROM eval_run
 WHERE run_key = %(run_key)s AND status = 'complete' AND id <> %(id)s
 ORDER BY created_at
 """
+# Identity of the HNSW index actually on disk: a DROP + CREATE (any rebuild, through
+# build_hnsw or not) gives a new oid and relfilenode, so the run_key changes with it.
+INDEX_IDENTITY_SQL = """
+SELECT c.oid::bigint, c.relfilenode::bigint
+FROM pg_class c
+WHERE c.oid = to_regclass('rag.' || embedding_index_name(%(embedder_id)s::text))
+"""
 REBUILT_SQL = """
 SELECT id, metrics, created_at, embeddings_hashes FROM eval_run
 WHERE config_hash = %(config_hash)s AND corpus_hash = %(corpus_hash)s
@@ -234,9 +241,15 @@ def run_retrieval_eval(
             spec.id: {"embeddings_hash": emb_hash, "question_embeddings_hash": q_hash}
         }
         if config.search_mode == "hnsw":
-            # build_id identifies the graph: a rebuilt index gives a new run_key.
+            # The graph: build_id (written by build_hnsw) and the index's oid and
+            # relfilenode at eval time (also changes on a rebuild that bypasses build_hnsw).
+            ident = conn.execute(INDEX_IDENTITY_SQL, {"embedder_id": spec.id}).fetchone()
+            if ident is None:
+                raise EvalSetupError(f"no HNSW index for {spec.id} (run `ml index`)")
             embeddings_hashes[spec.id]["index_params"] = {
-                k: index_params.get(k) for k in ("m", "ef_construction", "build_id")
+                **{k: index_params.get(k) for k in ("m", "ef_construction", "build_id")},
+                "index_oid": ident[0],
+                "index_relfilenode": ident[1],
             }
         model_revisions[spec.id] = spec.revision_info()
         qvecs = {int(q): as_array(v) for q, v in conn.execute(QUESTION_VECTORS_SQL, key).fetchall()}
@@ -387,13 +400,18 @@ def run_retrieval_eval(
     )
 
 
+GRAPH_IDENTITY_KEYS = ("build_id", "index_oid", "index_relfilenode")
+
+
 def _without_build(hashes: dict[str, Any]) -> dict[str, Any]:
     """embeddings_hashes with the index build id removed (same vectors, any graph)."""
     out = {}
     for emb, h in hashes.items():
         h = dict(h)
         if "index_params" in h:
-            h["index_params"] = {k: v for k, v in h["index_params"].items() if k != "build_id"}
+            h["index_params"] = {
+                k: v for k, v in h["index_params"].items() if k not in GRAPH_IDENTITY_KEYS
+            }
         out[emb] = h
     return out
 

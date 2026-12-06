@@ -314,6 +314,17 @@ def test_hnsw_run_after_an_index_rebuild_stays_close(embedded, synthetic_registe
     assert set(check["groups"]) == {"overall", "bridge", "comparison"}
     assert check["groups"]["overall"]["n"] == 100
     assert check["within_tolerance"] == all(g["ok"] for g in check["groups"].values())
+    # A rebuild that bypasses build_hnsw (no new build_id) still changes the key: the
+    # index identity (oid, relfilenode) is part of it.
+    with ops_vec_conn(autocommit=True) as conn:
+        conn.execute("SELECT build_embedding_index(%s, 16, 64)", (SYNTH.id,))
+    bypassed = _run(cfg)
+    assert bypassed.record["run_key"] not in {second.record["run_key"], first.record["run_key"]}
+    assert second.run_id in {r["id"] for r in bypassed.rebuilt_index_runs}
+    with ops_vec_conn() as conn:
+        build_hnsw(conn, set_id, SYNTH.id)
+    second = _run(cfg)
+    again = _run(cfg)
     # Same graph: same run_key, identical metrics.
     assert again.record["run_key"] == second.record["run_key"]
     assert second.run_id in {r["id"] for r in again.same_key_runs}

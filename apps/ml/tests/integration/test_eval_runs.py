@@ -80,6 +80,11 @@ def test_hnsw_run_records_every_versioning_field_consistently(
             "FROM embedding_set WHERE corpus_id = %s AND embedder_id = %s",
             (row["corpus_id"], SYNTH.id),
         ).fetchone()
+        index_oid, index_relfilenode = conn.execute(
+            "SELECT oid::bigint, relfilenode::bigint FROM pg_class "
+            "WHERE oid = to_regclass('rag.' || embedding_index_name(%s))",
+            (SYNTH.id,),
+        ).fetchone()
 
     assert row["status"] == "complete" and row["notes"] is None and row["kind"] == "retrieval"
     # config: stored in full, hash recomputable from what is stored (description excluded)
@@ -111,10 +116,13 @@ def test_hnsw_run_records_every_versioning_field_consistently(
                 "ef_construction": index_params["ef_construction"],
                 # identifies the graph build: a rebuilt index gives another run_key
                 "build_id": index_params["build_id"],
+                "index_oid": index_oid,
+                "index_relfilenode": index_relfilenode,
             },
         }
     }
     assert len(index_params["build_id"]) == 32
+    assert index_oid > 0 and index_relfilenode > 0
     assert row["search_mode"] == "hnsw" and row["live_available"] is False
     # run_key is recomputable from the stored fields alone
     assert row["run_key"] == compute_run_key(
