@@ -328,3 +328,20 @@ def test_fetched_files_are_readable_by_other_users(tmp_path, monkeypatch):
     path.chmod(0o600)  # cached by the broken version
     hub.fetch_repo(tmp_path, repo)
     assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+
+def test_a_valid_cached_file_of_another_user_is_used_if_readable(tmp_path, monkeypatch):
+    content = b"pinned bytes"
+    repo = _repo_for(content)
+    monkeypatch.setattr(hub, "_download", lambda url, d, timeout, size: d.write_bytes(content))
+    path = hub.local_path(tmp_path, repo, repo.files[0])
+    hub.fetch_repo(tmp_path, repo)
+
+    def not_owner(p, mode):
+        raise PermissionError("Operation not permitted")
+
+    monkeypatch.setattr(hub, "_chmod", not_owner)
+    hub.fetch_repo(tmp_path, repo)  # 0644 already: fine, no download, no error
+    path.chmod(0o600)
+    with pytest.raises(PermissionError, match="re-run `ml fetch` as the user"):
+        hub.fetch_repo(tmp_path, repo)

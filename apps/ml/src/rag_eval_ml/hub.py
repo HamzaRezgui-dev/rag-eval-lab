@@ -13,6 +13,7 @@ import hashlib
 import logging
 import os
 import re
+import stat
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -117,12 +118,25 @@ def _download(url: str, dest: Path, timeout: float, size: int) -> None:
         os.fsync(out.fileno())
 
 
+_chmod = os.chmod  # indirection so a test can simulate a file owned by another uid
+
+
 def _make_readable(path: Path) -> None:
     """mkstemp creates files 0600. The cache is written by `fetch` and read by other
     users (ml-cli runs as the host uid), so pinned files are world-readable, never
     writable by others (lessons.md: the first run after this change failed with
     PermissionError)."""
-    os.chmod(path, 0o644)
+    try:
+        _chmod(path, 0o644)
+    except PermissionError:
+        # Owned by another uid (e.g. fetched by the fetch container, re-checked from the
+        # host). Fine if it is already readable by everyone; otherwise say what to do.
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if mode & 0o444 != 0o444:
+            raise PermissionError(
+                f"{path} has mode {mode:o} and belongs to another user, so it cannot be made "
+                "readable (0644); re-run `ml fetch` as the user that owns the cache"
+            ) from None
 
 
 def fetch_file(cache: Path, repo: PinnedRepo, f: PinnedFile, timeout: float = 60.0) -> Path:
