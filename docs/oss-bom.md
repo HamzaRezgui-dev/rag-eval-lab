@@ -32,7 +32,8 @@ License and vulnerability scans in CI, and what each one covers:
 ## Backend `api` (NestJS, TypeScript)
 
 Exact versions in `apps/api/package-lock.json` (committed). Production dependency tree
-(131 packages): MIT, ISC, BSD-3-Clause, Apache-2.0 and 0BSD only.
+(140 packages since M3): MIT, ISC, BSD-3-Clause, Apache-2.0, 0BSD and Python-2.0
+(`argparse`, via js-yaml, via @nestjs/swagger) only.
 
 | Library | License | Version | Source |
 |---|---|---|---|
@@ -40,7 +41,8 @@ Exact versions in `apps/api/package-lock.json` (committed). Production dependenc
 | @nestjs/core, common, platform-express | MIT | 11.2.12 (12.x is ESM-only, see decisions.md) | https://github.com/nestjs/nest |
 | @nestjs/throttler | MIT | 6.8.0 | https://github.com/nestjs/throttler |
 | @nestjs/testing (dev) | MIT | 11.2.12 | https://github.com/nestjs/nest |
-| @nestjs/swagger | MIT | not used yet (contract test is M3) | https://github.com/nestjs/swagger |
+| @nestjs/swagger | MIT | 11.4.8 (M3: generates the committed `apps/api/openapi.json`; no Swagger UI is served) | https://github.com/nestjs/swagger |
+| swagger-ui-dist, @scarf/scarf (transitive, via @nestjs/swagger) | Apache-2.0 | 5.34.1, via swagger-ui-dist | https://github.com/swagger-api/swagger-ui |
 | @nestjs/config | MIT | not used (plain env parsing in `config.ts`) | https://github.com/nestjs/config |
 | class-validator | MIT | 0.15.1 | https://github.com/typestack/class-validator |
 | class-transformer | MIT | 0.5.1 | https://github.com/typestack/class-transformer |
