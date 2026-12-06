@@ -1,0 +1,190 @@
+"""Retrieval regression gate on the `ci` subset (plan.md section 9, M3; ADR-037).
+
+`ml eval gate` ingests the committed ci fixture, embeds it with bge (ONNX, the pinned
+file), runs the gated configs with EXACT dense search (deterministic: no HNSW graph),
+and compares a fixed set of metrics, per question group, with eval/baselines/ci.json.
+
+Regression rule, per config x group x metric:
+    current < baseline - tolerance(n)      =>  regression (the gate fails)
+    tolerance(n) = max(ABS_MIN, QUESTIONS / n)
+with n the size of the question group: one question's worth of change, never less than
+0.01. For ci (100 questions: 80 bridge, 20 comparison) that is 0.01 overall, 0.0125
+bridge and 0.05 comparison. A metric that improves beyond the tolerance does not fail
+the gate; the report says the baseline is out of date.
+
+The gate also fails when the baseline no longer describes what is being measured:
+a config whose hash changed, a config or group or metric missing on either side, or a
+different corpus (corpus_hash). Embedding hashes may differ across CPUs and are only
+reported. Baseline updates are explicit commits (`eval: update baseline`).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+GATED_METRICS = ("both_hit@5", "recall@10", "mrr", "ndcg@10")
+GATED_GROUPS = ("overall", "bridge", "comparison")
+GATE_CONFIGS = ("fts", "dense-bge-exact", "hybrid-exact")
+ABS_MIN = 0.01
+QUESTIONS = 1
+EPS = 1e-9  # float noise: a drop of exactly one question's worth is still allowed
+BASELINE_SCHEMA = 1
+
+
+def tolerance(n: int, abs_min: float = ABS_MIN, questions: int = QUESTIONS) -> float:
+    if n <= 0:
+        return abs_min
+    return max(abs_min, questions / n)
+
+
+def baseline_entry(outcome: Any) -> dict[str, Any]:
+    """What the baseline keeps of one run: hashes and the gated metrics per group."""
+    rec = outcome.record
+    return {
+        "config_name": rec["config_name"],
+        "config_hash": rec["config_hash"],
+        "search_mode": rec["search_mode"],
+        "run_id": outcome.run_id,
+        "embeddings_hashes": rec["embeddings_hashes"],
+        "groups": {
+            g: {
+                "n": int(outcome.metrics[g]["n"]),
+                **{m: outcome.metrics[g][m] for m in GATED_METRICS},
+            }
+            for g in GATED_GROUPS
+        },
+    }
+
+
+def make_baseline(outcomes: Mapping[str, Any], subset: str = "ci") -> dict[str, Any]:
+    first = next(iter(outcomes.values()))
+    rec = first.record
+    return {
+        "schema": BASELINE_SCHEMA,
+        "subset": subset,
+        "corpus_hash": rec["corpus_hash"],
+        "created": dt.datetime.now(dt.UTC).strftime("%Y-%m-%d"),
+        "code_version": rec["code_version"],
+        "host": {k: rec["host"].get(k) for k in ("label", "cpu_model", "logical_cpus")},
+        "metrics": list(GATED_METRICS),
+        "groups": list(GATED_GROUPS),
+        "tolerance": {
+            "rule": "fail if current < baseline - max(abs_min, questions / n)",
+            "abs_min": ABS_MIN,
+            "questions": QUESTIONS,
+        },
+        "configs": {stem: baseline_entry(o) for stem, o in outcomes.items()},
+    }
+
+
+def compare(baseline: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """current: the same shape as a baseline (make_baseline of this run's outcomes)."""
+    tol_cfg = baseline.get("tolerance", {})
+    abs_min = float(tol_cfg.get("abs_min", ABS_MIN))
+    questions = int(tol_cfg.get("questions", QUESTIONS))
+    problems: list[str] = []
+    rows: list[dict[str, Any]] = []
+    if baseline.get("schema") != BASELINE_SCHEMA:
+        problems.append(f"baseline schema {baseline.get('schema')} != {BASELINE_SCHEMA}")
+    if baseline.get("corpus_hash") != current.get("corpus_hash"):
+        problems.append("corpus_hash differs from the baseline (the ci fixture changed)")
+    base_cfgs, cur_cfgs = baseline.get("configs", {}), current.get("configs", {})
+    for stem in sorted(set(base_cfgs) | set(cur_cfgs)):
+        b, c = base_cfgs.get(stem), cur_cfgs.get(stem)
+        if b is None or c is None:
+            side = "baseline" if b is None else "this run"
+            problems.append(f"config {stem!r} missing from {side}")
+            continue
+        if b["config_hash"] != c["config_hash"]:
+            problems.append(
+                f"config {stem!r} changed (hash {c['config_hash'][:12]} vs baseline "
+                f"{b['config_hash'][:12]}): update the baseline explicitly"
+            )
+            continue
+        for g in baseline.get("groups", GATED_GROUPS):
+            bg, cg = b["groups"].get(g), c["groups"].get(g)
+            if bg is None or cg is None:
+                problems.append(f"{stem}/{g}: group missing")
+                continue
+            if bg["n"] != cg["n"]:
+                problems.append(f"{stem}/{g}: n {cg['n']} != baseline {bg['n']}")
+                continue
+            tol = tolerance(int(bg["n"]), abs_min, questions)
+            for m in baseline.get("metrics", GATED_METRICS):
+                if m not in bg or m not in cg:
+                    problems.append(f"{stem}/{g}/{m}: metric missing")
+                    continue
+                delta = float(cg[m]) - float(bg[m])
+                status = "ok"
+                if delta < -(tol + EPS):
+                    status = "regressed"
+                elif delta > tol + EPS:
+                    status = "improved"
+                rows.append(
+                    {
+                        "config": stem,
+                        "group": g,
+                        "metric": m,
+                        "n": bg["n"],
+                        "baseline": bg[m],
+                        "current": cg[m],
+                        "delta": delta,
+                        "tolerance": tol,
+                        "status": status,
+                    }
+                )
+        if b.get("embeddings_hashes") != c.get("embeddings_hashes"):
+            rows.append(
+                {
+                    "config": stem,
+                    "group": "-",
+                    "metric": "embeddings_hashes",
+                    "status": "info: vectors differ bitwise from the baseline host",
+                }
+            )
+    regressions = [r for r in rows if r["status"] == "regressed"]
+    improved = [r for r in rows if r["status"] == "improved"]
+    return {
+        "passed": not regressions and not problems,
+        "regressions": regressions,
+        "improved": improved,
+        "problems": problems,
+        "rows": rows,
+    }
+
+
+def report_md(result: Mapping[str, Any], current: Mapping[str, Any]) -> str:
+    verdict = "PASS" if result["passed"] else "FAIL"
+    lines = [
+        f"# Retrieval gate on `ci`: {verdict}",
+        "",
+        f"- code_version: `{current.get('code_version')}`; host: `{current.get('host')}`",
+        f"- rule: fail if current < baseline - max({ABS_MIN}, {QUESTIONS} / n) per group",
+        f"- regressions: {len(result['regressions'])}; improved beyond tolerance: "
+        f"{len(result['improved'])}; problems: {len(result['problems'])}",
+        "",
+    ]
+    for p in result["problems"]:
+        lines.append(f"- PROBLEM: {p}")
+    if result["problems"]:
+        lines.append("")
+    lines += [
+        "| config | group | metric | baseline | current | delta | tolerance | status |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for r in result["rows"]:
+        if "baseline" not in r:
+            lines.append(f"| {r['config']} | - | {r['metric']} | | | | | {r['status']} |")
+            continue
+        lines.append(
+            f"| {r['config']} | {r['group']} | {r['metric']} | {r['baseline']:.4f} | "
+            f"{r['current']:.4f} | {r['delta']:+.4f} | {r['tolerance']:.4f} | {r['status']} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def gate_configs(names: Iterable[str] | None) -> list[str]:
+    return list(names) if names else list(GATE_CONFIGS)

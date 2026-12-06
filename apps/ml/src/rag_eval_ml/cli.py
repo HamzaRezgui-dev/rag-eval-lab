@@ -14,6 +14,10 @@ eval retrieval --config NAME --subset S
 eval ann --embedder E --subset S --ef 40,100,200
                                        HNSW vs exact overlap per ef_search
 eval summary --subset S                Markdown table of the latest run per config
+eval gate --baseline eval/baselines/ci.json [--write-baseline]
+                                       ci regression gate: ingest + embed the ci fixture,
+                                       run fts, dense:bge and hybrid with exact search,
+                                       compare with the baseline (exit 1 on regression)
 db-sizes                               table and index sizes (pg_relation_size)
 compare-fts --k 10                     AND vs OR FTS on the ingested questions (read-only)
 """
@@ -206,8 +210,15 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
     from rag_eval_ml.eval.runner import max_metric_diff, run_retrieval_eval
 
     config = load_config(args.config)
+    reranker = None
+    threads = None
+    if config.rerank is not None:
+        from rag_eval_ml.rerank import load_reranker
+
+        threads = _threads(args)
+        reranker = load_reranker(_cache(), config.rerank.model, threads)
     with _connect(autocommit=True) as conn:
-        outcome = run_retrieval_eval(conn, config, args.subset)
+        outcome = run_retrieval_eval(conn, config, args.subset, threads, reranker)
     overall = outcome.metrics["overall"]
     repro = [
         {"run": p["id"], "max_abs_metric_diff": max_metric_diff(outcome.metrics, p["metrics"])}
@@ -256,6 +267,77 @@ def cmd_eval_summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval_gate(args: argparse.Namespace) -> int:
+    """Exit 0: pass; 1: regression or stale baseline; 2: setup error (no model, no DB)."""
+    from rag_eval_ml.config import Settings
+    from rag_eval_ml.embed import embed_corpus
+    from rag_eval_ml.embedders.loader import load_embedder
+    from rag_eval_ml.embedders.registry import BGE
+    from rag_eval_ml.eval import gate
+    from rag_eval_ml.eval.config import load_config
+    from rag_eval_ml.eval.runner import run_retrieval_eval
+    from rag_eval_ml.ingest import ingest, load_ci_fixture
+
+    stems = gate.gate_configs(args.configs.split(",") if args.configs else None)
+    configs = {stem: load_config(stem) for stem in stems}
+    for stem, cfg in configs.items():
+        if cfg.search_mode == "hnsw" or cfg.rerank is not None:
+            print(f"gate config {stem} must use exact search and no reranker", file=sys.stderr)
+            return 2
+    threads = _threads(args)
+    try:
+        with _connect(autocommit=False) as conn:
+            report = ingest(conn, load_ci_fixture(Settings.from_env().fixtures_dir), "ci")
+            corpus_id = _corpus_id(conn, "ci")
+            conn.commit()
+            embed_info = embed_corpus(conn, corpus_id, load_embedder(_cache(), BGE, threads))
+        outcomes = {}
+        with _connect(autocommit=True) as conn:
+            for stem, cfg in configs.items():
+                outcomes[stem] = run_retrieval_eval(conn, cfg, "ci", threads)
+    except (FileNotFoundError, OSError) as exc:
+        print(f"gate setup failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    current = gate.make_baseline(outcomes)
+    current["setup"] = {
+        "ingest": report.get("skipped") or "loaded",
+        "embed": embed_info.get("skipped") or "embedded",
+        "threads": threads,
+    }
+    baseline_path = Path(args.baseline)
+    if args.write_baseline:
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
+        current.pop("setup")
+        baseline_path.write_text(
+            json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+        )
+        print(f"baseline written: {baseline_path}", file=sys.stderr)
+        return 0
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    result = gate.compare(baseline, current)
+    _print(
+        {
+            "event": "gate_done",
+            "passed": result["passed"],
+            "regressions": result["regressions"],
+            "improved": result["improved"],
+            "problems": result["problems"],
+            "runs": {stem: o.run_id for stem, o in outcomes.items()},
+        }
+    )
+    name = args.report_name or "gate"
+    if args.report_dir or os.environ.get("REPORT_DIR"):
+        _write_report(args, f"ci/{name}.md", gate.report_md(result, current))
+        _write_report(
+            args,
+            f"ci/{name}.json",
+            json.dumps({"result": result, "current": current}, indent=2, sort_keys=True) + "\n",
+        )
+    else:
+        print(gate.report_md(result, current))
+    return 0 if result["passed"] else 1
+
+
 DB_SIZES_SQL = """
 SELECT c.relname, c.relkind, pg_relation_size(c.oid), pg_total_relation_size(c.oid)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -286,10 +368,14 @@ def cmd_db_sizes(_: argparse.Namespace) -> int:
 def cmd_compare_fts(args: argparse.Namespace) -> int:
     import psycopg
 
+    from rag_eval_ml.config import Settings
     from rag_eval_ml.retrieval.compare import compare_and_or
+    from rag_eval_ml.retrieval.corpus import resolve_corpus
 
     with psycopg.connect("", application_name="ml-compare") as conn:
-        result = compare_and_or(conn, args.k)
+        corpus = resolve_corpus(conn, args.subset or Settings.from_env().serve_subset)
+        result = compare_and_or(conn, corpus.id, args.k)
+        result["subset"] = corpus.subset
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0
 
@@ -349,6 +435,7 @@ def build_parser() -> argparse.ArgumentParser:
     evr.add_argument("--config", required=True, help="name in eval/configs or a JSON path")
     evr.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
     evr.add_argument("--report-dir", default=None)
+    evr.add_argument("--threads", type=int, default=0, help="reranker threads (rerank configs)")
     evr.set_defaults(func=cmd_eval_retrieval)
     eva = evsub.add_parser("ann", help="HNSW vs exact overlap per ef_search")
     eva.add_argument("--embedder", required=True)
@@ -362,10 +449,22 @@ def build_parser() -> argparse.ArgumentParser:
     evs.add_argument("--report-dir", default=None)
     evs.set_defaults(func=cmd_eval_summary)
 
+    evg = evsub.add_parser("gate", help="ci regression gate against a baseline")
+    evg.add_argument("--baseline", required=True, help="eval/baselines/ci.json")
+    evg.add_argument("--configs", default=None, help="comma-separated config names")
+    evg.add_argument("--threads", type=int, default=0, help="ONNX threads for the ci embed")
+    evg.add_argument("--write-baseline", action="store_true", help="write, do not compare")
+    evg.add_argument("--report-dir", default=None)
+    evg.add_argument("--report-name", default=None, help="report file stem (default: gate)")
+    evg.set_defaults(func=cmd_eval_gate)
+
     sub.add_parser("db-sizes", help="table and index sizes").set_defaults(func=cmd_db_sizes)
 
     cmp_ = sub.add_parser("compare-fts", help="compare AND vs OR FTS queries")
     cmp_.add_argument("--k", type=int, default=10)
+    cmp_.add_argument(
+        "--subset", choices=sorted(SUBSET_SIZES), default=None, help="default: SERVE_SUBSET"
+    )
     cmp_.set_defaults(func=cmd_compare_fts)
     return p
 
