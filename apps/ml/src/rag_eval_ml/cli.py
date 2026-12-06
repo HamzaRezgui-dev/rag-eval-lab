@@ -284,6 +284,14 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         if cfg.search_mode == "hnsw" or cfg.rerank is not None:
             print(f"gate config {stem} must use exact search and no reranker", file=sys.stderr)
             return 2
+    baseline_path = Path(args.baseline)
+    baseline = None
+    if not args.write_baseline:  # fail fast, before minutes of ingest/embed/eval
+        try:
+            baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"cannot read baseline {baseline_path}: {type(exc).__name__}", file=sys.stderr)
+            return 2
     threads = _threads(args)
     try:
         with _connect(autocommit=False) as conn:
@@ -304,7 +312,6 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         "embed": embed_info.get("skipped") or "embedded",
         "threads": threads,
     }
-    baseline_path = Path(args.baseline)
     if args.write_baseline:
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
         current.pop("setup")
@@ -313,7 +320,6 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         )
         print(f"baseline written: {baseline_path}", file=sys.stderr)
         return 0
-    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     result = gate.compare(baseline, current)
     _print(
         {

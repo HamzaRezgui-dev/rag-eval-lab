@@ -1,4 +1,4 @@
-"""Retrieval regression gate on the `ci` subset (plan.md section 9, M3; ADR-037).
+"""Retrieval regression gate on the `ci` subset (plan.md section 9, M3; ADR-038).
 
 `ml eval gate` ingests the committed ci fixture, embeds it with bge (ONNX, the pinned
 file), runs the gated configs with EXACT dense search (deterministic: no HNSW graph),

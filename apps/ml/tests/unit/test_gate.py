@@ -126,3 +126,15 @@ def test_the_committed_baseline_is_complete_and_uses_exact_configs():
         assert cfg.search_mode in ("fts", "exact") and cfg.rerank is None
         assert [entry["groups"][g]["n"] for g in gate.GATED_GROUPS] == [100, 80, 20]
     assert gate.compare(b, b)["passed"]
+
+
+def test_the_cli_refuses_a_missing_baseline_before_any_work(tmp_path, monkeypatch):
+    from rag_eval_ml import cli
+
+    def no_db(*a, **k):
+        raise AssertionError("the gate touched the database before reading its baseline")
+
+    monkeypatch.setattr(cli, "_connect", no_db)
+    assert cli.main(["eval", "gate", "--baseline", str(tmp_path / "missing.json")]) == 2
+    (tmp_path / "bad.json").write_text("{not json", encoding="utf-8")
+    assert cli.main(["eval", "gate", "--baseline", str(tmp_path / "bad.json")]) == 2
