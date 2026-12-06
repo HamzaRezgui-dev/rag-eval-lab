@@ -13,7 +13,7 @@ import hashlib
 import logging
 import os
 import re
-import shutil
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -77,16 +77,44 @@ def verified_path(cache: Path, repo: PinnedRepo, path: str) -> Path:
     return p
 
 
-def verify_repo(cache: Path, repo: PinnedRepo) -> Path:
+def verify_repo(cache: Path, repo: PinnedRepo, strict: bool = True) -> Path:
+    """Verify every pinned file of a snapshot. strict (default): also refuse any file in
+    the snapshot directory that is not pinned (a planted `pytorch_model.bin` or
+    `modules.json` override would otherwise be picked up by a loader that reads the
+    whole directory). In-flight `*.part` files are ignored."""
     for f in repo.files:
         verified_path(cache, repo, f.path)
-    return repo_dir(cache, repo)
+    root = repo_dir(cache, repo)
+    if strict:
+        pinned = {f.path for f in repo.files}
+        extra = sorted(
+            p.relative_to(root).as_posix()
+            for p in root.rglob("*")
+            if p.is_file()
+            and not p.name.endswith(".part")
+            and p.relative_to(root).as_posix() not in pinned
+        )
+        if extra:
+            raise IntegrityError(f"{root}: files not in the pins: {extra}")
+    return root
 
 
-def _download(url: str, dest: Path, timeout: float) -> None:
+def _download(url: str, dest: Path, timeout: float, size: int) -> None:
+    """Stream at most size + 1 bytes: a response that announces or sends more (or less,
+    by Content-Length) than the pinned size is refused before it can fill the disk."""
     req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})  # noqa: S310 (https URL built from pins)
     with urllib.request.urlopen(req, timeout=timeout) as resp, dest.open("wb") as out:  # noqa: S310
-        shutil.copyfileobj(resp, out, 1 << 20)
+        announced = resp.headers.get("Content-Length")
+        if announced is not None and announced.isdigit() and int(announced) != size:
+            raise IntegrityError(f"{url}: Content-Length {announced} != pinned size {size}")
+        written = 0
+        while chunk := resp.read(min(1 << 20, size + 1 - written)):
+            written += len(chunk)
+            if written > size:
+                raise IntegrityError(f"{url}: response larger than the pinned {size} bytes")
+            out.write(chunk)
+        out.flush()
+        os.fsync(out.fileno())
 
 
 def fetch_file(cache: Path, repo: PinnedRepo, f: PinnedFile, timeout: float = 60.0) -> Path:
@@ -99,11 +127,18 @@ def fetch_file(cache: Path, repo: PinnedRepo, f: PinnedFile, timeout: float = 60
             log.warning("re-downloading %s: cached copy does not match its pin", f.path)
             dest.unlink()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + ".part")
+    legacy = dest.with_name(dest.name + ".part")  # fixed name used before: never trusted
+    if legacy.exists():
+        legacy.unlink()
+    # Unique temp name in the same directory: two concurrent fetches never share a file,
+    # and the rename stays atomic (same filesystem).
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
+    os.close(fd)
+    part = Path(tmp_name)
     try:
-        _download(resolve_url(repo, f), part, timeout)
+        _download(resolve_url(repo, f), part, timeout, f.size)
         verify(part, f)
-        part.replace(dest)  # atomic on the same filesystem
+        part.replace(dest)
     finally:
         if part.exists():
             part.unlink()

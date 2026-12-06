@@ -59,7 +59,7 @@ def test_fetch_verifies_and_renames_atomically(tmp_path, monkeypatch):
     repo = _repo_for(content)
     calls = []
 
-    def fake_download(url, dest, timeout):
+    def fake_download(url, dest, timeout, size):
         calls.append(url)
         dest.write_bytes(content)
 
@@ -73,7 +73,9 @@ def test_fetch_verifies_and_renames_atomically(tmp_path, monkeypatch):
 
 def test_fetch_rejects_a_tampered_download_and_leaves_nothing(tmp_path, monkeypatch):
     repo = _repo_for(b"expected")
-    monkeypatch.setattr(hub, "_download", lambda url, dest, timeout: dest.write_bytes(b"evil!!!!"))
+    monkeypatch.setattr(
+        hub, "_download", lambda url, dest, timeout, size: dest.write_bytes(b"evil!!!!")
+    )
     with pytest.raises(hub.IntegrityError, match="sha256"):
         hub.fetch_repo(tmp_path, repo)
     assert not [p for p in tmp_path.rglob("*") if p.is_file()]
@@ -81,7 +83,9 @@ def test_fetch_rejects_a_tampered_download_and_leaves_nothing(tmp_path, monkeypa
 
 def test_fetch_rejects_a_wrong_size(tmp_path, monkeypatch):
     repo = _repo_for(b"expected")
-    monkeypatch.setattr(hub, "_download", lambda url, dest, timeout: dest.write_bytes(b"short"))
+    monkeypatch.setattr(
+        hub, "_download", lambda url, dest, timeout, size: dest.write_bytes(b"short")
+    )
     with pytest.raises(hub.IntegrityError, match="size"):
         hub.fetch_repo(tmp_path, repo)
 
@@ -92,7 +96,9 @@ def test_a_cached_file_that_changed_is_downloaded_again(tmp_path, monkeypatch):
     target = hub.local_path(tmp_path, repo, repo.files[0])
     target.parent.mkdir(parents=True)
     target.write_bytes(b"bad!")  # same size, wrong hash
-    monkeypatch.setattr(hub, "_download", lambda url, dest, timeout: dest.write_bytes(content))
+    monkeypatch.setattr(
+        hub, "_download", lambda url, dest, timeout, size: dest.write_bytes(content)
+    )
     hub.fetch_repo(tmp_path, repo)
     assert target.read_bytes() == content
 
@@ -122,7 +128,7 @@ def test_a_stale_part_file_from_a_crashed_run_is_overwritten_not_trusted(tmp_pat
     dest, part = _part_of(tmp_path, repo)
     part.parent.mkdir(parents=True)
     part.write_bytes(b"half a file from yesterday, longer than the real one")
-    monkeypatch.setattr(hub, "_download", lambda url, d, timeout: d.write_bytes(content))
+    monkeypatch.setattr(hub, "_download", lambda url, d, timeout, size: d.write_bytes(content))
     hub.fetch_repo(tmp_path, repo)
     assert dest.read_bytes() == content
     assert not part.exists()
@@ -137,7 +143,7 @@ def test_a_correct_stale_part_never_replaces_a_bad_download(tmp_path, monkeypatc
     part.parent.mkdir(parents=True)
     part.write_bytes(content)
 
-    def bad_download(url, d, timeout):
+    def bad_download(url, d, timeout, size):
         d.write_bytes(b"mallory!")  # same size, wrong hash
 
     monkeypatch.setattr(hub, "_download", bad_download)
@@ -150,7 +156,7 @@ def test_an_interrupted_download_leaves_neither_part_nor_target(tmp_path, monkey
     repo = _repo_for(b"0123456789")
     dest, part = _part_of(tmp_path, repo)
 
-    def dies_halfway(url, d, timeout):
+    def dies_halfway(url, d, timeout, size):
         d.write_bytes(b"01234")
         raise TimeoutError("read timed out")
 
@@ -168,7 +174,7 @@ def test_a_cached_file_with_a_different_size_is_downloaded_again(tmp_path, monke
     dest.write_bytes(b"good plus an appended payload")
     calls = []
     monkeypatch.setattr(
-        hub, "_download", lambda url, d, timeout: calls.append(url) or d.write_bytes(content)
+        hub, "_download", lambda url, d, timeout, size: calls.append(url) or d.write_bytes(content)
     )
     hub.fetch_repo(tmp_path, repo)
     assert dest.read_bytes() == content and len(calls) == 1
@@ -234,3 +240,75 @@ def test_onnx_embedder_never_opens_an_unverified_model(tmp_path, monkeypatch):
     with pytest.raises(hub.IntegrityError, match=r"model\.onnx"):
         OnnxEmbedder(tmp_path, BGE)
     assert opened == []
+
+
+# --- review fixes: size cap, Content-Length, unpinned files in a snapshot -----------------
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes, length: str | None):
+        self._body = body
+        self._pos = 0
+        self.headers = {} if length is None else {"Content-Length": length}
+        self.read_sizes: list[int] = []
+
+    def read(self, n: int) -> bytes:
+        self.read_sizes.append(n)
+        chunk = self._body[self._pos : self._pos + n]
+        self._pos += len(chunk)
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _serve(monkeypatch, body: bytes, length: str | None):
+    resp = _FakeResponse(body, length)
+    monkeypatch.setattr(hub.urllib.request, "urlopen", lambda req, timeout: resp)
+    return resp
+
+
+def test_download_refuses_a_content_length_that_differs_from_the_pin(tmp_path, monkeypatch):
+    repo = _repo_for(b"12345678")
+    resp = _serve(monkeypatch, b"12345678" * 1000, length="8000")
+    with pytest.raises(hub.IntegrityError, match="Content-Length"):
+        hub.fetch_repo(tmp_path, repo)
+    assert resp.read_sizes == []  # refused before reading the body
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]
+
+
+def test_download_stops_one_byte_past_the_pinned_size(tmp_path, monkeypatch):
+    """No Content-Length (chunked): the body is read in bounded steps and refused as soon
+    as it exceeds the pin, so a huge response cannot fill the disk."""
+    repo = _repo_for(b"12345678")
+    resp = _serve(monkeypatch, b"x" * 10_000_000, length=None)
+    with pytest.raises(hub.IntegrityError, match="larger than the pinned"):
+        hub.fetch_repo(tmp_path, repo)
+    assert sum(resp.read_sizes) <= 8 + 1 + 8  # never asked for more than size + 1
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]
+
+
+def test_download_of_the_exact_bytes_succeeds(tmp_path, monkeypatch):
+    repo = _repo_for(b"12345678")
+    _serve(monkeypatch, b"12345678", length="8")
+    path = hub.fetch_repo(tmp_path, repo)
+    assert (path / "dir/file.txt").read_bytes() == b"12345678"
+    assert not list(tmp_path.rglob("*.part"))
+
+
+def test_verify_repo_refuses_an_unpinned_file_in_the_snapshot(tmp_path, monkeypatch):
+    content = b"pinned bytes"
+    repo = _repo_for(content)
+    monkeypatch.setattr(hub, "_download", lambda url, d, timeout, size: d.write_bytes(content))
+    root = hub.fetch_repo(tmp_path, repo)
+    assert hub.verify_repo(tmp_path, repo) == root
+    (root / "pytorch_model.bin").write_bytes(b"pickle")  # planted next to the pinned files
+    with pytest.raises(hub.IntegrityError, match="not in the pins"):
+        hub.verify_repo(tmp_path, repo)
+    assert hub.verify_repo(tmp_path, repo, strict=False) == root
+    (root / "pytorch_model.bin").unlink()
+    (root / "dir" / "file.txt.abc123.part").write_bytes(b"in flight")  # ignored
+    assert hub.verify_repo(tmp_path, repo) == root
