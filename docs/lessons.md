@@ -290,8 +290,10 @@ and settings (threads, context size, k).
 - Why HNSW can move: pgvector picks each element's graph level at random during the
   build, so a rebuild gives a different graph. The query on a fixed graph is
   deterministic. Production rebuilds the index at import (ADR-022), so the stated
-  tolerance is for a rebuilt index: 0.005 absolute per metric (eight times the largest
-  difference seen); the post-import parity check uses overlap@10 >= 0.99 at ef 200.
+  tolerance is for a rebuilt index. It was first a flat 0.005 per metric; the
+  2026-12-06 re-run measured 0.004975 for granite (2 of 402 comparison questions), so
+  the margin was about 1x. Replaced after review by a per-group rule (entry below);
+  the post-import parity check uses overlap@10 >= 0.99 at ef 200.
 - Lesson: separate the two sources of variation (query vs index build) and measure each;
   "HNSW is approximate" says nothing about whether a rerun reproduces.
 
@@ -334,8 +336,15 @@ and settings (threads, context size, k).
 - HNSW reruns on the same graph: identical (bge and granite). After a rebuild (now a
   new run_key, review item 3): bge max difference 0.00125, granite 0.004975. The
   granite figure is 2 of 402 comparison questions (2/402 = 0.004975), just inside the
-  0.005 tolerance. An absolute tolerance per metric is coarse for a 402-question group
-  (one question = 0.0025); revisit it in M3 as a question-count rule per group.
+  then-flat 0.005 tolerance. An absolute tolerance per metric is coarse for a
+  402-question group (one question = 0.0025).
+- Fix (M2 re-review): `rebuild_tolerance(n) = max(3, 1% of n) / n` per question group,
+  checked group by group (`rebuild_check`). For dev2000 every group gets 0.01 (1% of 402
+  is 4.02 questions, more than 3). Re-evaluated from the committed run reports without
+  re-running (`eval/reports/dev2000/rebuild-tolerance.md`, 4-decimal values, so each
+  difference carries up to 1e-4 of rounding): all four rebuilt-run comparisons pass;
+  smallest margin 2.0x (granite comparison, 0.0050 vs 0.01), next 6.7x (granite overall,
+  0.0015), bge at most 0.0012 (8.3x).
 - Broke on the way: the unique temp file for downloads (mkstemp) is created 0600, so
   the cache written by `fetch` (uid 10001) was unreadable for ml-cli (host uid):
   `PermissionError` on the first ingest. Files are now chmod 0644 before the rename,
@@ -345,3 +354,15 @@ and settings (threads, context size, k).
   2026-12-06 rows link the committed outputs instead.
 - ONNX Runtime 1.32 logs "Failed to persist telemetry device ID" at import: it has a
   telemetry component. Turned off with `disable_telemetry_events()` (threat model SC-11).
+
+### 2026-12-06: don't edit applied migrations, even comments
+- Milestone: M2 (re-review)
+- What happened: the first review fix edited a comment in the already-applied
+  20261206090000 migration. dbmate does not checksum files, so nothing broke, but a
+  database migrated before the edit and one migrated after now have different "sources"
+  for the same version, and nobody can tell which is right from the file alone.
+- Rule: once a migration may have run anywhere (including a teammate's dev database),
+  it is frozen, comments included. Changes go into a new migration. The M2 re-review
+  fixes follow it: the only edit to 20261206100000 is its `down` section, which had a
+  bug (it left md5-named indexes orphaned) and only ever runs on a rollback; every
+  forward change is in 20261206110000.
