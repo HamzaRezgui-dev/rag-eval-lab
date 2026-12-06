@@ -168,6 +168,9 @@ services:
       # Configs the api forwards to ml (M3: dense and hybrid are live; hybrid_rerank and
       # dense:granite are offline-only whatever this says, ADR-027).
       LIVE_CONFIGS: fts,dense,hybrid
+      # Same variable as ml: the api lists questions and gold labels from the corpus ml
+      # searches (ADR-036). Empty: exactly one ready corpus must exist, else 503.
+      SERVE_SUBSET: ${SERVE_SUBSET:-}
       NODE_OPTIONS: --max-old-space-size=128
     mem_limit: 256m
     depends_on:

@@ -8,6 +8,7 @@ import { loggerParams } from './common/logging';
 import { StrictValidationPipe } from './common/strict-validation.pipe';
 import { APP_CONFIG, runtimeConfig as config } from './config';
 import { DbModule } from './db/db.module';
+import { ServedCorpus } from './db/served-corpus';
 import { HealthController } from './health/health.controller';
 import { QuestionsController } from './questions/questions.controller';
 import { QuestionsRepository } from './questions/questions.repository';
@@ -37,6 +38,7 @@ import { SearchController } from './search/search.controller';
     { provide: APP_CONFIG, useValue: config },
     { provide: FETCH, useValue: globalThis.fetch.bind(globalThis) },
     MlClient,
+    ServedCorpus,
     QuestionsRepository,
     RunsRepository,
     { provide: APP_GUARD, useClass: ClientIpThrottlerGuard },

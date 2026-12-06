@@ -13,3 +13,18 @@ describe('loadConfig', () => {
     expect(c.unknownClientLimitPerMin).toBeLessThan(c.searchLimitPerMin);
   });
 });
+
+describe('SERVE_SUBSET (shared with ml-serve, ADR-036)', () => {
+  it('unset or blank means "exactly one ready corpus"', () => {
+    expect(loadConfig({}).serveSubset).toBeNull();
+    expect(loadConfig({ SERVE_SUBSET: '  ' }).serveSubset).toBeNull();
+  });
+
+  it.each(['ci', 'dev2000', 'full'])('accepts %s', (v) => {
+    expect(loadConfig({ SERVE_SUBSET: ` ${v} ` }).serveSubset).toBe(v);
+  });
+
+  it.each(['CI', 'dev', 'gen200', "ci' OR 1=1"])('refuses %p at startup', (v) => {
+    expect(() => loadConfig({ SERVE_SUBSET: v })).toThrow(/SERVE_SUBSET must be one of/);
+  });
+});
