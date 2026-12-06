@@ -535,6 +535,10 @@ on the `ci` subset.
 - `/api/runs*` endpoints; dashboard: runs table, compare view by type, failure explorer.
 - `eval-gate.yml`: ingest fixture, run gated configs with exact search, compare to
   `eval/baselines/ci.json`.
+- (from the M2 review) Retrieval in ml-serve picks the "active corpus" as
+  `max(corpus.id)` (`retrieval/fts.py`). With dense search going live, select the
+  corpus explicitly (by `corpus.status = 'ready'` and subset, or the release schema of
+  ADR-022) for FTS, dense and hybrid alike, and test it with two corpora loaded.
 Acceptance criteria:
 - Runs for all four configs on `dev2000` (and `full` if run time on the dev machine is
   acceptable) visible in the dashboard with bridge/comparison breakdown.

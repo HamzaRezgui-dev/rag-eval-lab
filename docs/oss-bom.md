@@ -111,6 +111,7 @@ from `requirements*.in`, installed with `pip install --require-hashes`).
 | pandas (ml-cli, via ranx) | BSD-3-Clause | 3.1.2 | https://github.com/pandas-dev/pandas |
 | numpy | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 (bundled components) | 2.5.5 | https://github.com/numpy/numpy |
 | ranx (ml-cli only) | MIT | 0.3.21; pulls (licenses as reported by pip-licenses on the ml-cli venv) numba (BSD), llvmlite (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception), scipy (BSD), ir-datasets (MIT), seaborn (BSD), matplotlib (matplotlib license, PSF-based), pillow (MIT-CMU), fastparquet (Apache-2.0), orjson (MPL-2.0 AND (Apache-2.0 OR MIT)), lz4 (BSD), cbor2, rich, tabulate (MIT) | https://github.com/AmenRa/ranx |
+| Further ml-cli transitive dependencies named in the M2 review (checked with `pip show` and pip-licenses in the ml-cli image) | kernels: Apache-2.0 (required by transformers); scikit-learn: BSD-3-Clause (sentence-transformers); safetensors: Apache Software License classifier, no SPDX field (transformers); cloudpickle: BSD-3-Clause (joblib); lxml: BSD-3-Clause (ir_datasets); certifi: MPL-2.0 (httpcore, httpx, requests) | 0.19.1, 1.9.1, 0.8.0, 3.1.3, 6.2.1, 2026.11.20 | PyPI |
 | Typer (CLI) | MIT | not used: the CLI uses argparse (stdlib) | https://github.com/fastapi/typer |
 | bm25s (eval-only reference) | MIT | to pin in M3 | https://github.com/xhluca/bm25s |
 | mypy | MIT | not used yet | https://github.com/python/mypy |
@@ -179,6 +180,10 @@ CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
   allowlist in CI.
 - ml-cli image (3.1 GB, never deployed): torch, transformers, sentence-transformers,
   ranx and their dependency tree are in `apps/ml/requirements-cli.lock` with hashes.
+  CI scans its licenses with pip-licenses (partial matching, because kiwisolver and
+  matplotlib report full license texts, plus a deny list of source-available terms).
+- hf-xet (Apache-2.0, native Rust extension) is in ml-serve through huggingface_hub,
+  a dependency of tokenizers; our code never loads it (threat model SC-11).
 - HHEM requires `trust_remote_code=True`: pin the commit and review the code; eval only.
 - Exact parameter counts of the granite reranker r2 and HHEM are to be read from the model
   cards at implementation (they feed the RAM budget).

@@ -679,6 +679,13 @@ Numbers marked "est." are estimates, not measurements.
   call the functions.
 - Revisit when: the release import (ADR-022, M5) needs broader DDL in `ops`; then fold
   this into the import's privilege model.
+- Note (M2 review): both functions hard-code schema `rag` (`SET search_path = rag, public,
+  pg_temp`, `rag.chunk_embedding`, `rag.embedder`). Production imports into versioned
+  schemas `rag_rN` (ADR-022), so M5 must give them a schema argument checked against
+  `^rag_r[0-9]+$` (SQL-2) or create them per release schema. Index names come from
+  `left(md5(embedder_id), 24)` since migration 20261206100000 (the first version mapped
+  `.` and `-` to `_` and could collide), and the build refuses `maintenance_work_mem`
+  above 256MB.
 
 ## ADR-034: Eval depth 100, gold ranks stored, ranx fed rank-derived scores
 - Date: 2026-12-05
