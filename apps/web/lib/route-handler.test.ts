@@ -58,13 +58,10 @@ describe('refusals never reach api', () => {
     '/api/runs/%2e%2e/%2e%2e/internal/answer',
     '/api/runs/0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d%2Fresults',
     '/api/runs/1%27%20OR%201=1',
-  ])(
-    'GET %s -> 404',
-    async (path) => {
-      expect((await get(path)).status).toBe(404);
-      expect(upstream).not.toHaveBeenCalled();
-    },
-  );
+  ])('GET %s -> 404', async (path) => {
+    expect((await get(path)).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
 
   it('GET with an unknown query parameter -> 400', async () => {
     const res = await get('/api/questions?type=bridge&debug=1');

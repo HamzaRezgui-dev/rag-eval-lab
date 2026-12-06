@@ -21,12 +21,20 @@ export function errorMessage(status: number, code: string, retryAfter: string | 
     case 'rate_limited':
       return `Too many requests.${wait}`;
     case 'busy':
-      return `Search is busy.${wait}`;
+      // ml-serve answers 503 both when its lane is full and while the model is loading.
+      return `Search is busy or the embedding model is still loading.${wait || ' Retry shortly.'}`;
     case 'retrieval_unavailable':
     case 'api_unavailable':
-      return `Search is temporarily unavailable.${wait}`;
+      return `Search is temporarily unavailable.${wait || ' Retry shortly.'}`;
+    case 'db_timeout':
+    case 'db_unavailable':
+      return `The database is busy or restarting.${wait || ' Retry shortly.'}`;
+    case 'network':
+      return 'Network error. Retry shortly.';
+    case 'not_found':
+      return 'Not found. The run or question may no longer exist.';
     case 'config_unavailable':
-      return 'This retrieval config is not available yet.';
+      return 'This retrieval config is not served by this deployment.';
     case 'config_offline_only':
       return 'This config is evaluated offline only (too expensive for this CPU).';
     case 'query_too_long':
