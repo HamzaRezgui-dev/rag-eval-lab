@@ -12,7 +12,7 @@ from typing import Any
 from psycopg import Connection
 
 from rag_eval_ml.eval.metrics import BOTH_HIT_MIN_K
-from rag_eval_ml.eval.runner import HNSW_REBUILD_TOLERANCE, RunOutcome, max_metric_diff
+from rag_eval_ml.eval.runner import RunOutcome, max_metric_diff
 
 GROUPS = ("overall", "bridge", "comparison")
 
@@ -78,16 +78,17 @@ def run_report(outcome: RunOutcome) -> str:
         lines.append("")
     if outcome.rebuilt_index_runs:
         lines.append(
-            "Runs on another build of the same HNSW index (rebuilt index, tolerance "
-            f"{HNSW_REBUILD_TOLERANCE} absolute per metric):"
+            "Runs on another build of the same HNSW index (rebuilt index; tolerance per "
+            "group: max(3 questions, 1% of the group) worth of change):"
         )
         lines.append("")
         for prev in outcome.rebuilt_index_runs:
             verdict = "within tolerance" if prev["within_tolerance"] else "OUTSIDE tolerance"
-            lines.append(
-                f"- `{prev['id']}` ({prev['created_at']}): max abs metric diff "
-                f"{prev['max_abs_metric_diff']:.6f}, {verdict}"
+            per_group = "; ".join(
+                f"{g} n={x['n']} diff {x['max_abs_diff']:.6f} / tol {x['tolerance']:.6f}"
+                for g, x in prev["groups"].items()
             )
+            lines.append(f"- `{prev['id']}` ({prev['created_at']}): {verdict} ({per_group})")
         lines.append("")
     return "\n".join(lines)
 

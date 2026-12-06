@@ -12,8 +12,9 @@ Reproducibility, two separate checks:
 - same run_key: same corpus, vectors, config, code and, for HNSW, the same index build
   (`build_id` of the graph). Expected identical metrics; the report says "same graph".
 - HNSW runs that differ only in the index build ("rebuilt index"): pgvector draws graph
-  levels at random, so a rebuild may move a few questions. Checked against
-  HNSW_REBUILD_TOLERANCE.
+  levels at random, so a rebuild may move a few questions. Checked per question group
+  with rebuild_tolerance(n): a metric may move by at most max(3 questions, 1% of the
+  group) worth of change.
 Every question of the corpus is evaluated, including one whose gold paragraphs were all
 lost at ingest (it scores 0); outside the `ci` subset such a question fails the run.
 """
@@ -107,9 +108,49 @@ COPY eval_result (run_id, question_id, ranked_chunk_ids, scores, gold_chunk_ids,
 """
 
 
-# Max absolute difference per metric between HNSW runs on two builds of the same index
-# (lessons.md: largest seen on dev2000 was 0.00063).
-HNSW_REBUILD_TOLERANCE = 0.005
+# Rebuilt-index tolerance (review of M2, ADR-035): per question group of size n, a mean
+# metric may differ by at most max(3, 1% of n) questions' worth of change. One question
+# moves a per-question metric in [0, 1] by at most 1, so the mean by at most 1/n. A flat
+# absolute value was too tight for the 402 comparison questions (one question = 0.0025).
+REBUILD_MIN_QUESTIONS = 3
+REBUILD_GROUP_FRACTION = 0.01
+GROUPS = ("overall", "bridge", "comparison")
+
+
+def rebuild_tolerance(n: int) -> float:
+    if n <= 0:
+        return 0.0
+    return max(REBUILD_MIN_QUESTIONS, REBUILD_GROUP_FRACTION * n) / n
+
+
+def rebuild_check(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """Compare two runs' metrics group by group under rebuild_tolerance."""
+    qa, qb = quality_metrics(a), quality_metrics(b)
+    groups = {}
+    for g in GROUPS:
+        if g not in qa:
+            continue
+        n = int(a[g].get("n", 0))
+        diffs = [
+            abs(v - qb[g][k]) if qb.get(g, {}).get(k) is not None else float("inf")
+            for k, v in qa[g].items()
+        ]
+        d = max(diffs, default=0.0)
+        tol = rebuild_tolerance(n)
+        groups[g] = {
+            "n": n,
+            "max_abs_diff": d,
+            "tolerance": tol,
+            "margin": (tol / d) if d > 0 else None,
+            "ok": d <= tol + 1e-12,
+        }
+    return {
+        "max_abs_metric_diff": max((x["max_abs_diff"] for x in groups.values()), default=0.0),
+        "within_tolerance": all(x["ok"] for x in groups.values()),
+        "groups": groups,
+    }
+
+
 # Subsets where a question without gold is tolerated (test fixtures).
 TEST_SUBSETS = frozenset({"ci"})
 
@@ -332,14 +373,8 @@ def run_retrieval_eval(
         ).fetchall():
             if _without_build(r[3]) != _without_build(embeddings_hashes):
                 continue  # other vectors, not just another build of the same index
-            d = max_metric_diff(metrics, r[1])
             rebuilt.append(
-                {
-                    "id": str(r[0]),
-                    "created_at": r[2].isoformat(),
-                    "max_abs_metric_diff": d,
-                    "within_tolerance": d <= HNSW_REBUILD_TOLERANCE,
-                }
+                {"id": str(r[0]), "created_at": r[2].isoformat(), **rebuild_check(metrics, r[1])}
             )
     return RunOutcome(
         run_id=run_id,

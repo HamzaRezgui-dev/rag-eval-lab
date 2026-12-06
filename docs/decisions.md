@@ -734,6 +734,12 @@ Numbers marked "est." are estimates, not measurements.
   (ADR-022) uses the same overlap metric.
 - Revisit when: the VPS latency at 200 is a meaningful share of search time, or the
   corpus grows (overlap falls with size at fixed ef).
+- Amendment (2026-12-06, M2 re-review): reproducibility of HNSW runs. A run on the same
+  graph (same `build_id` and index identity in the run key) must be identical; a run on
+  a rebuilt graph must stay within `rebuild_tolerance(n) = max(3, 1% of n) / n` per
+  question group, i.e. 0.01 for every dev2000 group. Measured on the four rebuilt-run
+  comparisons so far: smallest margin 2.0x (granite, comparison group, 2 of 402
+  questions = 0.0050), bge at most 0.0012. A flat 0.005, used first, had a ~1x margin.
 
 ## M2 implementation notes (small choices, no ADR needed)
 - ml-serve stays FTS-only in M2: plan.md assigns the live dense path to M3 (with hybrid

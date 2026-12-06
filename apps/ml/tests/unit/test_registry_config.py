@@ -10,7 +10,12 @@ from pydantic import ValidationError
 from rag_eval_ml.embed import eval_query_text, fixed_batches, token_budget_batches, vectors_hash
 from rag_eval_ml.embedders.registry import BGE, GRANITE, REGISTRY, document_text, get_spec
 from rag_eval_ml.eval.config import RetrievalConfig, load_config
-from rag_eval_ml.eval.runner import compute_run_key, max_metric_diff
+from rag_eval_ml.eval.runner import (
+    compute_run_key,
+    max_metric_diff,
+    rebuild_check,
+    rebuild_tolerance,
+)
 
 _PARENTS = Path(__file__).resolve().parents
 REPO = _PARENTS[4] if len(_PARENTS) > 4 else Path("/nonexistent")  # checkout root
@@ -144,3 +149,32 @@ def test_token_budget_batches_bound_count_and_padded_tokens():
         assert longest * len(b) <= 1000 or len(b) == 1
     assert [i for b in batches for i in b] == ids  # order kept, nothing lost
     assert token_budget_batches(ids, lengths, 3, 1000) == batches  # deterministic
+
+
+def test_rebuild_tolerance_is_max_of_three_questions_and_one_percent():
+    assert rebuild_tolerance(100) == pytest.approx(3 / 100)  # 3 questions > 1 question
+    assert rebuild_tolerance(300) == pytest.approx(3 / 300)  # 3 questions = 1%
+    assert rebuild_tolerance(402) == pytest.approx(0.01)  # 4.02 questions
+    assert rebuild_tolerance(2000) == pytest.approx(0.01)
+    assert rebuild_tolerance(0) == 0.0
+
+
+def test_rebuild_check_is_per_group():
+    def run(overall, bridge, comparison):
+        return {
+            "overall": {"n": 2000, "recall@10": overall},
+            "bridge": {"n": 1598, "recall@10": bridge},
+            "comparison": {"n": 402, "recall@10": comparison},
+        }
+
+    base = run(0.80, 0.78, 0.90)
+    # the granite case of 2026-12-06: 2 of 402 comparison questions moved
+    ok = rebuild_check(base, run(0.80, 0.78, 0.90 - 2 / 402))
+    assert ok["within_tolerance"] and ok["groups"]["comparison"]["ok"]
+    assert ok["groups"]["comparison"]["margin"] == pytest.approx(0.01 / (2 / 402))
+    # 5 of 402 is 0.0124 > 0.01: outside, even though overall barely moved
+    bad = rebuild_check(base, run(0.80, 0.78, 0.90 - 5 / 402))
+    assert not bad["within_tolerance"] and not bad["groups"]["comparison"]["ok"]
+    assert bad["groups"]["overall"]["ok"]
+    same = rebuild_check(base, base)
+    assert same["within_tolerance"] and same["max_abs_metric_diff"] == 0.0

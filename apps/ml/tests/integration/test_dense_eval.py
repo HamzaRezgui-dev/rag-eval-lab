@@ -310,9 +310,10 @@ def test_hnsw_run_after_an_index_rebuild_stays_close(embedded, synthetic_registe
     assert first.run_id not in {r["id"] for r in second.same_key_runs}
     rebuilt = {r["id"]: r for r in second.rebuilt_index_runs}
     assert first.run_id in rebuilt
-    assert rebuilt[first.run_id]["within_tolerance"] == (
-        rebuilt[first.run_id]["max_abs_metric_diff"] <= 0.005
-    )
+    check = rebuilt[first.run_id]
+    assert set(check["groups"]) == {"overall", "bridge", "comparison"}
+    assert check["groups"]["overall"]["n"] == 100
+    assert check["within_tolerance"] == all(g["ok"] for g in check["groups"].values())
     # Same graph: same run_key, identical metrics.
     assert again.record["run_key"] == second.record["run_key"]
     assert second.run_id in {r["id"] for r in again.same_key_runs}

@@ -27,7 +27,8 @@ generation in M4.
 
 First results on `dev2000` (2,000 questions: 1,598 bridge, 402 comparison; a pool of
 19,327 deduplicated paragraphs), from stored runs at code version `47c064b`, re-run at `ca838b9` in a fresh database
-(FTS and exact rows identical; HNSW rows move within 0.005 with each index build), dev machine
+(FTS and exact rows identical; HNSW rows move a little with each index build, within the
+per-group tolerance below), dev machine
 (AMD Ryzen 7 7700, 16 threads). Full tables: [`eval/reports/dev2000/summary.md`](eval/reports/dev2000/summary.md).
 
 | config (overall) | recall@5 | recall@10 | hit@5 | both_hit@5 | both_hit@10 | MRR@100 | nDCG@10 |
@@ -51,8 +52,9 @@ How every number is kept honest:
 - Each run stores config hash, code version, model revisions (commit SHAs and file
   sha256), host, corpus size and hash, embeddings hashes and a run key. Re-running a
   config gave identical metrics for every config. A rebuilt HNSW index is a new run key
-  (the graph is random per build) and is checked against a 0.005 tolerance: observed
-  0 to 0.00125 for bge and 0.0006 to 0.005 for granite. Re-embedding into a fresh
+  (the graph is random per build) and is checked per question group: a metric may move
+  by at most max(3 questions, 1% of the group), 0.01 on dev2000. Observed: bge at most
+  0.0012, granite at most 0.0050 (2 of 402 comparison questions, a 2x margin). Re-embedding into a fresh
   database reproduced the embeddings hashes bit for bit.
 - bge runs on ONNX Runtime fp32 from the same file ml-serve will load; a CI test checks
   it against sentence-transformers (min cosine 0.99999988 on fixture texts).
