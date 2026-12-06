@@ -40,7 +40,7 @@ describe('resolveUpstream (EXP-6)', () => {
     ['GET', '/api/questions/5ADDE3A45542997545BBBDC2'],
     ['GET', '/api/docs'],
     ['GET', '/api/health/live'],
-    ['GET', '/api/runs'],
+    ['POST', '/api/runs'],
   ])('refuses %s %s with 404', (method, path) => {
     expect(resolveUpstream(method, path, '')).toEqual({ ok: false, status: 404 });
   });
@@ -58,6 +58,72 @@ describe('resolveUpstream (EXP-6)', () => {
 
   it('refuses any query string on routes that take none', () => {
     expect(resolveUpstream('POST', '/api/search', '?debug=1')).toEqual({ ok: false, status: 400 });
+  });
+});
+
+const RUN = '0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d';
+const RUN2 = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+
+describe('resolveUpstream: eval lab routes (M3, EXP-6)', () => {
+  it.each([
+    ['/api/runs', '', '/api/runs'],
+    [
+      '/api/runs',
+      '?kind=retrieval&subset=dev2000&page=500&pageSize=50',
+      '/api/runs?kind=retrieval&subset=dev2000&page=500&pageSize=50',
+    ],
+    ['/api/runs/latest', '', '/api/runs/latest'],
+    ['/api/runs/latest', '?subset=full', '/api/runs/latest?subset=full'],
+    [`/api/runs/${RUN}`, '', `/api/runs/${RUN}`],
+    [`/api/runs/compare`, `?ids=${RUN},${RUN2}`, `/api/runs/compare?ids=${RUN}%2C${RUN2}`],
+    [`/api/runs/compare`, `?ids=${RUN}%2C${RUN2}`, `/api/runs/compare?ids=${RUN}%2C${RUN2}`],
+    [`/api/runs/${RUN}/results`, '', `/api/runs/${RUN}/results`],
+    [
+      `/api/runs/${RUN}/results`,
+      '?type=bridge&missed=both&k=20&page=2&pageSize=1',
+      `/api/runs/${RUN}/results?type=bridge&missed=both&k=20&page=2&pageSize=1`,
+    ],
+  ])('GET %s%s -> %s', (path, search, expected) => {
+    expect(resolveUpstream('GET', path, search)).toEqual({ ok: true, upstreamPath: expected });
+  });
+
+  it.each([
+    ['POST', `/api/runs/${RUN}`],
+    ['GET', `/api/runs/${RUN.toUpperCase()}`],
+    ['GET', '/api/runs/not-a-uuid'],
+    ['GET', `/api/runs/${RUN}x`],
+    ['GET', `/api/runs/${RUN}/results/`],
+    ['GET', `/api/runs/${RUN}/questions`],
+    ['GET', `/api/runs/${RUN}%2Fresults`],
+    ['GET', `/api/runs/${RUN}/..%2F..%2Finternal%2Fanswer`],
+    ['GET', '/api/runs/latest/'],
+    ['GET', '/api/runs/compare/x'],
+    ['GET', `/api/runs/latest/${RUN}`],
+  ])('refuses %s %s with 404', (method, path) => {
+    expect(resolveUpstream(method, path, '')).toEqual({ ok: false, status: 404 });
+  });
+
+  it.each([
+    ['/api/runs', '?page=0'],
+    ['/api/runs', '?page=501'],
+    ['/api/runs', '?pageSize=51'],
+    ['/api/runs', '?pageSize=0'],
+    ['/api/runs', '?kind=all'],
+    ['/api/runs', '?subset=dev2000&subset=ci'],
+    ['/api/runs/latest', '?subset=other'],
+    ['/api/runs/latest', '?kind=retrieval'],
+    ['/api/runs/compare', ''.concat('?ids=', RUN)],
+    ['/api/runs/compare', `?ids=${RUN},${RUN2},${RUN}`],
+    ['/api/runs/compare', `?ids=${RUN.toUpperCase()},${RUN2}`],
+    ['/api/runs/compare', `?ids=${RUN}&ids=${RUN2}`],
+    [`/api/runs/${RUN}`, '?debug=1'],
+    [`/api/runs/${RUN}/results`, '?k=0'],
+    [`/api/runs/${RUN}/results`, '?k=21'],
+    [`/api/runs/${RUN}/results`, '?missed=none'],
+    [`/api/runs/${RUN}/results`, '?type=yes'],
+    [`/api/runs/${RUN}/results`, '?pageSize=100'],
+  ])('refuses GET %s%s with 400', (path, search) => {
+    expect(resolveUpstream('GET', path, search)).toEqual({ ok: false, status: 400 });
   });
 });
 

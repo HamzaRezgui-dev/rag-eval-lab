@@ -22,6 +22,11 @@ interface RouteRule {
 // rule (e.g. /api/questions/%2e%2e/search becomes /api/search). Anything that stays
 // encoded (`%2F`, `%252e`), `//`, or an unknown segment fails to match and gets a 404 from
 // web without calling api. Pinned in proxy-rules.test.ts and route-handler.test.ts.
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const SUBSET = /^(ci|dev2000|gen200|full)$/;
+const PAGE = /^([1-9][0-9]?|[1-4][0-9]{2}|500)$/; // 1..500
+const PAGE_SIZE = /^([1-9]|[1-4][0-9]|50)$/; // 1..50
+
 const RULES: RouteRule[] = [
   { method: 'POST', pattern: /^\/api\/search$/, upstream: () => '/api/search' },
   {
@@ -41,6 +46,43 @@ const RULES: RouteRule[] = [
     upstream: (m) => `/api/questions/${m[1]}`,
   },
   { method: 'GET', pattern: /^\/api\/health$/, upstream: () => '/health' },
+  // Eval lab (M3), read-only. Bounds mirror api's DTOs (openapi.json): page <= 500,
+  // pageSize <= 50, k 1..20. Run ids: lowercase UUIDs only (api lowercases anyway).
+  {
+    method: 'GET',
+    pattern: /^\/api\/runs$/,
+    upstream: () => '/api/runs',
+    query: { kind: /^(retrieval|generation)$/, subset: SUBSET, page: PAGE, pageSize: PAGE_SIZE },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/runs\/latest$/,
+    upstream: () => '/api/runs/latest',
+    query: { subset: SUBSET },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/runs\/compare$/,
+    upstream: () => '/api/runs/compare',
+    query: { ids: new RegExp(`^${UUID},${UUID}$`) },
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/api/runs/(${UUID})$`),
+    upstream: (m) => `/api/runs/${m[1]}`,
+  },
+  {
+    method: 'GET',
+    pattern: new RegExp(`^/api/runs/(${UUID})/results$`),
+    upstream: (m) => `/api/runs/${m[1]}/results`,
+    query: {
+      type: /^(bridge|comparison)$/,
+      missed: /^(one|both)$/,
+      k: /^([1-9]|1[0-9]|20)$/,
+      page: PAGE,
+      pageSize: PAGE_SIZE,
+    },
+  },
 ];
 
 export type Resolution = { ok: true; upstreamPath: string } | { ok: false; status: 400 | 404 };

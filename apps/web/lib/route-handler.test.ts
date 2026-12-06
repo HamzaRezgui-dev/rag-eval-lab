@@ -50,7 +50,15 @@ describe('refusals never reach api', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it.each(['/api/search', '/api/health/live', '/api/questions/1%27%20OR%201=1'])(
+  it.each([
+    '/api/search',
+    '/api/health/live',
+    '/api/questions/1%27%20OR%201=1',
+    '/api/runs/latest/../../internal/answer',
+    '/api/runs/%2e%2e/%2e%2e/internal/answer',
+    '/api/runs/0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d%2Fresults',
+    '/api/runs/1%27%20OR%201=1',
+  ])(
     'GET %s -> 404',
     async (path) => {
       expect((await get(path)).status).toBe(404);
@@ -139,6 +147,30 @@ describe('what reaches api', () => {
       'http://api:3001/health',
       'http://api:3001/api/questions?type=bridge&page=2',
     ]);
+  });
+
+  it('forwards the eval lab routes to the same fixed paths, query re-encoded', async () => {
+    const id = '0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d';
+    const id2 = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+    await get('/api/runs?subset=dev2000&kind=retrieval');
+    await get('/api/runs/latest?subset=dev2000');
+    await get(`/api/runs/compare?ids=${id},${id2}`);
+    await get(`/api/runs/${id}`);
+    await get(`/api/runs/${id}/results?type=bridge&missed=one&k=10&page=2`);
+    expect(upstream.mock.calls.map((c) => [c[0], c[1]?.method])).toEqual([
+      ['http://api:3001/api/runs?subset=dev2000&kind=retrieval', 'GET'],
+      ['http://api:3001/api/runs/latest?subset=dev2000', 'GET'],
+      [`http://api:3001/api/runs/compare?ids=${id}%2C${id2}`, 'GET'],
+      [`http://api:3001/api/runs/${id}`, 'GET'],
+      [`http://api:3001/api/runs/${id}/results?type=bridge&missed=one&k=10&page=2`, 'GET'],
+    ]);
+  });
+
+  it('refuses an out-of-range eval lab query without calling api', async () => {
+    const id = '0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d';
+    expect((await get(`/api/runs/${id}/results?k=99`)).status).toBe(400);
+    expect((await get('/api/runs?pageSize=1000')).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it('passes status and Retry-After back, strips other upstream headers', async () => {
