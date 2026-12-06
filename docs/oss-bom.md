@@ -67,8 +67,15 @@ Exact versions in `apps/web/package-lock.json` (committed).
 | eslint-config-next (dev) | MIT | 16.5.0 | https://github.com/vercel/next.js |
 | Vitest, Vite (dev) | MIT | 5.1.2, 8.4.1 | https://github.com/vitest-dev/vitest, https://github.com/vitejs/vite |
 | TypeScript, ESLint, Prettier (dev) | Apache-2.0, MIT, MIT | 6.0.3, 9.39.5, 3.10.2 | see api |
-| openapi-typescript | MIT | not used yet (M3) | https://github.com/openapi-ts/openapi-typescript |
-| Recharts (optional) | MIT | not used yet | https://github.com/recharts/recharts |
+| Testing Library: @testing-library/react, /dom, /user-event (dev, M3) | MIT | 16.3.3, 10.4.2, 14.6.14 | https://github.com/testing-library |
+| jsdom (dev, M3; component tests) | MIT | 31.0.1 | https://github.com/jsdom/jsdom |
+| openapi-typescript | MIT | not used: the M3 contract test validates hand-written types against `apps/api/openapi.json` with a small in-repo validator (decisions.md, M3 web notes) | https://github.com/openapi-ts/openapi-typescript |
+| Recharts (optional) | MIT | not used: the dashboard's bars are plain CSS | https://github.com/recharts/recharts |
+
+M3 dev dependencies pull 40 packages in total, licenses checked in `node_modules` at
+install: MIT (33), Apache-2.0 (aria-query, xml-name-validator), BSD-2-Clause (entities,
+webidl-conversions), BSD-3-Clause (tough-cookie), ISC (saxes), BlueOak-1.0.0 (lru-cache
+11, already in the tree before). None reach the image (dev only).
 
 ## End-to-end tests `e2e`
 
