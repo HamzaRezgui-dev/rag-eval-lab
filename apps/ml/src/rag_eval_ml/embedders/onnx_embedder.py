@@ -44,6 +44,10 @@ class OnnxEmbedder:
         self._tok.enable_truncation(max_length=spec.max_tokens)
         self._tok.enable_padding(pad_id=pad_id, pad_token="[PAD]")  # noqa: S106 (token, not a secret)
 
+        # ORT 1.32 ships a telemetry component (it logs "Failed to persist telemetry
+        # device ID" at import in a read-only container). Turned off explicitly; the
+        # serving and ml-cli containers also have no egress (threat-model SC-11).
+        ort.disable_telemetry_events()
         so = ort.SessionOptions()
         so.intra_op_num_threads = threads
         so.inter_op_num_threads = 1
