@@ -751,3 +751,8 @@ Hamza approved the build with these defaults (open questions above are resolved 
   (section 8 table updated with the real shapes; `GET /api/runs/latest` added for the
   dashboard's main table), dense and hybrid live in compose, OpenAPI committed as
   `apps/api/openapi.json` for the web contract test (decisions.md, M3 api notes).
+- 2026-12-06, frontend-dev (M3, web part): search page defaults to dense, with hybrid
+  and FTS selectable and per-stage timings; Eval lab at `/eval` (runs table, compare
+  view, failure explorer); `/api/runs*` added to the web proxy allowlist; contract test
+  of the UI client against `apps/api/openapi.json`; Playwright journeys "compare two
+  runs" and "open a missed question" (runs API mocked in the browser).

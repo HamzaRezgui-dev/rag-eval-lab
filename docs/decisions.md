@@ -872,3 +872,29 @@ Numbers marked "est." are estimates, not measurements.
   install-time analytics hook; it never runs because `.npmrc` sets `ignore-scripts=true`.
 - `LIVE_CONFIGS` defaults to `fts` in code (safe if unset) and is `fts,dense,hybrid` in
   compose.
+
+## M3 web implementation notes (frontend-dev; small choices, no ADR needed)
+- Search defaults to `dense` (ADR-009 amendment). `hybrid_rerank` and `dense:granite` are
+  listed but disabled ("evaluated offline only", ADR-027). Score labels name the scale
+  (ts_rank_cd, cosine, RRF score, reranker score) and the UI says only the order is
+  comparable across configs.
+- Contract test without code generation: hand-written types in `lib/types.ts`, fixtures
+  typed with them, and `lib/contract.test.ts` validating the fixtures against
+  `apps/api/openapi.json` with a ~100-line strict validator (`test/openapi.ts`: unknown or
+  missing fields fail). The same test checks every URL the client builds against the
+  declared operations and the proxy allowlist, and the proxy's query bounds against the
+  API's. Rejected: openapi-typescript (one more dependency; generated types alone do not
+  check the proxy or the fixtures the components are tested with).
+- Proxy (EXP-6): five GET rules for `/api/runs*`, run ids lowercase UUIDs only, bounds
+  mirroring the DTOs (page <= 500, pageSize <= 50, k 1..20). Nothing else changed.
+- No charting library: one metric at a time in the runs table with a CSS bar under the
+  value; deltas as signed text plus color. Every number shown comes from the API; the
+  UI only picks, orders and rounds (3 decimals).
+- Dashboard state lives in the URL (`/eval?subset=&metric=`, `/eval/compare?ids=a,b`,
+  `/eval/runs/:id?type=&missed=&k=&page=`); data is fetched client-side through the
+  proxy, so the api's per-client rate limits keep working (no server-side fetch that
+  would arrive from web's IP).
+- The failure explorer lands on "missed one gold paragraph" at k 10: the multi-hop
+  failures are the interesting ones. `missed=all` in the URL means no filter.
+- Component tests: Testing Library + jsdom (dev only). A test reads `globals.css` and
+  checks WCAG AA contrast for every text/background pair in use.

@@ -541,3 +541,17 @@ and settings (threads, context size, k).
   side is correct for the documented contract; it cannot tell "loading" from "never".
 - Lesson: a readiness probe should check what the advertised features need, not only
   that the process and its dependencies are up.
+
+### 2026-12-06: making dense the default would have broken the CI e2e smoke tests
+- Milestone: M3 (web)
+- What happened: the CI e2e stack ingests the ci fixture but never fetches bge or embeds
+  the corpus. With dense as the search default, every journey that searches would get
+  a 503 `busy` forever (the readiness gap of the previous entry).
+- Fix: the smoke journeys pin `config=fts` (URL or select); new eval-lab journeys mock
+  `/api/runs*` in the browser (the CI stack stores no eval runs). All 12 Playwright tests
+  pass against a throwaway stack with the ci fixture embedded.
+- Also seen: some HotpotQA titles carry HTML entities (`Jeff &quot;Swamp&quot; Marsh`).
+  React shows them literally, which is the safe behaviour (XSS-1); decoding them belongs
+  in ingest, if anywhere.
+- Lesson: changing a default changes what every test without an explicit setting
+  exercises. Grep the e2e suite for the implicit default before flipping it.
