@@ -1,0 +1,599 @@
+{
+  "current": {
+    "code_version": "85110ac86a8a31bf43e289344a37a48aac1db1c4",
+    "configs": {
+      "dense-bge-exact": {
+        "config_hash": "9aa38c409375286a2d179c19711cc6266b6ab3f57208c8dfc96a939df19a09b9",
+        "config_name": "dense:bge",
+        "embeddings_hashes": {
+          "bge-small-en-v1.5": {
+            "embeddings_hash": "cd1c8f80a6c302871e75cf89c62d22d4e28b680b01f3b5cd40c51f6acc9011c9",
+            "question_embeddings_hash": "49ffee292e1aa1b88a9d1a90ec606d0fd3bab2cc6a980e1125c99052072e157d"
+          }
+        },
+        "groups": {
+          "bridge": {
+            "both_hit@5": 0.725,
+            "mrr": 0.9447916666666666,
+            "n": 80,
+            "ndcg@10": 0.8562350375863963,
+            "recall@10": 0.925
+          },
+          "comparison": {
+            "both_hit@5": 1.0,
+            "mrr": 1.0,
+            "n": 20,
+            "ndcg@10": 1.0,
+            "recall@10": 1.0
+          },
+          "overall": {
+            "both_hit@5": 0.78,
+            "mrr": 0.9558333333333333,
+            "n": 100,
+            "ndcg@10": 0.884988030069117,
+            "recall@10": 0.94
+          }
+        },
+        "run_id": "a1d71408-0e80-4d87-8c86-2da1bcfd9231",
+        "search_mode": "exact"
+      },
+      "fts": {
+        "config_hash": "5c9438f3a36caf76fa3e56d144ec23da4741bec56f60ea52d8724a50b9028371",
+        "config_name": "fts",
+        "embeddings_hashes": {},
+        "groups": {
+          "bridge": {
+            "both_hit@5": 0.2,
+            "mrr": 0.5560053186944633,
+            "n": 80,
+            "ndcg@10": 0.48897900328996957,
+            "recall@10": 0.6375
+          },
+          "comparison": {
+            "both_hit@5": 0.2,
+            "mrr": 0.6563095238095238,
+            "n": 20,
+            "ndcg@10": 0.5798031916835289,
+            "recall@10": 0.75
+          },
+          "overall": {
+            "both_hit@5": 0.2,
+            "mrr": 0.5760661597174755,
+            "n": 100,
+            "ndcg@10": 0.5071438409686815,
+            "recall@10": 0.66
+          }
+        },
+        "run_id": "88499464-910c-488b-809f-3c353a3c7566",
+        "search_mode": "fts"
+      },
+      "hybrid-exact": {
+        "config_hash": "637aa572e9f6e245c5da82bd0ed72915df7f979e525e0f835eb886f171a42a38",
+        "config_name": "hybrid",
+        "embeddings_hashes": {
+          "bge-small-en-v1.5": {
+            "embeddings_hash": "cd1c8f80a6c302871e75cf89c62d22d4e28b680b01f3b5cd40c51f6acc9011c9",
+            "question_embeddings_hash": "49ffee292e1aa1b88a9d1a90ec606d0fd3bab2cc6a980e1125c99052072e157d"
+          }
+        },
+        "groups": {
+          "bridge": {
+            "both_hit@5": 0.4,
+            "mrr": 0.7670386904761906,
+            "n": 80,
+            "ndcg@10": 0.7020505056185364,
+            "recall@10": 0.88125
+          },
+          "comparison": {
+            "both_hit@5": 0.95,
+            "mrr": 0.9291666666666666,
+            "n": 20,
+            "ndcg@10": 0.878503787069169,
+            "recall@10": 1.0
+          },
+          "overall": {
+            "both_hit@5": 0.51,
+            "mrr": 0.7994642857142857,
+            "n": 100,
+            "ndcg@10": 0.7373411619086631,
+            "recall@10": 0.905
+          }
+        },
+        "run_id": "c34eac03-14cc-43e9-bb6f-54ba26319fba",
+        "search_mode": "exact"
+      }
+    },
+    "corpus_hash": "75df759daef7fba072cd6c561bf19e6dfc4aee1aaf488ad372eb539aeafd09e7",
+    "created": "2026-12-06",
+    "groups": [
+      "overall",
+      "bridge",
+      "comparison"
+    ],
+    "host": {
+      "cpu_model": "AMD Ryzen 7 7700 8-Core Processor",
+      "label": "dev machine",
+      "logical_cpus": 16
+    },
+    "metrics": [
+      "both_hit@5",
+      "recall@10",
+      "mrr",
+      "ndcg@10"
+    ],
+    "schema": 1,
+    "setup": {
+      "embed": "embedded",
+      "ingest": "loaded",
+      "threads": 16
+    },
+    "subset": "ci",
+    "tolerance": {
+      "abs_min": 0.01,
+      "questions": 1,
+      "rule": "fail if current < baseline - max(abs_min, questions / n)"
+    }
+  },
+  "result": {
+    "improved": [
+      {
+        "baseline": 0.76,
+        "config": "dense-bge-exact",
+        "current": 0.78,
+        "delta": 0.020000000000000018,
+        "group": "overall",
+        "metric": "both_hit@5",
+        "n": 100,
+        "status": "improved",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.7,
+        "config": "dense-bge-exact",
+        "current": 0.725,
+        "delta": 0.025000000000000022,
+        "group": "bridge",
+        "metric": "both_hit@5",
+        "n": 80,
+        "status": "improved",
+        "tolerance": 0.0125
+      }
+    ],
+    "passed": false,
+    "problems": [],
+    "regressions": [
+      {
+        "baseline": 0.54,
+        "config": "hybrid-exact",
+        "current": 0.51,
+        "delta": -0.030000000000000027,
+        "group": "overall",
+        "metric": "both_hit@5",
+        "n": 100,
+        "status": "regressed",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.4375,
+        "config": "hybrid-exact",
+        "current": 0.4,
+        "delta": -0.03749999999999998,
+        "group": "bridge",
+        "metric": "both_hit@5",
+        "n": 80,
+        "status": "regressed",
+        "tolerance": 0.0125
+      }
+    ],
+    "rows": [
+      {
+        "baseline": 0.76,
+        "config": "dense-bge-exact",
+        "current": 0.78,
+        "delta": 0.020000000000000018,
+        "group": "overall",
+        "metric": "both_hit@5",
+        "n": 100,
+        "status": "improved",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.94,
+        "config": "dense-bge-exact",
+        "current": 0.94,
+        "delta": 0.0,
+        "group": "overall",
+        "metric": "recall@10",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.9558333333333333,
+        "config": "dense-bge-exact",
+        "current": 0.9558333333333333,
+        "delta": 0.0,
+        "group": "overall",
+        "metric": "mrr",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.8827140451572802,
+        "config": "dense-bge-exact",
+        "current": 0.884988030069117,
+        "delta": 0.002273984911836724,
+        "group": "overall",
+        "metric": "ndcg@10",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.7,
+        "config": "dense-bge-exact",
+        "current": 0.725,
+        "delta": 0.025000000000000022,
+        "group": "bridge",
+        "metric": "both_hit@5",
+        "n": 80,
+        "status": "improved",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.925,
+        "config": "dense-bge-exact",
+        "current": 0.925,
+        "delta": 0.0,
+        "group": "bridge",
+        "metric": "recall@10",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.9447916666666666,
+        "config": "dense-bge-exact",
+        "current": 0.9447916666666666,
+        "delta": 0.0,
+        "group": "bridge",
+        "metric": "mrr",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.8533925564466003,
+        "config": "dense-bge-exact",
+        "current": 0.8562350375863963,
+        "delta": 0.002842481139796016,
+        "group": "bridge",
+        "metric": "ndcg@10",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 1.0,
+        "config": "dense-bge-exact",
+        "current": 1.0,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "both_hit@5",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 1.0,
+        "config": "dense-bge-exact",
+        "current": 1.0,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "recall@10",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 1.0,
+        "config": "dense-bge-exact",
+        "current": 1.0,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "mrr",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 1.0,
+        "config": "dense-bge-exact",
+        "current": 1.0,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "ndcg@10",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "config": "dense-bge-exact",
+        "group": "-",
+        "metric": "embeddings_hashes",
+        "status": "info: vectors differ bitwise from the baseline host"
+      },
+      {
+        "baseline": 0.2,
+        "config": "fts",
+        "current": 0.2,
+        "delta": 0.0,
+        "group": "overall",
+        "metric": "both_hit@5",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.66,
+        "config": "fts",
+        "current": 0.66,
+        "delta": 0.0,
+        "group": "overall",
+        "metric": "recall@10",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.5760661597174755,
+        "config": "fts",
+        "current": 0.5760661597174755,
+        "delta": 0.0,
+        "group": "overall",
+        "metric": "mrr",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.5071438409686815,
+        "config": "fts",
+        "current": 0.5071438409686815,
+        "delta": 0.0,
+        "group": "overall",
+        "metric": "ndcg@10",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.2,
+        "config": "fts",
+        "current": 0.2,
+        "delta": 0.0,
+        "group": "bridge",
+        "metric": "both_hit@5",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.6375,
+        "config": "fts",
+        "current": 0.6375,
+        "delta": 0.0,
+        "group": "bridge",
+        "metric": "recall@10",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.5560053186944633,
+        "config": "fts",
+        "current": 0.5560053186944633,
+        "delta": 0.0,
+        "group": "bridge",
+        "metric": "mrr",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.48897900328996957,
+        "config": "fts",
+        "current": 0.48897900328996957,
+        "delta": 0.0,
+        "group": "bridge",
+        "metric": "ndcg@10",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.2,
+        "config": "fts",
+        "current": 0.2,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "both_hit@5",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 0.75,
+        "config": "fts",
+        "current": 0.75,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "recall@10",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 0.6563095238095238,
+        "config": "fts",
+        "current": 0.6563095238095238,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "mrr",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 0.5798031916835289,
+        "config": "fts",
+        "current": 0.5798031916835289,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "ndcg@10",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 0.54,
+        "config": "hybrid-exact",
+        "current": 0.51,
+        "delta": -0.030000000000000027,
+        "group": "overall",
+        "metric": "both_hit@5",
+        "n": 100,
+        "status": "regressed",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.905,
+        "config": "hybrid-exact",
+        "current": 0.905,
+        "delta": 0.0,
+        "group": "overall",
+        "metric": "recall@10",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.7934682539682539,
+        "config": "hybrid-exact",
+        "current": 0.7994642857142857,
+        "delta": 0.005996031746031805,
+        "group": "overall",
+        "metric": "mrr",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.7364090341268859,
+        "config": "hybrid-exact",
+        "current": 0.7373411619086631,
+        "delta": 0.0009321277817772033,
+        "group": "overall",
+        "metric": "ndcg@10",
+        "n": 100,
+        "status": "ok",
+        "tolerance": 0.01
+      },
+      {
+        "baseline": 0.4375,
+        "config": "hybrid-exact",
+        "current": 0.4,
+        "delta": -0.03749999999999998,
+        "group": "bridge",
+        "metric": "both_hit@5",
+        "n": 80,
+        "status": "regressed",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.88125,
+        "config": "hybrid-exact",
+        "current": 0.88125,
+        "delta": 0.0,
+        "group": "bridge",
+        "metric": "recall@10",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.7601686507936508,
+        "config": "hybrid-exact",
+        "current": 0.7670386904761906,
+        "delta": 0.006870039682539741,
+        "group": "bridge",
+        "metric": "mrr",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.6998227090460616,
+        "config": "hybrid-exact",
+        "current": 0.7020505056185364,
+        "delta": 0.0022277965724748494,
+        "group": "bridge",
+        "metric": "ndcg@10",
+        "n": 80,
+        "status": "ok",
+        "tolerance": 0.0125
+      },
+      {
+        "baseline": 0.95,
+        "config": "hybrid-exact",
+        "current": 0.95,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "both_hit@5",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 1.0,
+        "config": "hybrid-exact",
+        "current": 1.0,
+        "delta": 0.0,
+        "group": "comparison",
+        "metric": "recall@10",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 0.9266666666666667,
+        "config": "hybrid-exact",
+        "current": 0.9291666666666666,
+        "delta": 0.0024999999999998357,
+        "group": "comparison",
+        "metric": "mrr",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "baseline": 0.8827543344501828,
+        "config": "hybrid-exact",
+        "current": 0.878503787069169,
+        "delta": -0.004250547381013825,
+        "group": "comparison",
+        "metric": "ndcg@10",
+        "n": 20,
+        "status": "ok",
+        "tolerance": 0.05
+      },
+      {
+        "config": "hybrid-exact",
+        "group": "-",
+        "metric": "embeddings_hashes",
+        "status": "info: vectors differ bitwise from the baseline host"
+      }
+    ]
+  }
+}

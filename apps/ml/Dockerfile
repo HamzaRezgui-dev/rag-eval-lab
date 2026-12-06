@@ -80,6 +80,8 @@ COPY pyproject.toml /app/pyproject.toml
 COPY src /app/src
 COPY --from=fixtures ci /app/data/fixtures/ci
 COPY --from=eval configs /app/eval/configs
+# The ci regression gate's baseline (`ml eval gate --baseline /app/eval/baselines/ci.json`).
+COPY --from=eval baselines /app/eval/baselines
 COPY tests /app/tests
 COPY scripts /app/scripts
 ENV MODELS_DIR=/cache \

@@ -1,0 +1,130 @@
+{
+  "code_version": "dba97144b69c0f17cac7557ffe8194a337b776c8",
+  "configs": {
+    "dense-bge-exact": {
+      "config_hash": "9aa38c409375286a2d179c19711cc6266b6ab3f57208c8dfc96a939df19a09b9",
+      "config_name": "dense:bge",
+      "embeddings_hashes": {
+        "bge-small-en-v1.5": {
+          "embeddings_hash": "cd1c8f80a6c302871e75cf89c62d22d4e28b680b01f3b5cd40c51f6acc9011c9",
+          "question_embeddings_hash": "ceb2e2ac3843ddd638247fcabc10e394a3b17ebe578778de08f4ab99d8403594"
+        }
+      },
+      "groups": {
+        "bridge": {
+          "both_hit@5": 0.7,
+          "mrr": 0.9447916666666666,
+          "n": 80,
+          "ndcg@10": 0.8533925564466003,
+          "recall@10": 0.925
+        },
+        "comparison": {
+          "both_hit@5": 1.0,
+          "mrr": 1.0,
+          "n": 20,
+          "ndcg@10": 1.0,
+          "recall@10": 1.0
+        },
+        "overall": {
+          "both_hit@5": 0.76,
+          "mrr": 0.9558333333333333,
+          "n": 100,
+          "ndcg@10": 0.8827140451572802,
+          "recall@10": 0.94
+        }
+      },
+      "run_id": "fc85c645-6027-467d-a358-3440d57dfea8",
+      "search_mode": "exact"
+    },
+    "fts": {
+      "config_hash": "5c9438f3a36caf76fa3e56d144ec23da4741bec56f60ea52d8724a50b9028371",
+      "config_name": "fts",
+      "embeddings_hashes": {},
+      "groups": {
+        "bridge": {
+          "both_hit@5": 0.2,
+          "mrr": 0.5560053186944633,
+          "n": 80,
+          "ndcg@10": 0.48897900328996957,
+          "recall@10": 0.6375
+        },
+        "comparison": {
+          "both_hit@5": 0.2,
+          "mrr": 0.6563095238095238,
+          "n": 20,
+          "ndcg@10": 0.5798031916835289,
+          "recall@10": 0.75
+        },
+        "overall": {
+          "both_hit@5": 0.2,
+          "mrr": 0.5760661597174755,
+          "n": 100,
+          "ndcg@10": 0.5071438409686815,
+          "recall@10": 0.66
+        }
+      },
+      "run_id": "360f33c3-cbb0-4eaa-8fd3-4c1b55c9934e",
+      "search_mode": "fts"
+    },
+    "hybrid-exact": {
+      "config_hash": "637aa572e9f6e245c5da82bd0ed72915df7f979e525e0f835eb886f171a42a38",
+      "config_name": "hybrid",
+      "embeddings_hashes": {
+        "bge-small-en-v1.5": {
+          "embeddings_hash": "cd1c8f80a6c302871e75cf89c62d22d4e28b680b01f3b5cd40c51f6acc9011c9",
+          "question_embeddings_hash": "ceb2e2ac3843ddd638247fcabc10e394a3b17ebe578778de08f4ab99d8403594"
+        }
+      },
+      "groups": {
+        "bridge": {
+          "both_hit@5": 0.4375,
+          "mrr": 0.7601686507936508,
+          "n": 80,
+          "ndcg@10": 0.6998227090460616,
+          "recall@10": 0.88125
+        },
+        "comparison": {
+          "both_hit@5": 0.95,
+          "mrr": 0.9266666666666667,
+          "n": 20,
+          "ndcg@10": 0.8827543344501828,
+          "recall@10": 1.0
+        },
+        "overall": {
+          "both_hit@5": 0.54,
+          "mrr": 0.7934682539682539,
+          "n": 100,
+          "ndcg@10": 0.7364090341268859,
+          "recall@10": 0.905
+        }
+      },
+      "run_id": "b909b290-6b95-416d-87cb-394ba99a91bd",
+      "search_mode": "exact"
+    }
+  },
+  "corpus_hash": "75df759daef7fba072cd6c561bf19e6dfc4aee1aaf488ad372eb539aeafd09e7",
+  "created": "2026-12-06",
+  "groups": [
+    "overall",
+    "bridge",
+    "comparison"
+  ],
+  "host": {
+    "cpu_model": "AMD Ryzen 7 7700 8-Core Processor",
+    "label": "dev machine",
+    "logical_cpus": 16
+  },
+  "metrics": [
+    "both_hit@5",
+    "recall@10",
+    "mrr",
+    "ndcg@10"
+  ],
+  "schema": 1,
+  "subset": "ci",
+  "tolerance": {
+    "abs_min": 0.01,
+    "questions": 1,
+    "rule": "fail if current < baseline - max(abs_min, questions / n)"
+  }
+}
