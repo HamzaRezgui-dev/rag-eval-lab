@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Pool } from 'pg';
+import { withDbErrors } from '../db/db-errors';
 import { PG_POOL } from '../db/db.module';
 import { PAGE_SIZE, type QuestionDetail, type QuestionPage } from './questions.dto';
 
@@ -33,7 +34,15 @@ export interface ListFilter {
 export class QuestionsRepository {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
 
-  async list(f: ListFilter): Promise<QuestionPage> {
+  list(f: ListFilter): Promise<QuestionPage> {
+    return withDbErrors(() => this.listRows(f));
+  }
+
+  byId(id: string): Promise<QuestionDetail | null> {
+    return withDbErrors(() => this.detail(id));
+  }
+
+  private async listRows(f: ListFilter): Promise<QuestionPage> {
     const params = [f.type ?? null, f.subset ?? null];
     const [rows, count] = await Promise.all([
       f.random
@@ -48,7 +57,7 @@ export class QuestionsRepository {
     };
   }
 
-  async byId(id: string): Promise<QuestionDetail | null> {
+  private async detail(id: string): Promise<QuestionDetail | null> {
     const q = await this.pool.query<{
       pk: string;
       id: string;
