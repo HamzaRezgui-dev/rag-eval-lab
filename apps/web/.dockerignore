@@ -6,4 +6,6 @@ Dockerfile
 .dockerignore
 .env*
 lib/**/*.test.ts
+components/**/*.test.tsx
+test
 vitest.config.ts
