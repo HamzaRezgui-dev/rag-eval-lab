@@ -165,7 +165,9 @@ services:
       PGUSER: api_ro
       PGPASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD in .env}
       ML_URL: http://ml:8000
-      LIVE_CONFIGS: fts
+      # Configs the api forwards to ml (M3: dense and hybrid are live; hybrid_rerank and
+      # dense:granite are offline-only whatever this says, ADR-027).
+      LIVE_CONFIGS: fts,dense,hybrid
       NODE_OPTIONS: --max-old-space-size=128
     mem_limit: 256m
     depends_on:

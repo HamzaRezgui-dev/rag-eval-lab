@@ -31,7 +31,7 @@ const mlBody = {
   license: { spdx: 'CC-BY-SA-4.0', attribution: 'HotpotQA ...' },
 };
 
-let mlMode: 'ok' | 'busy' | 'down' | 'garbage' | 'html500' | 'hang' = 'ok';
+let mlMode: 'ok' | 'busy' | 'down' | 'garbage' | 'html500' | 'hang' | 'degraded' = 'ok';
 const mlCalls: { url: string; body: unknown; headers: Record<string, string> }[] = [];
 
 /** A request that never answers, but honours its abort signal (like real fetch). */
@@ -42,10 +42,19 @@ const hang = (signal?: AbortSignal | null): Promise<Response> =>
 
 const fakeFetch: FetchFn = (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  if (url.endsWith('/health/live')) {
+  if (url.endsWith('/health')) {
+    // ml-serve readiness body (M3): {status, modelsLoaded, db, corpus, problems?, configs}
     if (mlMode === 'hang') return hang(init?.signal);
+    if (mlMode === 'degraded') {
+      const body = { status: 'degraded', modelsLoaded: [], db: true, corpus: 'ci' };
+      return Promise.resolve(
+        new Response(JSON.stringify({ ...body, problems: ['model_loading'] }), { status: 503 }),
+      );
+    }
     return Promise.resolve(
-      new Response('{"status":"ok"}', { status: mlMode === 'down' ? 503 : 200 }),
+      new Response('{"status":"ok","modelsLoaded":["bge-small-en-v1.5"],"db":true}', {
+        status: mlMode === 'down' ? 503 : 200,
+      }),
     );
   }
   mlCalls.push({
@@ -222,7 +231,7 @@ describe('POST /api/search', () => {
     expect(mlCalls).toHaveLength(0);
   });
 
-  it('returns 422 config_unavailable for configs not live yet (M1: dense, hybrid)', async () => {
+  it('returns 422 config_unavailable for configs not in LIVE_CONFIGS (default: fts only)', async () => {
     const res = await search({ question: 'Who directed Alien?', config: 'dense' });
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('config_unavailable');
@@ -364,6 +373,17 @@ describe('health and unknown routes', () => {
     res = await request(app.getHttpServer()).get('/health').set('x-client-ip', freshIp());
     expect(res.status).toBe(200);
     expect(res.body.deps.ml).toBe('down');
+  });
+
+  it('/health reports ml as degraded while its model loads, without its internals', async () => {
+    mlMode = 'degraded';
+    const res = await request(app.getHttpServer()).get('/health').set('x-client-ip', freshIp());
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      status: 'ok',
+      deps: { db: 'ok', ml: 'degraded', llm: 'not_configured' },
+    });
+    expect(res.text).not.toContain('model_loading');
   });
 
   it('/health/live has no dependencies', async () => {

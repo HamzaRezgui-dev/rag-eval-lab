@@ -1,7 +1,9 @@
 import { Controller, Get, Inject, Res } from '@nestjs/common';
+import { ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import type { Pool } from 'pg';
+import { ApiErrors } from '../common/api-docs';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { PG_POOL } from '../db/db.module';
 import { FETCH, type FetchFn } from '../search/ml.client';
@@ -20,6 +22,50 @@ async function within<T>(ms: number, p: Promise<T>): Promise<T> {
   }
 }
 
+export type MlState = 'ok' | 'degraded' | 'down';
+
+/**
+ * ml-serve readiness from its /health: 200 {status: "ok"} is ok; 503 with a JSON body
+ * {status: "degraded", ...} means it answers but cannot serve everything yet (model
+ * loading or failed, db down, no or ambiguous corpus); anything else is down. Only the
+ * state is reported: ml's `problems`, `configs` and `corpus` stay internal (EXP-8).
+ */
+export async function mlStateOf(r: globalThis.Response): Promise<MlState> {
+  const body: unknown = await r.json().catch(() => null);
+  const status = (body as { status?: unknown } | null)?.status;
+  if (r.status === 200 && status === 'ok') return 'ok';
+  if ((r.status === 200 || r.status === 503) && status === 'degraded') return 'degraded';
+  return 'down';
+}
+
+class HealthDeps {
+  @ApiProperty({ enum: ['ok', 'down'] })
+  db: string;
+
+  @ApiProperty({
+    enum: ['ok', 'degraded', 'down'],
+    description: 'degraded: ml answers but cannot serve every config yet (e.g. model loading).',
+  })
+  ml: MlState;
+
+  @ApiProperty({ enum: ['not_configured'] })
+  llm: string;
+}
+
+export class HealthBody {
+  @ApiProperty({ enum: ['ok', 'degraded'] })
+  status: string;
+
+  @ApiProperty({ type: HealthDeps })
+  deps: HealthDeps;
+}
+
+export class LiveBody {
+  @ApiProperty({ enum: ['ok'] })
+  status: string;
+}
+
+@ApiTags('health')
 @Controller('health')
 export class HealthController {
   constructor(
@@ -31,6 +77,8 @@ export class HealthController {
   /** Liveness: no dependencies, never throttled (Docker HEALTHCHECK uses it). */
   @SkipThrottle()
   @Get('live')
+  @ApiOperation({ summary: 'Liveness, no dependencies (Docker HEALTHCHECK).' })
+  @ApiResponse({ status: 200, type: LiveBody })
   live() {
     return { status: 'ok' };
   }
@@ -39,15 +87,20 @@ export class HealthController {
    * Public through web's /api/health, and it costs a pool connection, so it gets the
    * normal read limit (S2). */
   @Get()
-  async health(@Res({ passthrough: true }) res: Response) {
+  @ApiOperation({ summary: 'Readiness: 200 if the database answers; ml is reported only.' })
+  @ApiResponse({ status: 200, type: HealthBody })
+  @ApiResponse({ status: 503, type: HealthBody, description: 'Database unreachable.' })
+  @ApiErrors(429)
+  async health(@Res({ passthrough: true }) res: Response): Promise<HealthBody> {
     const db = await within(500, this.pool.query('SELECT 1'))
       .then(() => 'ok')
       .catch(() => 'down');
-    const ml = await this.fetchFn(`${this.config.mlUrl}/health/live`, {
-      signal: AbortSignal.timeout(500),
-    })
-      .then((r) => (r.ok ? 'ok' : 'down'))
-      .catch(() => 'down');
+    const ml = await within(
+      500,
+      this.fetchFn(`${this.config.mlUrl}/health`, { signal: AbortSignal.timeout(500) }).then(
+        mlStateOf,
+      ),
+    ).catch((): MlState => 'down');
     res.status(db === 'ok' ? 200 : 503);
     return { status: db === 'ok' ? 'ok' : 'degraded', deps: { db, ml, llm: 'not_configured' } };
   }

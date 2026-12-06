@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiError } from '../common/errors';
+import { HOTPOTQA_LICENSE } from '../common/license';
 import { normalizeQuestion } from '../common/text';
 import { loadConfig } from '../config';
 import { plainToInstance } from 'class-transformer';
@@ -17,6 +18,7 @@ const CONTRACT = join(__dirname, '..', '..', '..', 'ml', 'tests', 'contract');
 const load = <T>(name: string): T => JSON.parse(readFileSync(join(CONTRACT, name), 'utf8')) as T;
 
 const RESPONSE = load<Record<string, unknown>>('retrieve_response.json');
+const HYBRID = load<Record<string, unknown>>('retrieve_response_hybrid.json');
 const ERRORS = load<{ passThrough422: string[]; retryable503: string[] }>('error_codes.json');
 const NORMALIZATION = load<{ input: string; expected: string }[]>('normalization.json');
 
@@ -37,6 +39,28 @@ describe('api <-> ml contract', () => {
     expect(toSearchResponse(RESPONSE)).toEqual(RESPONSE);
   });
 
+  it('maps the hybrid response fixture (RRF scores, all five stage timings) unchanged', () => {
+    expect(toSearchResponse(HYBRID)).toEqual(HYBRID);
+    expect(Object.keys(toSearchResponse(HYBRID).timingsMs).sort()).toEqual(
+      ['dense', 'embed', 'fts', 'fuse', 'total'].sort(),
+    );
+  });
+
+  it('keeps the dense timing keys {embed, dense, total}', () => {
+    const dense = { ...HYBRID, config: 'dense', timingsMs: { embed: 9.5, dense: 2.1, total: 12 } };
+    expect(toSearchResponse(dense).timingsMs).toEqual({ embed: 9.5, dense: 2.1, total: 12 });
+  });
+
+  it('the license the api attaches to run results is the one ml-serve sends', () => {
+    expect(HOTPOTQA_LICENSE).toEqual(RESPONSE.license);
+    expect(HOTPOTQA_LICENSE).toEqual(HYBRID.license);
+  });
+
+  it('knows the M3 ml codes: not_ready is a retryable 503, config_unavailable a 422', () => {
+    expect(ERRORS.retryable503).toContain('not_ready');
+    expect(ERRORS.passThrough422).toContain('config_unavailable');
+  });
+
   it.each(ERRORS.passThrough422)(
     'passes the ml 422 code %s through to the client',
     async (code) => {
@@ -46,8 +70,19 @@ describe('api <-> ml contract', () => {
       expect(err).toBeInstanceOf(ApiError);
       expect(err).toMatchObject({ code });
       expect((err as ApiError).getStatus()).toBe(422);
+      // A clear, fixed text per code, never ml's own message.
+      const message = ((err as ApiError).getResponse() as { message: string }).message;
+      expect(message).not.toBe('x');
+      expect(message.length).toBeGreaterThan(10);
     },
   );
+
+  it('an ml 422 invalid_request (e.g. candidates < k) is an api bug, not the client: 503', async () => {
+    const err = await new MlClient(config, respond(422, { code: 'invalid_request' }))
+      .retrieve(req, 'r')
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'retrieval_unavailable' });
+  });
 
   it.each(ERRORS.retryable503)('maps the ml 503 code %s to busy + Retry-After', async (code) => {
     await expect(

@@ -1,6 +1,9 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors';
 import { APP_CONFIG, type AppConfig, type RetrievalConfig } from '../config';
+import { TIMING_KEYS, type SearchResponse, type SearchResult, type TimingKey } from './search.dto';
+
+export type { SearchResponse, SearchResult } from './search.dto';
 
 export interface RetrieveRequest {
   query: string;
@@ -9,28 +12,15 @@ export interface RetrieveRequest {
   questionId?: string;
 }
 
-export interface SearchResult {
-  chunkId: number;
-  rank: number;
-  score: number;
-  title: string;
-  text: string;
-  sentences: string[];
-  gold?: { isGold: boolean; sentIds: number[] };
-}
-
-export interface SearchResponse {
-  config: RetrievalConfig;
-  k: number;
-  results: SearchResult[];
-  timingsMs: Record<string, number>;
-  license: { spdx: string; attribution: string };
-}
-
 export type FetchFn = typeof fetch;
 export const FETCH = Symbol('FETCH');
 
-const PASS_THROUGH_422 = new Set(['config_unavailable', 'config_offline_only', 'query_too_long']);
+/** ml 422 codes that are the client's business, with the text the client gets. */
+const PASS_THROUGH_422: Record<string, string> = {
+  config_unavailable: 'This retrieval config is not served by this deployment.',
+  config_offline_only: 'This config is evaluated offline only (too expensive for this CPU).',
+  query_too_long: 'The question is too long.',
+};
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
@@ -61,10 +51,12 @@ export function toSearchResponse(body: unknown): SearchResponse {
     }
     return out;
   });
-  const timings: Record<string, number> = {};
+  // Known stage keys only (fts, dense and hybrid each send a subset of them).
+  const timings: Partial<Record<TimingKey, number>> = {};
   if (isRecord(body.timingsMs)) {
-    for (const [key, v] of Object.entries(body.timingsMs)) {
-      if (typeof v === 'number') timings[key] = v;
+    for (const key of TIMING_KEYS) {
+      const v = body.timingsMs[key];
+      if (typeof v === 'number' && Number.isFinite(v)) timings[key] = v;
     }
   }
   const lic = isRecord(body.license) ? body.license : {};
@@ -121,9 +113,11 @@ export class MlClient {
     if (res.ok) return toSearchResponse(await res.json());
     const body: unknown = await res.json().catch(() => ({}));
     const code = isRecord(body) && typeof body.code === 'string' ? body.code : '';
-    if (res.status === 422 && PASS_THROUGH_422.has(code)) {
-      throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, code, 'This request cannot be served.');
+    if (res.status === 422 && Object.hasOwn(PASS_THROUGH_422, code)) {
+      throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, code, PASS_THROUGH_422[code]);
     }
+    // Every ml 503 (busy, db_unavailable, timeout, not_ready = model loading or no
+    // servable corpus) is retryable: one public code, ml's Retry-After clamped to 1..60.
     if (res.status === 503) {
       const retry = Number.parseInt(res.headers.get('retry-after') ?? '1', 10);
       throw new ApiError(

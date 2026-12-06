@@ -1,15 +1,18 @@
 import { Body, Controller, HttpCode, HttpStatus, Inject, Post, Req } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { ApiErrors } from '../common/api-docs';
 import { isUnknownClient } from '../common/client-ip.guard';
 import { ApiError } from '../common/errors';
 import { requestIdOf } from '../common/request-id';
 import { APP_CONFIG, OFFLINE_ONLY_CONFIGS, runtimeConfig, type AppConfig } from '../config';
-import { MlClient, type SearchResponse } from './ml.client';
-import { SearchDto } from './search.dto';
+import { MlClient } from './ml.client';
+import { SearchDto, SearchResponse } from './search.dto';
 
 const limits = runtimeConfig;
 
+@ApiTags('search')
 @Controller('api')
 export class SearchController {
   constructor(
@@ -19,6 +22,9 @@ export class SearchController {
 
   @Post('search')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Ranked paragraphs for a question with one live retrieval config.' })
+  @ApiOkResponse({ type: SearchResponse })
+  @ApiErrors(400, 413, 415, 422, 429, 503)
   @Throttle({
     default: {
       ttl: 60_000,
@@ -38,7 +44,7 @@ export class SearchController {
       throw new ApiError(
         HttpStatus.UNPROCESSABLE_ENTITY,
         'config_unavailable',
-        'This config is not available yet.',
+        'This retrieval config is not served by this deployment.',
       );
     }
     return this.ml.retrieve(
