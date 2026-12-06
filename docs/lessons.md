@@ -46,6 +46,7 @@ and settings (threads, context size, k).
 | 2026-12-06 | dev machine | ml-serve with bge loaded (dev2000, 512m limit, no swap, cpuset 0, 1 ORT thread) | load + warm-up 948 ms; after load: RSS 293 MiB, cgroup 456 MiB (incl. page cache); after 900 sequential queries, a 16-thread burst (6,000 requests: 55 served, 5,945 lane 503s) and 2,000 requests at 8-way concurrency (1,999 x 200, 1 x 503): peak RSS 297 MiB, cgroup peak 474 MiB (anon 247 MiB, file 209 MiB), 0 OOM kills | [`serve-memory.json`](../eval/reports/dev2000/serve-memory.json) | e31bdf8 |
 | 2026-12-06 | dev machine | live latency, ml-serve server-side, 300 sequential dev2000 questions per config, k 10 | fts p50 99.5 / p95 281 ms; dense p50 18.3 / p95 23.6 ms (embed 12.5, HNSW + text 4.7); hybrid p50 119.5 / p95 282 ms (embed 13.1, fts 100.6, dense 4.2, fuse 0.5) | same file; 1 core, not the VPS | e31bdf8 |
 | 2026-12-06 | dev machine | ci gate (ingest + embed + 3 exact runs), fresh database | 152 s at 1 ONNX thread, 91 s at 4, 99 s at 16 (machine shared with a rerank eval); vectors and metrics identical at 1/4/16 threads | [`calib-threads-*.md`](../eval/reports/ci/) | dba9714 |
+| 2026-12-06 | dev machine (8 cores / 16 threads) | granite reranker r2 throughput, 200 real pairs (hybrid top 20 of 10 dev2000 questions; pair tokens p50 201, mean 245, max 1,922) | before: 2.1 pairs/s (batch 16 in rank order, max_length 1,124, 16 threads); after: 4.0 pairs/s at 16 and at 8 threads (length-sorted batches <= 16 pairs and <= 4,096 padded tokens, max_length 512). Uniform 103-token pairs: 14.7 pairs/s (16 threads), 3.8 (1 thread). torch matmul 570 GFLOPS at 16 threads | `rerank_probe*.py` in the session scratchpad (raw JSON quoted here) | dba9714 -> fix |
 
 ## Entries
 
@@ -449,3 +450,34 @@ and settings (threads, context size, k).
   with one line (d71858e), with a unit test that fails if the gate touches the database
   first.
 - Lesson: validate every input of a long job before the expensive part.
+
+### 2026-12-06: a four-hour rerank run that would not finish
+- Milestone: M3 (hybrid_rerank on dev2000)
+- What happened: the first `hybrid-rerank-n20` run on dev2000 (2,000 questions x 20
+  pairs = 40,000 pairs) was still running after 4 h 8 min at about 1,200% CPU. It was
+  stopped with SIGINT, which the runner records as `failed` (`KeyboardInterrupt`,
+  duration 14,859 s). The traceback ended in an ordinary `Linear` forward, so it was
+  slow, not stuck.
+- Diagnosis (probes on 200 real pairs, one process, nothing else running):
+  - hardware and threads are fine: torch matmul 570 GFLOPS at 16 threads, 528 at 8;
+    16 vs 8 torch threads made no difference, so no oversubscription
+    (`OMP_NUM_THREADS=1` in the image is overridden by `torch.set_num_threads`);
+  - the model in `eval()` under `inference_mode`, fp32, sdpa attention (eager is no faster);
+  - the real cost: batches of 16 pairs in rank order were padded to the longest pair,
+    and with max_length 1,124 a single long paragraph (pairs reach 1,922 tokens untruncated)
+    made the whole batch that long: 2.1 pairs/s;
+  - the floor is compute: a cross-encoder runs all 149M parameters once per pair. On
+    uniform 103-token pairs it does 14.7 pairs/s; at the real mean of 245 tokens a few
+    pairs per second is the ceiling on this CPU. My "40k pairs should take minutes"
+    expectation was wrong by an order of magnitude.
+- Fix: pairs are tokenized once, truncated to 512 tokens (passage side), sorted by
+  length and cut into batches of at most 16 pairs and 4,096 padded tokens; scores are
+  returned in input order (unit test `test_rerank_batching.py`). Measured 4.0 pairs/s:
+  1.9x faster, still about 2.8 h for 40,000 pairs.
+- Consequence: rerank N is chosen on a fixed 500-question sample (`--sample 500`,
+  seed `rag-eval-lab-v1:sample`, stratified like the subsets), and the cost of each N is
+  stated in pairs before running. On the VPS (4 slower cores) a live rerank of 20 pairs
+  would take several seconds per query, which confirms ADR-027.
+- Lesson: estimate the cost of a model run from FLOPs (parameters x tokens x 2) and a
+  100-pair probe before launching 40,000 pairs, and log progress so a slow run is visible
+  in minutes, not hours.

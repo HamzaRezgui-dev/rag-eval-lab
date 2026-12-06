@@ -736,3 +736,12 @@ Hamza approved the build with these defaults (open questions above are resolved 
   ranks to depth 100 and ranked lists to depth 20 (ADR-034); ml-cli image and `fetch`
   one-shot (ADR-032); HNSW built through SECURITY DEFINER functions (ADR-033). Live
   serving stays FTS-only until M3, as planned.
+- 2026-12-06, data-engineer (M3, ML part): ml-serve serves an explicitly chosen corpus
+  (`SERVE_SUBSET`; ADR-036) and live `dense` (bge ONNX, HNSW ef_search 200) and `hybrid`
+  (RRF k 60, 50 candidates per retriever), with parameters read from the evaluated config
+  files (ADR-037); the bge files reach ml-serve through the read-only `models` volume in
+  the dev compose (baking into the prod image stays M5). `/retrieve` is backward
+  compatible: new timing keys and a 503 `not_ready`. `hybrid_rerank` with the granite
+  reranker runs in ml-cli only (rerank top N, ADR-039). `ml eval gate` and
+  `eval/baselines/ci.json` with a per-group tolerance of one question (ADR-038). The
+  dashboard read queries are in `apps/ml/tests/contract/runs_queries.sql`.

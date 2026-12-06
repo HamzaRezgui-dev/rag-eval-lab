@@ -271,3 +271,31 @@ def test_api_ro_reads_runs_but_cannot_write_them(runs, api):
             "ranked_chunk_ids, scores, gold_chunk_ids, gold_ranks, metrics FROM eval_result "
             "LIMIT 1"
         )
+
+
+def test_a_fixed_sample_is_stratified_reproducible_and_labeled(embedded):
+    sample_cfg = RetrievalConfig(name="fts", retriever="fts", search_mode="fts", depth=50)
+    with ops_vec_conn(autocommit=True) as conn:
+        a = run_retrieval_eval(conn, sample_cfg, "ci", sample=40)
+        b = run_retrieval_eval(conn, sample_cfg, "ci", sample=40)
+        full = run_retrieval_eval(conn, sample_cfg, "ci")
+        qa = {
+            r[0]
+            for r in conn.execute(
+                "SELECT question_id FROM eval_result WHERE run_id = %s", (a.run_id,)
+            )
+        }
+        qb = {
+            r[0]
+            for r in conn.execute(
+                "SELECT question_id FROM eval_result WHERE run_id = %s", (b.run_id,)
+            )
+        }
+    assert a.subset == "ci/sample40" and a.record["n_questions"] == 40
+    assert qa == qb  # same questions every time
+    assert a.metrics["bridge"]["n"] == 32 and a.metrics["comparison"]["n"] == 8  # 80/20 kept
+    assert a.record["run_key"] == b.record["run_key"] != full.record["run_key"]
+    from rag_eval_ml.eval.runner import max_metric_diff
+
+    assert max_metric_diff(a.metrics, b.metrics) == 0.0
+    assert [p["id"] for p in b.same_key_runs] == [a.run_id]

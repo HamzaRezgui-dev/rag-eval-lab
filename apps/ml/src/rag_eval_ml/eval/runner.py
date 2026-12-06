@@ -191,9 +191,13 @@ def compute_run_key(
     config_hash: str,
     code: str,
     search_mode: str,
+    sample: str | None = None,
 ) -> str:
+    parts: list[Any] = [corpus_hash, embeddings_hashes, config_hash, code, search_mode]
+    if sample is not None:  # only when set, so every earlier run_key is unchanged
+        parts.append(sample)
     blob = json.dumps(
-        [corpus_hash, embeddings_hashes, config_hash, code, search_mode],
+        parts,
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -203,6 +207,16 @@ def compute_run_key(
 def _percentile(values: list[float], p: float) -> float:
     s = sorted(values)
     return s[min(len(s) - 1, round(p * (len(s) - 1)))]
+
+
+# Fixed question samples of a subset (e.g. the rerank top-N sweep on 500 dev2000
+# questions): the same stratified, hashed selection as the subsets, with its own seed, so
+# a sample is reproducible and independent of the subset's own ordering.
+SAMPLE_SEED = "rag-eval-lab-v1:sample"
+
+
+def sample_label(subset: str, sample: int | None) -> str:
+    return subset if sample is None else f"{subset}/sample{sample}"
 
 
 class Reranker(Protocol):
@@ -268,6 +282,7 @@ def run_retrieval_eval(
     subset: str,
     threads: int | None = None,
     reranker: Reranker | None = None,
+    sample: int | None = None,
 ) -> RunOutcome:
     """conn: ops role, autocommit=True, pgvector types registered. `reranker`: required
     for configs with `rerank` (loaded by the caller in ml-cli)."""
@@ -278,6 +293,13 @@ def run_retrieval_eval(
     if corpus_status != "ready" or not corpus_hash:
         raise EvalSetupError(f"corpus {corpus_id} is not ready (re-run ingest)")
     questions = conn.execute(QUESTIONS_SQL, {"corpus_id": corpus_id}).fetchall()
+    if sample is not None:
+        from rag_eval_ml.subsets import QuestionRef, select_subset
+
+        keep = set(
+            select_subset((QuestionRef(id=q[1], type=q[3]) for q in questions), sample, SAMPLE_SEED)
+        )
+        questions = [q for q in questions if q[1] in keep]
     n_without_gold = sum(1 for q in questions if not q[4])
     if n_without_gold and subset not in TEST_SUBSETS:
         raise EvalSetupError(
@@ -329,8 +351,14 @@ def run_retrieval_eval(
 
     code = code_version()
     host = {**host_info(threads), **db_versions(conn)}
+    label = sample_label(subset, sample)
     run_key = compute_run_key(
-        corpus_hash, embeddings_hashes, config.config_hash, code, config.search_mode
+        corpus_hash,
+        embeddings_hashes,
+        config.config_hash,
+        code,
+        config.search_mode,
+        None if sample is None else f"{label}:{SAMPLE_SEED}",
     )
     run_id = str(uuid.uuid4())
     record = {
@@ -341,7 +369,7 @@ def run_retrieval_eval(
         "corpus_id": corpus_id,
         "corpus_hash": corpus_hash,
         "corpus_size": corpus_size,
-        "subset": subset,
+        "subset": label,
         "n_questions": len(questions),
         "code_version": code,
         "model_revisions": Jsonb(model_revisions),
@@ -445,7 +473,7 @@ def run_retrieval_eval(
     return RunOutcome(
         run_id=run_id,
         config=config,
-        subset=subset,
+        subset=label,
         metrics=metrics,
         record={k: (v.obj if isinstance(v, Jsonb) else v) for k, v in record.items()},
         same_key_runs=same,

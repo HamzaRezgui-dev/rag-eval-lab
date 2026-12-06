@@ -218,7 +218,9 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         threads = _threads(args)
         reranker = load_reranker(_cache(), config.rerank.model, threads)
     with _connect(autocommit=True) as conn:
-        outcome = run_retrieval_eval(conn, config, args.subset, threads, reranker)
+        outcome = run_retrieval_eval(
+            conn, config, args.subset, threads, reranker, sample=args.sample or None
+        )
     overall = outcome.metrics["overall"]
     repro = [
         {"run": p["id"], "max_abs_metric_diff": max_metric_diff(outcome.metrics, p["metrics"])}
@@ -239,7 +241,9 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         }
     )
     stem = args.config if "/" not in args.config else Path(args.config).stem
-    _write_report(args, f"{args.subset}/runs/{stem}-{outcome.run_id[:8]}.md", run_report(outcome))
+    _write_report(
+        args, f"{outcome.subset}/runs/{stem}-{outcome.run_id[:8]}.md", run_report(outcome)
+    )
     return 0
 
 
@@ -442,6 +446,12 @@ def build_parser() -> argparse.ArgumentParser:
     evr.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
     evr.add_argument("--report-dir", default=None)
     evr.add_argument("--threads", type=int, default=0, help="reranker threads (rerank configs)")
+    evr.add_argument(
+        "--sample",
+        type=int,
+        default=0,
+        help="evaluate a fixed stratified sample of N questions (stored as subset S/sampleN)",
+    )
     evr.set_defaults(func=cmd_eval_retrieval)
     eva = evsub.add_parser("ann", help="HNSW vs exact overlap per ef_search")
     eva.add_argument("--embedder", required=True)
