@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from rag_eval_ml.api.app import create_app
 from rag_eval_ml.config import Settings
+from rag_eval_ml.retrieval.corpus import ServedCorpus
 from rag_eval_ml.retrieval.fts import Hit
 from rag_eval_ml.retrieval.pg import DatabaseUnavailableError, QueryTimeoutError
 from rag_eval_ml.text import normalize_query
@@ -23,6 +24,7 @@ def load(name):
 
 REQUEST = load("retrieve_request.json")
 RESPONSE = load("retrieve_response.json")
+HYBRID = load("retrieve_response_hybrid.json")
 ERRORS = load("error_codes.json")
 
 
@@ -36,10 +38,17 @@ class ContractRetriever:
     def ping(self):
         return True
 
-    def search(self, query, k, question_id):
+    def served_corpus(self):
+        return ServedCorpus(id=1, subset="ci", corpus_hash=None)
+
+    def set_embedder(self, embedder):
+        pass
+
+    def search(self, query, k, question_id, config="fts", candidates=None):
         self.calls.append((query, k, question_id))
         if self.exc:
             raise self.exc
+        fixture = HYBRID if config == "hybrid" else RESPONSE
         hits = [
             Hit(
                 chunk_id=r["chunkId"],
@@ -49,16 +58,19 @@ class ContractRetriever:
                 text=r["text"],
                 sentences=r["sentences"],
             )
-            for r in RESPONSE["results"]
+            for r in fixture["results"]
         ]
         gold = {
-            r["chunkId"]: r["gold"]["sentIds"] for r in RESPONSE["results"] if r["gold"]["isGold"]
+            r["chunkId"]: r["gold"]["sentIds"] for r in fixture["results"] if r["gold"]["isGold"]
         }
-        return hits, gold, {"fts": RESPONSE["timingsMs"]["fts"]}
+        timings = {k: v for k, v in fixture["timingsMs"].items() if k != "total"}
+        return hits, gold, timings
 
 
-def client(retriever):
-    return TestClient(create_app(Settings.from_env(), retriever=retriever))
+def client(retriever, embedder_loader=None):
+    return TestClient(
+        create_app(Settings.from_env(), retriever=retriever, embedder_loader=embedder_loader)
+    )
 
 
 def test_request_fixture_is_accepted_and_every_field_reaches_the_retriever():
@@ -116,3 +128,43 @@ def test_503_codes_carry_retry_after(exc, code):
 @pytest.mark.parametrize("case", load("normalization.json"), ids=lambda c: repr(c["input"]))
 def test_normalization_cases(case):
     assert normalize_query(case["input"]) == case["expected"]
+
+
+class _Embedder:
+    def __init__(self):
+        from rag_eval_ml.embedders.registry import BGE
+
+        self.spec = BGE
+
+    def embed_queries(self, texts):
+        import numpy as np
+
+        return np.zeros((len(texts), 384), dtype=np.float32)
+
+
+def test_hybrid_response_matches_its_fixture_field_for_field():
+    import time
+
+    with client(ContractRetriever(), embedder_loader=_Embedder) as c:
+        deadline = time.monotonic() + 5
+        while c.get("/health").status_code != 200 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        body = c.post("/retrieve", json={**REQUEST, "config": "hybrid"}).json()
+    assert set(body["timingsMs"]) == {"embed", "fts", "dense", "fuse", "total"}
+    body["timingsMs"]["total"] = HYBRID["timingsMs"]["total"]
+    assert body == HYBRID
+
+
+def test_hybrid_fixture_has_the_same_shape_as_the_fts_fixture():
+    assert set(HYBRID) == set(RESPONSE)
+    assert {k for r in HYBRID["results"] for k in r} == {k for r in RESPONSE["results"] for k in r}
+
+
+def test_not_ready_is_a_retryable_503_with_retry_after():
+    from rag_eval_ml.retrieval.corpus import CorpusUnavailableError
+
+    assert "not_ready" in ERRORS["retryable503"]
+    with client(ContractRetriever(exc=CorpusUnavailableError("none", "x"))) as c:
+        r = c.post("/retrieve", json=REQUEST)
+    assert r.status_code == 503 and r.json()["code"] == "not_ready"
+    assert int(r.headers["retry-after"]) >= 1

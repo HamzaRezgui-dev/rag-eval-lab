@@ -6,6 +6,10 @@ from pathlib import Path
 
 import pytest
 
+# ml-serve loads the bge model at startup unless told not to. Tests that need a model
+# pass `embedder_loader` to create_app explicitly; everything else runs fts-only.
+os.environ.setdefault("ML_LOAD_MODEL", "0")
+
 _HERE = Path(__file__).resolve()
 # apps/ml/tests/conftest.py -> repo root is parents[3] in a checkout.
 REPO_FIXTURES = _HERE.parents[3] / "data" / "fixtures" if len(_HERE.parents) > 3 else _HERE

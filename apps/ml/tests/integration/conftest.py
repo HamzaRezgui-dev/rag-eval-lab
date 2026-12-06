@@ -36,6 +36,13 @@ def ingest_report(fixtures_dir):
         return ingest(conn, load_ci_fixture(fixtures_dir), "ci")
 
 
+@pytest.fixture(scope="session")
+def ci_id(ingest_report) -> int:
+    """Id of the session's `ci` corpus (every search is scoped to an explicit corpus)."""
+    with connect("ml_ro") as conn:
+        return conn.execute("SELECT id FROM corpus WHERE subset = 'ci'").fetchone()[0]
+
+
 @pytest.fixture
 def ml_conn(ingest_report):
     with connect("ml_ro") as conn:

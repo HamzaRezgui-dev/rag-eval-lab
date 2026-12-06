@@ -1,15 +1,38 @@
-"""Postgres-backed retriever used by ml-serve."""
+"""Postgres-backed retriever used by ml-serve: live `fts`, `dense` and `hybrid`.
+
+Every request resolves the served corpus explicitly (retrieval/corpus.py) on its own
+connection and scopes every query to it. The parameters of `dense` and `hybrid`
+(ef_search, RRF k, candidates, lexeme cap) are read from the evaluated config files
+(eval/configs/dense-bge-hnsw.json and hybrid.json), so the live path runs the
+configuration whose metrics the Eval lab shows (ADR-001); /health reports their hashes.
+
+Connections are autocommit: each statement is its own transaction, and dense search
+opens a short transaction of its own for `SET LOCAL hnsw.ef_search` and the index-only
+planner guard (retrieval/dense.py), which therefore ends with that query.
+"""
 
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
+from typing import Any
 
 from psycopg import OperationalError
 from psycopg.errors import QueryCanceled
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from rag_eval_ml.config import Settings
-from rag_eval_ml.retrieval.fts import Hit, fts_search, gold_for_question
+from rag_eval_ml.embedders.base import Embedder
+from rag_eval_ml.eval.config import RetrievalConfig, load_config
+from rag_eval_ml.retrieval.corpus import (
+    CorpusUnavailableError,
+    ServedCorpus,
+    check_dense_ready,
+    resolve_corpus,
+)
+from rag_eval_ml.retrieval.dense import dense_search
+from rag_eval_ml.retrieval.fts import Hit, fts_search, gold_for_question, hits_for_ids
+from rag_eval_ml.retrieval.hybrid import HybridParams, hybrid_search
 
 
 class DatabaseUnavailableError(Exception):
@@ -18,6 +41,47 @@ class DatabaseUnavailableError(Exception):
 
 class QueryTimeoutError(Exception):
     pass
+
+
+class ModelNotReadyError(Exception):
+    """dense/hybrid requested before the query embedder is loaded (or after it failed)."""
+
+
+LIVE_CONFIG_FILES = {"fts": "fts", "dense": "dense-bge-hnsw", "hybrid": "hybrid"}
+
+
+@dataclass(frozen=True)
+class LiveConfigs:
+    fts: RetrievalConfig
+    dense: RetrievalConfig
+    hybrid: RetrievalConfig
+
+    @classmethod
+    def load(cls) -> LiveConfigs:
+        loaded = {k: load_config(v) for k, v in LIVE_CONFIG_FILES.items()}
+        live = cls(**loaded)
+        live.validate()
+        return live
+
+    def validate(self) -> None:
+        if self.fts.retriever != "fts" or self.dense.retriever != "dense":
+            raise ValueError("live fts/dense config files have the wrong retriever")
+        if self.hybrid.retriever != "hybrid" or self.hybrid.rerank is not None:
+            raise ValueError("the live hybrid config must be hybrid without a reranker")
+        if self.dense.embedder != self.hybrid.embedder:
+            raise ValueError("live dense and hybrid must use the same embedder")
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            name: {
+                "configName": c.name,
+                "configHash": c.config_hash,
+                "searchMode": c.search_mode,
+                **({"efSearch": c.ef_search} if c.ef_search else {}),
+                **({"rrfK": c.rrf_k, "candidates": c.candidates} if c.rrf_k else {}),
+            }
+            for name, c in (("fts", self.fts), ("dense", self.dense), ("hybrid", self.hybrid))
+        }
 
 
 def open_pool(
@@ -30,20 +94,50 @@ def open_pool(
         max_size=settings.db_pool_max,
         max_lifetime=settings.db_pool_max_lifetime_s,
         timeout=settings.db_pool_timeout_s,
-        kwargs={"application_name": application_name, "connect_timeout": 2},
+        kwargs={"application_name": application_name, "connect_timeout": 2, "autocommit": True},
         # Validate each connection when it is checked out (a cheap round trip). Without it,
         # a connection the server dropped (db restart or recreate, OOM kill, terminate)
         # stayed in the pool and the next /health or search failed with 503 (lessons.md,
         # first CI run). The check discards it and hands out a fresh one instead.
         check=ConnectionPool.check_connection,
+        configure=_register_vector,
         open=True,
     )
 
 
+def _register_vector(conn) -> None:
+    from pgvector.psycopg import register_vector
+
+    register_vector(conn)
+
+
+def _ms(t0: float) -> float:
+    return round((time.perf_counter() - t0) * 1000, 2)
+
+
 class PgRetriever:
-    def __init__(self, pool: ConnectionPool, settings: Settings):
+    def __init__(
+        self,
+        pool: ConnectionPool,
+        settings: Settings,
+        embedder: Embedder | None = None,
+        live: LiveConfigs | None = None,
+    ):
         self._pool = pool
         self._settings = settings
+        self._embedder = embedder
+        self._live = live or LiveConfigs.load()
+
+    @property
+    def live(self) -> LiveConfigs:
+        return self._live
+
+    def set_embedder(self, embedder: Embedder) -> None:
+        from rag_eval_ml.embedders.registry import get_spec
+
+        if embedder.spec.id != get_spec(self._live.dense.embedder or "").id:
+            raise ValueError(f"{embedder.spec.id} is not the live dense embedder")
+        self._embedder = embedder
 
     def ping(self) -> bool:
         try:
@@ -53,17 +147,104 @@ class PgRetriever:
         except Exception:  # noqa: BLE001
             return False
 
+    def served_corpus(self) -> ServedCorpus:
+        """The corpus requests are served from; raises CorpusUnavailableError."""
+        try:
+            with self._pool.connection(timeout=0.5) as conn:
+                return resolve_corpus(conn, self._settings.serve_subset)
+        except (PoolTimeout, OperationalError) as exc:
+            raise DatabaseUnavailableError from exc
+
     def search(
-        self, query: str, k: int, question_id: str | None
+        self,
+        query: str,
+        k: int,
+        question_id: str | None,
+        config: str = "fts",
+        candidates: int | None = None,
     ) -> tuple[list[Hit], dict[int, list[int]] | None, dict[str, float]]:
+        if config not in LIVE_CONFIG_FILES:
+            raise ValueError(f"{config!r} is not a live config")
+        embedder = self._embedder
+        if config != "fts" and embedder is None:
+            raise ModelNotReadyError
         try:
             with self._pool.connection() as conn:
-                t0 = time.perf_counter()
-                hits = fts_search(conn, query, k, self._settings.max_lexemes)
-                fts_ms = round((time.perf_counter() - t0) * 1000, 2)
-                gold = gold_for_question(conn, question_id) if question_id else None
+                corpus = resolve_corpus(conn, self._settings.serve_subset)
+                timings: dict[str, float] = {}
+                if config == "fts":
+                    t0 = time.perf_counter()
+                    hits = fts_search(
+                        conn, query, k, self._live.fts.max_lexemes, corpus_id=corpus.id
+                    )
+                    timings["fts"] = _ms(t0)
+                else:
+                    check_dense_ready(conn, corpus, embedder.spec.id)
+                    hits = self._dense_or_hybrid(
+                        conn, embedder, corpus, query, k, config, candidates, timings
+                    )
+                gold = gold_for_question(conn, question_id, corpus.id) if question_id else None
         except QueryCanceled as exc:  # statement_timeout of the role (2 s)
             raise QueryTimeoutError from exc
         except (PoolTimeout, OperationalError) as exc:
             raise DatabaseUnavailableError from exc
-        return hits, gold, {"fts": fts_ms}
+        return hits, gold, timings
+
+    def _dense_or_hybrid(
+        self,
+        conn,
+        embedder: Embedder,
+        corpus: ServedCorpus,
+        query: str,
+        k: int,
+        config: str,
+        candidates: int | None,
+        timings: dict[str, float],
+    ) -> list[Hit]:
+        """Timings: embed; dense (search + text fetch); hybrid: fts, dense, fuse (RRF +
+        text fetch of the top k)."""
+        if not query:  # nothing to embed or match (normalized to empty): same as fts
+            return []
+        t0 = time.perf_counter()
+        vec = embedder.embed_queries([query])[0]
+        timings["embed"] = _ms(t0)
+        if config == "dense":
+            cfg = self._live.dense
+            t0 = time.perf_counter()
+            found = dense_search(
+                conn,
+                embedder.spec.id,
+                vec,
+                k,
+                corpus.id,
+                mode=cfg.search_mode,
+                ef_search=cfg.ef_search,
+            )
+            hits = hits_for_ids(conn, [(h.chunk_id, h.score) for h in found], corpus.id)
+            timings["dense"] = _ms(t0)
+            return hits
+        cfg = self._live.hybrid
+        params = HybridParams(
+            candidates=candidates or cfg.candidates or 50,
+            rrf_k=cfg.rrf_k or 60,
+            search_mode=cfg.search_mode,
+            ef_search=cfg.ef_search,
+            max_lexemes=cfg.max_lexemes,
+        )
+        result = hybrid_search(conn, query, vec, embedder.spec.id, corpus.id, params)
+        t0 = time.perf_counter()
+        hits = hits_for_ids(conn, result.fused[:k], corpus.id)
+        timings.update(result.timings_ms)
+        timings["fuse"] = round(timings["fuse"] + _ms(t0), 2)
+        return hits
+
+
+__all__ = [
+    "CorpusUnavailableError",
+    "DatabaseUnavailableError",
+    "LiveConfigs",
+    "ModelNotReadyError",
+    "PgRetriever",
+    "QueryTimeoutError",
+    "open_pool",
+]

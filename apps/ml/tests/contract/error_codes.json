@@ -1,4 +1,4 @@
 {
   "passThrough422": ["config_offline_only", "config_unavailable", "query_too_long"],
-  "retryable503": ["busy", "db_unavailable", "timeout"]
+  "retryable503": ["busy", "db_unavailable", "timeout", "not_ready"]
 }

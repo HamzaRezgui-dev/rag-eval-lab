@@ -6,6 +6,9 @@
 #   docker compose up --build
 #   docker compose run --rm --no-deps ops ingest --subset ci
 #
+# ml serves fts, dense and hybrid; dense/hybrid need the bge files in the `models` volume:
+#   docker compose --profile tools run --rm fetch --what bge
+#
 # M2 batch path (dev machine; README "Dense retrieval and eval"):
 #   docker compose --profile tools run --rm fetch            # pinned files, sha256-checked
 #   docker compose --profile tools run --rm --no-deps ml-cli ingest --subset dev2000
@@ -127,9 +130,21 @@ services:
       TOKENIZERS_PARALLELISM: "false"
       ORT_INTRA_OP_NUM_THREADS: "1"
       ORT_INTER_OP_NUM_THREADS: "1"
+      # M3: live dense/hybrid. The pinned bge ONNX model is read from the `models` volume
+      # (filled by `fetch`, the only service with egress), mounted read-only, and
+      # sha256-checked before the session opens. Health is 503 until it is loaded.
+      MODELS_DIR: /cache
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      # Which corpus is served (ci | dev2000 | full). Empty: the database must hold
+      # exactly one ready corpus; two or more is an error, never a guess.
+      SERVE_SUBSET: ${SERVE_SUBSET:-}
+    volumes:
+      - models:/cache:ro
     cpuset: "${ML_CPUSET:-0}"
     cpus: 1.0
     mem_limit: 512m
+    memswap_limit: 512m
     depends_on:
       migrate:
         condition: service_completed_successfully

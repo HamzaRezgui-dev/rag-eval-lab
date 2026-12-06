@@ -1,17 +1,24 @@
 """ml-serve HTTP API (internal network only; never proxied by web).
 
-M1: POST /retrieve with config "fts". Docs and OpenAPI routes are disabled (EXP-3).
-Errors are fixed {code, message} bodies; request input is never echoed or logged
-(EXP-8, PRIV-1).
+POST /retrieve serves the live configs `fts`, `dense` (bge, HNSW) and `hybrid` (RRF);
+`hybrid_rerank` and `dense:granite` are evaluated offline only (ADR-027). Docs and
+OpenAPI routes are disabled (EXP-3). Errors are fixed {code, message} bodies; request
+input is never echoed or logged (EXP-8, PRIV-1).
+
+Startup: the pinned bge ONNX model is loaded (files sha256-checked first) and warmed up
+in a background thread, so liveness answers at once; /health stays 503 until the model
+is loaded, the database answers and a corpus can be served. dense/hybrid requests
+before that get 503 `not_ready`.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal, Protocol
 
@@ -25,14 +32,21 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from rag_eval_ml.adapters.hotpotqa import HOTPOTQA_LICENSE
 from rag_eval_ml.api.lane import Lane, LaneBusyError
 from rag_eval_ml.config import Settings
+from rag_eval_ml.retrieval.corpus import CorpusUnavailableError, ServedCorpus
 from rag_eval_ml.retrieval.fts import Hit
-from rag_eval_ml.retrieval.pg import DatabaseUnavailableError, QueryTimeoutError
+from rag_eval_ml.retrieval.pg import (
+    DatabaseUnavailableError,
+    ModelNotReadyError,
+    QueryTimeoutError,
+)
 from rag_eval_ml.text import QueryTooLongError, normalize_query
 
 log = logging.getLogger("rag_eval_ml.api")
 
-LIVE_CONFIGS = ("fts",)  # dense and hybrid arrive in M2/M3
+LIVE_CONFIGS = ("fts", "dense", "hybrid")
+NEEDS_MODEL = ("dense", "hybrid")
 OFFLINE_ONLY = ("hybrid_rerank", "dense:granite")
+RETRY_5 = {"Retry-After": "5"}
 HTTP_ERRORS = {
     404: ("not_found", "Not found."),
     405: ("method_not_allowed", "Method not allowed."),
@@ -41,10 +55,34 @@ HTTP_ERRORS = {
 
 class Retriever(Protocol):
     def search(
-        self, query: str, k: int, question_id: str | None
+        self,
+        query: str,
+        k: int,
+        question_id: str | None,
+        config: str = "fts",
+        candidates: int | None = None,
     ) -> tuple[list[Hit], dict[int, list[int]] | None, dict[str, float]]: ...
 
     def ping(self) -> bool: ...
+
+    def served_corpus(self) -> ServedCorpus: ...
+
+    def set_embedder(self, embedder: Any) -> None: ...
+
+
+def default_embedder_loader(settings: Settings) -> Callable[[], Any] | None:
+    """The live query embedder: bge-small-en-v1.5 on ONNX Runtime fp32, from the
+    read-only model cache (verified files only; HF_HUB_OFFLINE, telemetry off)."""
+    if not settings.load_model:
+        return None
+
+    def load():
+        from rag_eval_ml.embedders.onnx_embedder import OnnxEmbedder
+        from rag_eval_ml.embedders.registry import BGE
+
+        return OnnxEmbedder(settings.models_dir, BGE, settings.embed_threads)
+
+    return load
 
 
 class RetrieveRequest(BaseModel):
@@ -62,10 +100,45 @@ def error(status: int, code: str, message: str, headers: dict[str, str] | None =
     return JSONResponse({"code": code, "message": message}, status_code=status, headers=headers)
 
 
-def create_app(settings: Settings | None = None, retriever: Retriever | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    retriever: Retriever | None = None,
+    embedder_loader: Callable[[], Any] | str | None = "default",
+) -> FastAPI:
+    """embedder_loader: "default" = bge ONNX if settings.load_model; None = no model
+    (fts only, health does not wait for one); or a callable returning an embedder."""
     settings = settings or Settings.from_env()
     lane = Lane(settings.lane_concurrency, settings.lane_max_waiting, settings.lane_max_wait_s)
-    state: dict[str, Any] = {"retriever": retriever}
+    loader = default_embedder_loader(settings) if embedder_loader == "default" else embedder_loader
+    state: dict[str, Any] = {
+        "retriever": retriever,
+        # off: no model configured; loading -> ready | failed
+        "model": "loading" if loader else "off",
+        "models_loaded": [],
+    }
+
+    def load_model() -> None:
+        t0 = time.perf_counter()
+        try:
+            embedder = loader()
+            embedder.embed_queries(["warm up"])  # first inference allocates; do it now
+            state["retriever"].set_embedder(embedder)
+        except Exception as exc:  # noqa: BLE001 (reported by /health, never crashes serving)
+            state["model"] = "failed"
+            log.error(json.dumps({"event": "model_load_failed", "type": type(exc).__name__}))
+            return
+        state["models_loaded"] = [embedder.spec.id]
+        state["model"] = "ready"
+        log.info(
+            json.dumps(
+                {
+                    "event": "model_loaded",
+                    "model": embedder.spec.id,
+                    "ms": round((time.perf_counter() - t0) * 1000),
+                    "threads": getattr(embedder, "threads", None),
+                }
+            )
+        )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -75,6 +148,8 @@ def create_app(settings: Settings | None = None, retriever: Retriever | None = N
 
             pool = open_pool(settings)
             state["retriever"] = PgRetriever(pool, settings)
+        if loader is not None:
+            threading.Thread(target=load_model, name="model-load", daemon=True).start()
         try:
             yield
         finally:
@@ -136,17 +211,44 @@ def create_app(settings: Settings | None = None, retriever: Retriever | None = N
     async def live() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/health")
-    async def health():
+    def readiness() -> dict[str, Any]:
         r: Retriever | None = state["retriever"]
         db_ok = False
+        corpus: str | None = None
+        problems: list[str] = []
         if r is not None:
             try:
-                db_ok = await anyio.to_thread.run_sync(r.ping)
+                db_ok = bool(r.ping())
             except Exception:  # noqa: BLE001 (health reports, never raises)
                 db_ok = False
-        body = {"status": "ok" if db_ok else "degraded", "modelsLoaded": [], "db": db_ok}
-        return JSONResponse(body, status_code=200 if db_ok else 503)
+            if db_ok:
+                try:
+                    corpus = r.served_corpus().subset
+                except CorpusUnavailableError as exc:
+                    problems.append(f"corpus_{exc.reason}")
+                except Exception:  # noqa: BLE001
+                    problems.append("corpus_unknown")
+        if not db_ok:
+            problems.append("db")
+        if state["model"] in ("loading", "failed"):
+            problems.append(f"model_{state['model']}")
+        body: dict[str, Any] = {
+            "status": "ok" if not problems else "degraded",
+            "modelsLoaded": list(state["models_loaded"]),
+            "db": db_ok,
+            "corpus": corpus,
+        }
+        if problems:
+            body["problems"] = problems
+        live = getattr(r, "live", None)
+        if live is not None:
+            body["configs"] = live.describe()
+        return body
+
+    @app.get("/health")
+    async def health():
+        body = await anyio.to_thread.run_sync(readiness)
+        return JSONResponse(body, status_code=200 if body["status"] == "ok" else 503)
 
     @app.post("/retrieve")
     async def retrieve(req: RetrieveRequest):
@@ -154,19 +256,28 @@ def create_app(settings: Settings | None = None, retriever: Retriever | None = N
             return error(422, "config_offline_only", "This config is evaluated offline only.")
         if req.config not in LIVE_CONFIGS:
             return error(422, "config_unavailable", "This config is not available yet.")
+        if req.candidates is not None and req.candidates < req.k:
+            return error(422, "invalid_request", "Request validation failed.")
         try:
             query = normalize_query(req.query)
         except QueryTooLongError:
             return error(422, "query_too_long", "Query is too long.")
+        if req.config in NEEDS_MODEL and state["model"] == "off":  # fts-only deployment
+            return error(422, "config_unavailable", "This config is not available yet.")
+        if req.config in NEEDS_MODEL and state["model"] != "ready":
+            return error(503, "not_ready", "Retrieval is starting, retry shortly.", RETRY_5)
         r: Retriever = state["retriever"]
+        candidates = req.candidates if req.config == "hybrid" else None
         t0 = time.perf_counter()
         try:
             async with lane.slot():
                 hits, gold, timings = await anyio.to_thread.run_sync(
-                    r.search, query, req.k, req.questionId
+                    r.search, query, req.k, req.questionId, req.config, candidates
                 )
         except LaneBusyError:
             return error(503, "busy", "Retrieval is busy, retry shortly.", {"Retry-After": "1"})
+        except (ModelNotReadyError, CorpusUnavailableError):
+            return error(503, "not_ready", "Retrieval is starting, retry shortly.", RETRY_5)
         except DatabaseUnavailableError:
             return error(503, "db_unavailable", "Database unavailable.", {"Retry-After": "5"})
         except QueryTimeoutError:

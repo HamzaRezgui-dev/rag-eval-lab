@@ -34,8 +34,8 @@ HOSTILE = [
 
 
 @pytest.mark.parametrize("query", HOSTILE)
-def test_fts_search_survives_hostile_input(ml_conn, query):
-    hits = fts_search(ml_conn, query.replace("\x00", ""), k=10)
+def test_fts_search_survives_hostile_input(ml_conn, query, ci_id):
+    hits = fts_search(ml_conn, query.replace("\x00", ""), k=10, corpus_id=ci_id)
     assert isinstance(hits, list)
 
 

@@ -18,18 +18,18 @@ from rag_eval_ml.retrieval.fts import fts_search
 QUESTIONS_SQL = """
 SELECT q.text, q.qtype, array_agg(g.chunk_id ORDER BY g.chunk_id)
 FROM question q JOIN question_gold g ON g.question_id = q.id
-WHERE q.corpus_id = (SELECT max(id) FROM corpus)
+WHERE q.corpus_id = %(corpus_id)s::int
 GROUP BY q.id, q.text, q.qtype
 ORDER BY q.id
 """
 
 MATCHED_OR = """
 SELECT count(*) FROM chunk
-WHERE corpus_id = (SELECT max(id) FROM corpus) AND tsv @@ or_tsquery(%(q)s::text, 32)
+WHERE corpus_id = %(corpus_id)s::int AND tsv @@ or_tsquery(%(q)s::text, 32)
 """
 MATCHED_AND = """
 SELECT count(*) FROM chunk
-WHERE corpus_id = (SELECT max(id) FROM corpus) AND tsv @@ plainto_tsquery('english', %(q)s::text)
+WHERE corpus_id = %(corpus_id)s::int AND tsv @@ plainto_tsquery('english', %(q)s::text)
 """
 
 
@@ -40,11 +40,12 @@ def _agg(rows: list[dict[str, float]]) -> dict[str, float]:
     return {key: round(sum(r[key] for r in rows) / len(rows), 4) for key in keys}
 
 
-def compare_and_or(conn: Connection, k: int = 10) -> dict[str, Any]:
+def compare_and_or(conn: Connection, corpus_id: int, k: int = 10) -> dict[str, Any]:
+    """Over the questions of one corpus (the served one, chosen by the caller)."""
     with conn.cursor() as cur:
-        cur.execute(QUESTIONS_SQL)
+        cur.execute(QUESTIONS_SQL, {"corpus_id": corpus_id})
         questions = cur.fetchall()
-    out: dict[str, Any] = {"k": k, "n_questions": len(questions)}
+    out: dict[str, Any] = {"k": k, "n_questions": len(questions), "corpus_id": corpus_id}
     for mode in ("or", "and"):
         per_q: dict[str, list[dict[str, float]]] = {"overall": []}
         zero = 0
@@ -53,10 +54,13 @@ def compare_and_or(conn: Connection, k: int = 10) -> dict[str, Any]:
         for text, qtype, gold_ids in questions:
             gold = set(gold_ids)
             t0 = time.perf_counter()
-            hits = fts_search(conn, text, k, mode=mode)
+            hits = fts_search(conn, text, k, mode=mode, corpus_id=corpus_id)
             times.append((time.perf_counter() - t0) * 1000)
             with conn.cursor() as cur:
-                cur.execute(MATCHED_OR if mode == "or" else MATCHED_AND, {"q": text})
+                cur.execute(
+                    MATCHED_OR if mode == "or" else MATCHED_AND,
+                    {"q": text, "corpus_id": corpus_id},
+                )
                 matched.append(int(cur.fetchone()[0]))
             ranked = [h.chunk_id for h in hits]
             if not ranked:

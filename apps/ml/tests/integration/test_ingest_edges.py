@@ -28,8 +28,8 @@ KNOWN_QUESTION = "Are both Delmer Daves and Jean-Pierre Jeunet film directors?"
 
 
 def snapshot(conn: psycopg.Connection) -> dict:
-    """Content of the active corpus, independent of generated ids."""
-    active = "(SELECT max(id) FROM corpus)"
+    """Content of the ci corpus, independent of generated ids."""
+    active = "(SELECT id FROM corpus WHERE subset = 'ci')"
     chunks = Counter(
         conn.execute(
             f"SELECT title, md5(text), sentences::text FROM chunk WHERE corpus_id = {active}"
@@ -100,15 +100,22 @@ def test_ingest_replaces_only_its_own_subset(ingest_report, fixtures_dir):
             conn.rollback()
 
 
-def test_search_and_gold_only_see_the_active_corpus(ingest_report):
+def test_a_newer_corpus_does_not_change_what_a_corpus_scoped_search_sees(ingest_report, ci_id):
+    """M1 served "the newest corpus" (max(corpus.id)): any later corpus, even an empty
+    one, took over search. Every search is now scoped to an explicit corpus id."""
     with connect("ops", autocommit=False) as conn:
         try:
-            assert fts_search(conn, KNOWN_QUESTION, k=5)
-            conn.execute(
+            before = [h.chunk_id for h in fts_search(conn, KNOWN_QUESTION, k=5, corpus_id=ci_id)]
+            assert before
+            newer = conn.execute(
                 "INSERT INTO corpus (name, adapter, source_url, license_spdx, attribution, "
-                "dataset_revision, subset) VALUES ('empty', 'x', 'x', 'x', 'x', 'x', 'x')"
-            )
-            assert fts_search(conn, KNOWN_QUESTION, k=5) == []
+                "dataset_revision, subset) VALUES ('empty', 'x', 'x', 'x', 'x', 'x', 'x') "
+                "RETURNING id"
+            ).fetchone()[0]
+            assert newer > ci_id
+            after = [h.chunk_id for h in fts_search(conn, KNOWN_QUESTION, k=5, corpus_id=ci_id)]
+            assert after == before
+            assert fts_search(conn, KNOWN_QUESTION, k=5, corpus_id=newer) == []
         finally:
             conn.rollback()
 
@@ -132,7 +139,7 @@ def test_gold_in_the_database_matches_the_fixture_for_every_question(ingest_repo
             "SELECT q.external_id, c.title, c.text, g.supporting_sent_ids "
             "FROM question q JOIN question_gold g ON g.question_id = q.id "
             "JOIN chunk c ON c.id = g.chunk_id "
-            "WHERE q.corpus_id = (SELECT max(id) FROM corpus)"
+            "WHERE q.corpus_id = (SELECT id FROM corpus WHERE subset = 'ci')"
         ).fetchall()
     actual: dict[str, list] = {}
     for qid, title, text, sids in rows:
@@ -182,28 +189,28 @@ def test_or_tsquery_operator_characters_are_never_operators(ml_conn):
     assert q == "'foo' | 'bar' | 'baz' | 'qux'"
 
 
-def test_nul_is_rejected_by_postgres_so_the_service_must_strip_it(ml_conn):
+def test_nul_is_rejected_by_postgres_so_the_service_must_strip_it(ml_conn, ci_id):
     # Documents why normalize_query removes NUL: unstripped, it is a driver/DB error.
     with pytest.raises((psycopg.DataError, ValueError)):
-        fts_search(ml_conn, "a\x00b", k=5)
+        fts_search(ml_conn, "a\x00b", k=5, corpus_id=ci_id)
 
 
 # --- OR vs AND sentinel (mutation check) ---------------------------------------------
 
 
-def test_one_unknown_word_does_not_empty_the_results(ml_conn):
+def test_one_unknown_word_does_not_empty_the_results(ml_conn, ci_id):
     """Fails if the request path uses plainto_tsquery / websearch_to_tsquery (AND
     semantics) or joins lexemes with '&': one word absent from the corpus would then
     return nothing."""
     q = KNOWN_QUESTION + " zzqxvwk"
-    hits = fts_search(ml_conn, q, k=10)
+    hits = fts_search(ml_conn, q, k=10, corpus_id=ci_id)
     assert "Jean-Pierre Jeunet" in [h.title for h in hits]
-    assert fts_search(ml_conn, q, k=10, mode="and") == []
+    assert fts_search(ml_conn, q, k=10, mode="and", corpus_id=ci_id) == []
 
 
-def test_k_bounds_and_rank_numbering(ml_conn):
+def test_k_bounds_and_rank_numbering(ml_conn, ci_id):
     for k in (1, 3, 20):
-        hits = fts_search(ml_conn, "American film director", k=k)
+        hits = fts_search(ml_conn, "American film director", k=k, corpus_id=ci_id)
         assert len(hits) == k
         assert [h.rank for h in hits] == list(range(1, k + 1))
 
@@ -257,4 +264,10 @@ def test_unknown_question_id_gives_no_gold_and_no_error(client):
 
 
 def test_health_with_a_real_database(client):
-    assert client.get("/health").json() == {"status": "ok", "modelsLoaded": [], "db": True}
+    body = client.get("/health").json()
+    assert {k: body[k] for k in ("status", "modelsLoaded", "db", "corpus")} == {
+        "status": "ok",
+        "modelsLoaded": [],
+        "db": True,
+        "corpus": "ci",
+    }

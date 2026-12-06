@@ -19,11 +19,19 @@ MARKER = "MARKER-7f3a secret question"
 
 
 class Boom:
-    def search(self, query, k, question_id):
+    def search(self, query, k, question_id, config="fts", candidates=None):
         raise ValueError(f"bad input near {query!r}")
 
     def ping(self):
         return True
+
+    def served_corpus(self):
+        from rag_eval_ml.retrieval.corpus import ServedCorpus
+
+        return ServedCorpus(id=1, subset="ci", corpus_hash=None)
+
+    def set_embedder(self, embedder):
+        pass
 
 
 class Collect(logging.Handler):

@@ -1,0 +1,29 @@
+{
+  "config": "hybrid",
+  "k": 2,
+  "results": [
+    {
+      "chunkId": 11,
+      "rank": 1,
+      "score": 0.032522,
+      "title": "Jean-Pierre Jeunet",
+      "text": "Jean-Pierre Jeunet is a French film director.",
+      "sentences": ["Jean-Pierre Jeunet is a French film director."],
+      "gold": { "isGold": true, "sentIds": [0] }
+    },
+    {
+      "chunkId": 7,
+      "rank": 2,
+      "score": 0.016129,
+      "title": "Delmer Daves",
+      "text": "Delmer Lawrence Daves was an American screenwriter and film director.",
+      "sentences": ["Delmer Lawrence Daves was an American screenwriter and film director."],
+      "gold": { "isGold": true, "sentIds": [0] }
+    }
+  ],
+  "timingsMs": { "embed": 14.2, "fts": 6.1, "dense": 3.0, "fuse": 0.4, "total": 24.9 },
+  "license": {
+    "spdx": "CC-BY-SA-4.0",
+    "attribution": "Questions and paragraphs from HotpotQA (Yang et al., 2018), licensed CC BY-SA 4.0; paragraph text from Wikipedia, CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
+  }
+}

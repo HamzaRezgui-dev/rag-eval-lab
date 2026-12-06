@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from rag_eval_ml.api.app import create_app
 from rag_eval_ml.config import Settings
+from rag_eval_ml.retrieval.corpus import ServedCorpus
 from rag_eval_ml.retrieval.fts import Hit
 from rag_eval_ml.retrieval.pg import DatabaseUnavailableError
 
@@ -12,16 +13,28 @@ QID = "5adde3a45542997545bbbdc2"
 
 
 class FakeRetriever:
-    def __init__(self, db_ok=True, raise_exc=None):
+    def __init__(self, db_ok=True, raise_exc=None, corpus_exc=None):
         self.db_ok = db_ok
         self.raise_exc = raise_exc
+        self.corpus_exc = corpus_exc
         self.calls = []
+        self.configs = []
+        self.embedder = None
 
     def ping(self):
         return self.db_ok
 
-    def search(self, query, k, question_id):
+    def served_corpus(self):
+        if self.corpus_exc:
+            raise self.corpus_exc
+        return ServedCorpus(id=1, subset="ci", corpus_hash="h")
+
+    def set_embedder(self, embedder):
+        self.embedder = embedder
+
+    def search(self, query, k, question_id, config="fts", candidates=None):
         self.calls.append((query, k, question_id))
+        self.configs.append((config, candidates))
         if self.raise_exc:
             raise self.raise_exc
         hits = [
@@ -96,6 +109,7 @@ def test_too_long_query_after_normalization(client):
 @pytest.mark.parametrize(
     ("config", "code"),
     [
+        # dense and hybrid are live from M3, but this app runs without a model (fts-only)
         ("dense", "config_unavailable"),
         ("hybrid", "config_unavailable"),
         ("hybrid_rerank", "config_offline_only"),
@@ -118,7 +132,12 @@ def test_health_reports_db_state():
         assert r.status_code == 503 and r.json()["db"] is False
         assert c.get("/health/live").status_code == 200
     with TestClient(create_app(Settings.from_env(), retriever=FakeRetriever())) as c:
-        assert c.get("/health").json() == {"status": "ok", "modelsLoaded": [], "db": True}
+        assert c.get("/health").json() == {
+            "status": "ok",
+            "modelsLoaded": [],
+            "db": True,
+            "corpus": "ci",
+        }
 
 
 def test_db_unavailable_maps_to_503_with_retry_after():
@@ -144,7 +163,7 @@ def test_lane_busy_maps_to_503_with_retry_after():
     started, release = threading.Event(), threading.Event()
 
     class Blocking(FakeRetriever):
-        def search(self, query, k, question_id):
+        def search(self, query, k, question_id, config="fts", candidates=None):
             started.set()
             release.wait(5)
             return super().search(query, k, question_id)
@@ -188,7 +207,13 @@ def test_health_is_degraded_not_500_when_ping_raises():
     with TestClient(create_app(Settings.from_env(), retriever=Exploding())) as c:
         r = c.get("/health")
         assert r.status_code == 503
-        assert r.json() == {"status": "degraded", "modelsLoaded": [], "db": False}
+        assert r.json() == {
+            "status": "degraded",
+            "modelsLoaded": [],
+            "db": False,
+            "corpus": None,
+            "problems": ["db"],
+        }
         assert "hunter2" not in r.text
         # Liveness never depends on the database.
         assert c.get("/health/live").json() == {"status": "ok"}
@@ -196,7 +221,7 @@ def test_health_is_degraded_not_500_when_ping_raises():
 
 def test_unknown_question_id_marks_nothing_gold_but_still_adds_gold_flags():
     class NoGold(FakeRetriever):
-        def search(self, query, k, question_id):
+        def search(self, query, k, question_id, config="fts", candidates=None):
             hits, _, t = super().search(query, k, None)
             return hits, {}, t
 

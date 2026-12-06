@@ -33,10 +33,10 @@ def test_ingest_is_idempotent(ingest_report, fixtures_dir):
     assert n_chunks == again["n_chunks"] == ingest_report["n_chunks"]
 
 
-def test_fts_returns_a_gold_paragraph_for_a_known_question(ml_conn):
-    gold = gold_for_question(ml_conn, KNOWN_QID)
+def test_fts_returns_a_gold_paragraph_for_a_known_question(ml_conn, ci_id):
+    gold = gold_for_question(ml_conn, KNOWN_QID, ci_id)
     assert len(gold) == 2
-    hits = fts_search(ml_conn, KNOWN_QUESTION, k=10)
+    hits = fts_search(ml_conn, KNOWN_QUESTION, k=10, corpus_id=ci_id)
     found = [h for h in hits if h.chunk_id in gold]
     assert [h.title for h in found] == ["Jean-Pierre Jeunet"]
     assert found[0].rank <= 2
@@ -45,18 +45,18 @@ def test_fts_returns_a_gold_paragraph_for_a_known_question(ml_conn):
     assert "Delmer Daves" not in {h.title for h in hits}
 
 
-def test_fts_ranking_is_deterministic_with_id_tiebreak(ml_conn):
-    a = fts_search(ml_conn, "American film director", k=20)
-    b = fts_search(ml_conn, "American film director", k=20)
+def test_fts_ranking_is_deterministic_with_id_tiebreak(ml_conn, ci_id):
+    a = fts_search(ml_conn, "American film director", k=20, corpus_id=ci_id)
+    b = fts_search(ml_conn, "American film director", k=20, corpus_id=ci_id)
     assert [h.chunk_id for h in a] == [h.chunk_id for h in b]
     for x, y in itertools.pairwise(a):
         assert (x.score > y.score) or (x.score == y.score and x.chunk_id < y.chunk_id)
 
 
-def test_or_query_matches_more_than_and_query(ml_conn):
+def test_or_query_matches_more_than_and_query(ml_conn, ci_id):
     q = "Which American film director was born in San Francisco in 1904?"
-    or_hits = fts_search(ml_conn, q, k=20, mode="or")
-    and_hits = fts_search(ml_conn, q, k=20, mode="and")
+    or_hits = fts_search(ml_conn, q, k=20, mode="or", corpus_id=ci_id)
+    and_hits = fts_search(ml_conn, q, k=20, mode="and", corpus_id=ci_id)
     assert len(or_hits) == 20
     assert len(and_hits) < len(or_hits)
 
