@@ -12,13 +12,14 @@ only copies `apps/ml`; the api tests read them from the checkout.
   `hybrid` -> `{embed, fts, dense, fuse, total}`. `score` is the RRF score for hybrid and
   the cosine similarity for dense (different scales; only the order is comparable).
 - `error_codes.json`: ml error codes `api` must recognise, with their HTTP status. M3 adds
-  the 503 `not_ready` (query model still loading or failed, or no corpus can be served;
-  `Retry-After: 5`): transient only (model loading, no ready corpus yet, vectors or index
-  being built). A state only an operator can fix (the served corpus has no vector set for
-  the live embedder, no HNSW index, or an index shared by two corpora) is the existing
-  422 `config_unavailable`, without `Retry-After`; `/health` then reports
-  `configs.<dense|hybrid>.state` = `no_vectors` | `no_index` | `shared_index` and status
-  `degraded`.
+  the 503 `not_ready` (`Retry-After: 5`), for transient states only: query model still
+  loading, no ready corpus yet, vectors or index being built. A state only an operator can
+  fix (the query model failed to load, which is never retried; the served corpus has no
+  vector set for the live embedder, no HNSW index, or an index shared by two corpora) is
+  the existing 422 `config_unavailable`, without `Retry-After`; `/health` then reports
+  `configs.<dense|hybrid>.state` = `model_failed` | `no_vectors` | `no_index` |
+  `shared_index`, status `degraded`, and `problems` names each disabled config
+  (`dense_model_failed`, `dense_no_vectors`, ...).
 - `runs_queries.sql` (M3): the read queries behind `/api/runs*`, run as `api_ro` by
   `tests/integration/test_runs_queries.py`.
 - `normalization.json`: query normalization cases both implementations must agree on.

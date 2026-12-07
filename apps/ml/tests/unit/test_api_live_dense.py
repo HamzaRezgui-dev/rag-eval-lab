@@ -103,9 +103,11 @@ def test_a_failed_model_load_reports_failed_and_keeps_fts_serving():
     with TestClient(create_app(Settings.from_env(), Fake(), embedder_loader=loader)) as c:
         assert wait_for(lambda: "model_failed" in c.get("/health").json().get("problems", []))
         assert c.get("/health").status_code == 503
-        assert c.post("/retrieve", json={"query": "q", "config": "hybrid"}).json()["code"] == (
-            "not_ready"
-        )
+        for config in ("dense", "hybrid"):
+            r = c.post("/retrieve", json={"query": "q", "config": config})
+            # the loader never retries: permanent, so no Retry-After (not 503 not_ready)
+            assert r.status_code == 422 and r.json()["code"] == "config_unavailable"
+            assert "retry-after" not in r.headers
         assert c.post("/retrieve", json={"query": "q", "config": "fts"}).status_code == 200
 
 

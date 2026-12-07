@@ -203,19 +203,9 @@ def test_unexpected_errors_in_the_state_checks_degrade_health_instead_of_500():
         assert "bug" not in h.text
 
 
-# --- known gap ----------------------------------------------------------------------------
+# --- formerly a known gap: a failed model load is now permanent (422) -----------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "product bug: a failed model load is permanent (the loader never retries), yet "
-        "dense/hybrid answer 503 not_ready + Retry-After 5, so clients retry forever. Same "
-        "class as the no_vectors bug fixed in 9acae33 (lessons.md). Expected: no Retry-After "
-        "(e.g. 422 config_unavailable, like the other permanent states)."
-    ),
-)
 def test_a_failed_model_load_is_not_a_retryable_answer():
     def loader():
         raise FileNotFoundError("model files missing")
@@ -226,3 +216,10 @@ def test_a_failed_model_load_is_not_a_retryable_answer():
         assert c.get("/health").json()["configs"]["dense"]["state"] == "model_failed"
         status, code, retry_after = answer(c)
         assert retry_after is None, f"{status} {code} promises a retry that cannot help"
+        assert (status, code) == (422, "config_unavailable")
+        assert answer(c, "hybrid") == (422, "config_unavailable", None)
+        body = c.get("/health").json()
+        assert body["status"] == "degraded"
+        assert {"model_failed", "dense_model_failed", "hybrid_model_failed"} <= set(
+            body["problems"]
+        )

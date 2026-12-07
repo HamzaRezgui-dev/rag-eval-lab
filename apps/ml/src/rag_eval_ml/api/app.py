@@ -8,7 +8,8 @@ input is never echoed or logged (EXP-8, PRIV-1).
 Startup: the pinned bge ONNX model is loaded (files sha256-checked first) and warmed up
 in a background thread, so liveness answers at once; /health stays 503 until the model
 is loaded, the database answers and a corpus can be served. dense/hybrid requests
-before that get 503 `not_ready`.
+before that get 503 `not_ready`; if the load fails (the loader does not retry) they get
+422 `config_unavailable` with no Retry-After, like every other permanent state.
 """
 
 from __future__ import annotations
@@ -268,7 +269,9 @@ def create_app(
         for name in LIVE_CONFIGS:
             st = states.get(name, "unknown")
             out.setdefault(name, {})["state"] = st
-            already = st == "off" or st.startswith(("model_", "corpus_"))
+            # model_loading and corpus_* are already listed once at the top level; a
+            # failed model is permanent, so it is also named per config it disables.
+            already = st == "off" or st == "model_loading" or st.startswith("corpus_")
             if st != "ready" and not already:
                 problems.append(f"{name}_{st}")
         return out
@@ -292,6 +295,12 @@ def create_app(
             return error(422, "query_too_long", "Query is too long.")
         if req.config in NEEDS_MODEL and state["model"] == "off":  # fts-only deployment
             return error(422, "config_unavailable", "This config is not available yet.")
+        if req.config in NEEDS_MODEL and state["model"] == "failed":
+            # The loader never retries: only a restart (with the model files in place)
+            # can fix it, so no Retry-After (same rule as no_vectors / no_index).
+            return error(
+                422, "config_unavailable", "This config cannot be served by this deployment."
+            )
         if req.config in NEEDS_MODEL and state["model"] != "ready":
             return error(503, "not_ready", "Retrieval is starting, retry shortly.", RETRY_5)
         r: Retriever = state["retriever"]
