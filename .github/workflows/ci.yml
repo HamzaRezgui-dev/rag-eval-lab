@@ -174,7 +174,8 @@ jobs:
 
   e2e:
     # Full stack from a clean checkout: bge files, ingest and embed of the ci fixture, so
-    # the default search config (dense) works end to end; then Playwright in its pinned image.
+    # the default search config (dense) works end to end, three stored eval runs on ci for
+    # the Eval lab journeys; then Playwright in its pinned image.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     needs: [test-ml, test-api, test-web]
@@ -238,24 +239,17 @@ jobs:
           start=$(date +%s)
           docker compose --profile tools run --rm --no-deps ml-cli embed --embedder bge --subset ci
           echo "embed seconds: $(( $(date +%s) - start ))"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: apps/api/package-lock.json
-      - name: api integration tests (real repository SQL as api_ro; test runs seeded as ops)
-        # npm ci on the runner (the backend network has no internet), then Jest runs in
-        # the pinned Node image attached to the internal network, next to db. The seeded
-        # suites (runs, served corpus) skip without SEED_PGUSER, so a skip fails the step.
+      - name: Store real eval runs on ci (for the Playwright real-runs project)
+        # The three runs the Eval lab journeys read (e2e/playwright.config.ts). Reports go
+        # to the container's tmpfs and vanish with it: nothing is written to the checkout
+        # or the runner, so nothing ends up in an artifact.
         run: |
-          (cd apps/api && npm ci)
-          mkdir -p "$RUNNER_TEMP/api-int"
-          docker run --rm --network rag-eval-lab_backend \
-            -e PGHOST=db -e PGDATABASE=rag -e PGUSER=api_ro -e PGPASSWORD="$API_RO_PASSWORD" \
-            -e SEED_PGUSER=ops -e SEED_PGPASSWORD="$OPS_PASSWORD" \
-            -v "$PWD/apps/api:/app" -v "$RUNNER_TEMP/api-int:/results" -w /app "$NODE_IMAGE" \
-            npx jest --config test/jest-int.config.js --json --outputFile=/results/int.json
-          node .github/scripts/jest-no-skips.mjs "$RUNNER_TEMP/api-int/int.json"
+          start=$(date +%s)
+          for c in fts dense-bge-exact hybrid-exact; do
+            docker compose --profile tools run --rm --no-deps ml-cli \
+              eval retrieval --config "$c" --subset ci --report-dir /tmp/eval-reports
+          done
+          echo "eval runs seconds: $(( $(date +%s) - start ))"
       - name: Health checks
         # ml readiness: db, bge model loaded and sha256-checked, served corpus (ci) ready.
         run: |
@@ -272,10 +266,34 @@ jobs:
           published="$(docker compose config --format json | jq -c '[.services | to_entries[] | select(.value.ports) | .key] | sort')"
           echo "services publishing ports: $published"
           test "$published" = '["web"]'
-      - name: Playwright
-        run: docker compose --profile e2e run --name e2e-run e2e
+      - name: Playwright (default project + real-runs; fault and screenshots stay manual)
+        id: playwright
+        run: docker compose --profile e2e run --name e2e-run -e E2E_EVAL_RUNS=ci e2e
         env:
           CI: "1"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() && (success() || steps.playwright.outcome == 'failure') }}
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - name: api integration tests (real repository SQL as api_ro; test runs seeded as ops)
+        # After Playwright, on purpose: the seeded test runs (fake metrics, 2026-01 dates)
+        # stay in the database (ops has no DELETE) and broke two real-runs journeys that
+        # read every stored run. Runs even if Playwright failed.
+        if: ${{ !cancelled() && (success() || steps.playwright.outcome == 'failure') }}
+        # npm ci on the runner (the backend network has no internet), then Jest runs in
+        # the pinned Node image attached to the internal network, next to db. The seeded
+        # suites (runs, served corpus) skip without SEED_PGUSER, so a skip fails the step.
+        run: |
+          (cd apps/api && npm ci)
+          mkdir -p "$RUNNER_TEMP/api-int"
+          docker run --rm --network rag-eval-lab_backend \
+            -e PGHOST=db -e PGDATABASE=rag -e PGUSER=api_ro -e PGPASSWORD="$API_RO_PASSWORD" \
+            -e SEED_PGUSER=ops -e SEED_PGPASSWORD="$OPS_PASSWORD" \
+            -v "$PWD/apps/api:/app" -v "$RUNNER_TEMP/api-int:/results" -w /app "$NODE_IMAGE" \
+            npx jest --config test/jest-int.config.js --json --outputFile=/results/int.json
+          node .github/scripts/jest-no-skips.mjs "$RUNNER_TEMP/api-int/int.json"
       - name: Collect Playwright report
         if: failure()
         run: docker cp e2e-run:/e2e/playwright-report ./playwright-report || true
