@@ -83,6 +83,12 @@ webidl-conversions), BSD-3-Clause (tough-cookie), ISC (saxes), BlueOak-1.0.0 (lr
 |---|---|---|---|
 | Playwright (@playwright/test) | Apache-2.0 | 1.65.2 | https://github.com/microsoft/playwright |
 | Playwright image (with its browser builds) | Apache-2.0 (image); browsers under their own OSS licenses | `mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3...d2e5` | https://github.com/microsoft/playwright |
+| @axe-core/playwright (dev, M3; accessibility checks) | MPL-2.0 | 4.14.1 | https://github.com/dequelabs/axe-core-npm |
+| axe-core (dependency of the above) | MPL-2.0 (its LICENSE-3RD-PARTY.txt lists one bundled MIT component) | 4.14.1 | https://github.com/dequelabs/axe-core |
+
+Licenses checked in the installed `package.json` and LICENSE files (2026-12-07). MPL-2.0
+is file-level copyleft: it applies to changes to axe's own files, not to tests that call
+it, and nothing from `e2e/` ships in an image.
 
 ## ML and eval service `ml` (Python)
 
