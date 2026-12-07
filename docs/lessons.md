@@ -631,3 +631,31 @@ and settings (threads, context size, k).
   `--baseline` pointing at a missing file exits 2.
 - Lesson: a skipped test reports like a passing one. When tests skip themselves on
   missing configuration, CI has to assert the skip count, not only the exit code.
+
+### 2026-12-07: e2e on real eval runs: three UI defects the mocked journeys could not see
+- Milestone: M3 (Playwright on a throwaway stack with real ci runs)
+- What happened: with fts, dense:bge and hybrid runs stored on ci (ml-cli, about 30 s
+  each), the journeys "compare two runs" and "open a missed question" passed on real
+  data, and live search agreed with the stored runs on every failure checked (dense
+  missed-one at k 10: 12/12, hybrid: 19/19, fts missed-both at k 5: 27/27). Three defects
+  showed up, each pinned by a `test.fail` test that flips to a failure once fixed:
+  1. A deep link's `k` is dropped from the address bar (`SearchApp` `syncUrl` writes qid
+     and config only), so a link opened from the failure explorer at k 5 cannot be
+     shared again with its k.
+  2. The failure explorer at k 1 or 2 opens the search page at k 10 (the search page
+     offers 5/10/20): the card says "1 of 2 gold in the top 2", the search page it links
+     to says "gold found: 2/2".
+  3. At 390 px the Eval lab page scrolls sideways to 768 px: the visually hidden
+     "Details" column header (`.sr-only`, `position: absolute`) escapes the table's
+     `overflow-x: auto` region because `.table-wrap` is not positioned. Unit tests in
+     jsdom cannot see it (no layout).
+- Also: `getByLabel('Retrieval')` matched the timings list (`aria-label="Retrieval
+  timings..."`), and `getByRole('alert')` matched Next.js's route announcer next to the
+  app's error banner. Both test-level; fixed with role + name and the banner's test id.
+- Search budget: the api allows 30 searches/min per client and the whole run is one
+  client. Default + real-runs measured at 21 searches in the busiest minute, no 429.
+  Kept the api limits; tests reuse a page's search instead of adding new ones.
+- axe-core (WCAG 2.x A/AA) found no violations on any page, real or mocked data.
+- Lesson: mocked API data proves the UI renders a shape; only real runs show whether the
+  link between two views (stored run vs live search) keeps its promise. And a layout
+  bug needs a real browser at the real width.
