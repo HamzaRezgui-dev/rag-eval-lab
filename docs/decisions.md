@@ -848,6 +848,12 @@ Numbers marked "est." are estimates, not measurements.
   the runner before making it required; if runner vectors move metrics, the tolerance
   stays and the baseline is rebuilt on the runner.
 - Revisit when: the runner calibration shows variation, or ci grows.
+- Amendment (2026-12-07): the gated metrics and groups are fixed in code
+  (`GATED_METRICS` x `GATED_GROUPS`), not read from the baseline file. A baseline that
+  lists or holds fewer is stale and fails. The baseline's shape (a JSON object, schema 1,
+  every gated config/group/metric present and numeric) is validated before any work, and
+  an unreadable or malformed baseline, a missing model file or an unreachable database
+  (any `psycopg.Error`) exits 2 (setup error), never 1 (regression).
 
 ## M3 api implementation notes (backend-dev; small choices, no ADR needed)
 - `/api/runs*` SQL has one source: `apps/ml/tests/contract/runs_queries.sql`, which ml's

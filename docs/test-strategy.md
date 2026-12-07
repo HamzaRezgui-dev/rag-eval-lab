@@ -105,14 +105,15 @@ recorded dev2000 run and at the depth cut; ONNX bge == sentence-transformers bge
   `-` to `_`; two valid ids that differ only there share one index name.
 - `test_a_question_that_lost_all_gold_is_still_counted`: a question whose gold was all
   dropped at ingest is silently left out of runs (inner join on `question_gold`).
-- (M3 test pass) `test_a_failed_model_load_is_not_a_retryable_answer`: a failed bge load
-  is permanent (no reload), yet dense/hybrid answer 503 `not_ready` + Retry-After 5.
-- (M3 test pass) `test_exit_2_when_the_database_is_unreachable`: `psycopg.OperationalError`
-  is not an `OSError`, so `ml eval gate` exits 1 (the regression code) instead of 2.
-- (M3 test pass) `test_a_baseline_that_is_json_but_not_an_object_is_refused_before_any_work`:
-  `[]`/`null` baselines pass the early check and crash after the expensive work.
-- (M3 test pass) `test_a_baseline_that_gates_fewer_metrics_than_the_gate_is_stale`: the
-  gate checks only the metrics/groups the baseline file lists.
+
+Fixed on 2026-12-07 (data-engineer), now ordinary passing tests: the four M3 xfails
+`test_a_failed_model_load_is_not_a_retryable_answer` (a failed model load is permanent:
+422 `config_unavailable`, no Retry-After), `test_exit_2_when_the_database_is_unreachable`
+(`psycopg.Error` is a setup error, exit 2),
+`test_a_baseline_that_is_json_but_not_an_object_is_refused_before_any_work` (baseline
+shape validated before any work, exit 2) and
+`test_a_baseline_that_gates_fewer_metrics_than_the_gate_is_stale` (the gated set comes
+from code).
 
 ## M3 test pass (test-engineer, 2026-12-07)
 
@@ -136,6 +137,12 @@ Added on top of the M3 suites, per layer:
   `missed=all` never proxied), `CompareView.deltas.test.tsx` (sign, colour, rounding to
   zero, API delta shown even when it is not b - a), `FailureExplorer.edges.test.tsx`
   (rank = k vs k + 1, null rank with and without depth, API counts never recomputed).
-Not executed in this pass: the ml additions and the api integration file (the Docker
-engine was down and no Python test environment was available on the host); the CI jobs
-`test-ml`, `ml-cli` and the api integration step run them.
+Executed on 2026-12-07 once Docker was back: api integration (75 tests, including
+runs-edges) passed against a throwaway Postgres. ml: `test-ml` (unit + integration on a
+fresh Postgres) 853 passed, 23 skipped (the cli/model tests, which need torch); `ml-cli`
+(unit + cli + parity with the pinned models, `REQUIRE_CLI_TESTS=1`,
+`REQUIRE_MODEL_TESTS=1`) 589 passed, 0 skipped. The first ml run found the four bugs
+listed under the known xfails above (fixed the same day) and one test-level issue: the
+gate-boundary tests built baselines with a synthetic group `g`, which the gate now
+refuses (the gated groups come from code); the helper maps `g` to `overall` with steady
+bridge and comparison groups.

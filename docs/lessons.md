@@ -659,3 +659,19 @@ and settings (threads, context size, k).
 - Lesson: mocked API data proves the UI renders a shape; only real runs show whether the
   link between two views (stored run vs live search) keeps its promise. And a layout
   bug needs a real browser at the real width.
+
+### 2026-12-07: four bugs found by tests written blind, fixed in one pass
+- Milestone: M3 (test-engineer pass, executed for the first time once Docker was back)
+- What happened: four strict xfails written without running them all described real bugs:
+  a failed bge load answered 503 + Retry-After forever (the loader never retries); the
+  gate exited 1 ("regression") on an unreachable database (`psycopg.OperationalError` is
+  not an `OSError`); a baseline that was valid JSON but not an object (`[]`, `null`)
+  passed the early check and crashed after minutes of work; and a baseline listing fewer
+  metrics silently narrowed what the gate checked.
+- Fix: model_failed is permanent (422 `config_unavailable`, no Retry-After,
+  `dense_model_failed` in /health); the gate catches `psycopg.Error` as a setup error,
+  validates the baseline's shape up front, and takes the gated set from code (ADR-038
+  amendment). The four xfails are ordinary passing tests now.
+- Lesson: an error code is part of an API. "Which exit code / status does this failure
+  get, and does retrying help?" deserves a test for every failure class, not only the
+  ones I thought of while writing the happy path.
