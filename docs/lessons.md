@@ -675,3 +675,20 @@ and settings (threads, context size, k).
 - Lesson: an error code is part of an API. "Which exit code / status does this failure
   get, and does retrying help?" deserves a test for every failure class, not only the
   ones I thought of while writing the happy path.
+
+### 2026-12-07: the api integration tests' fake runs broke the Eval lab journeys in CI
+- Milestone: M3 (CI, real-runs Playwright project)
+- What happened: in a local simulation of the e2e job, with the three real ci runs stored
+  and `E2E_EVAL_RUNS=ci`, two real-runs journeys failed that pass on the e2e-tester's
+  stack: the compare journey found two "fts (full-text)" checkboxes (strict mode
+  violation) and the runs table missed its `n = 100` group header.
+- Root cause: the CI job ran the api integration tests before Playwright. They seed fake
+  eval runs on the ci corpus (6 questions, 2026-01 dates) as `ops`, which has no DELETE,
+  so they stay. The Eval lab reads every stored run, and a test-data row showed up next
+  to the real ones.
+- Fix: the integration step runs after Playwright (and still runs if Playwright failed).
+- Evidence: same stack, steps reordered: Playwright 31 passed, the only failure left was
+  a known UI defect, fixed in parallel by the frontend-dev; api integration 75/75. At
+  1c81bed (with that fix): Playwright 32 passed, 0 failed; the three eval runs took 93 s.
+- Lesson: suites that share a database share their leftovers. Order them so the suite
+  that leaves data behind runs last, or give it its own database.

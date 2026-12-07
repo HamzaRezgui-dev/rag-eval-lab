@@ -994,3 +994,10 @@ Numbers marked "est." are estimates, not measurements.
   free-space threshold (`.github/scripts/ensure-disk.sh`): 14 GB for e2e (about 9 GB of
   images), 10 GB for the gate.
 - actionlint 1.7.12 (image pinned by digest, shellcheck included) runs in the lint job.
+- The e2e job stores three real eval runs on ci (`ml-cli eval retrieval` for fts,
+  dense-bge-exact and hybrid-exact) and runs Playwright with `E2E_EVAL_RUNS=ci`, so the
+  `real-runs` project checks the Eval lab on real data; `fault` and `screenshots` stay
+  manual. Their reports go to `--report-dir /tmp/eval-reports`, the ml-cli container's
+  tmpfs: nothing is written to the checkout, nothing reaches an artifact.
+- The api integration step runs after Playwright (also when Playwright failed): its
+  seeded test runs cannot be deleted by `ops` and showed up in the Eval lab journeys.
