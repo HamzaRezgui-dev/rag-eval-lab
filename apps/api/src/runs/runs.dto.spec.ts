@@ -53,8 +53,21 @@ describe('CompareRunsQuery', () => {
     ).resolves.toMatchObject({ ids: `${A},${B}` });
   });
 
+  it('accepts the same run twice (a self-comparison is all zeros, not an error)', async () => {
+    await expect(run(CompareRunsQuery, 'query', { ids: `${A},${A}` })).resolves.toMatchObject({
+      ids: `${A},${A}`,
+    });
+  });
+
   it.each<Record<string, unknown>>([
     {},
+    { ids: '' },
+    { ids: ',' },
+    { ids: `${A},` },
+    { ids: `,${B}` },
+    { ids: `${A};${B}` },
+    { ids: `${A},${B}\n` },
+    { ids: `${A} ,${B}` },
     { ids: A },
     { ids: `${A},${B},${A}` },
     { ids: `${A}, ${B}` },
@@ -71,12 +84,19 @@ describe('RunIdParam', () => {
     await expect(run(RunIdParam, 'param', { id: A })).resolves.toMatchObject({ id: A });
   });
 
-  it.each(['1', `${A}x`, "' OR 1=1 --", `{${A}}`, A.replace(/-/g, '')])(
-    'rejects %p with 400',
-    async (id) => {
-      await expect(run(RunIdParam, 'param', { id })).rejects.toMatchObject({ status: 400 });
-    },
-  );
+  it.each([
+    '1',
+    `${A}x`,
+    "' OR 1=1 --",
+    `{${A}}`,
+    A.replace(/-/g, ''),
+    `${A}\n`,
+    ` ${A}`,
+    A.replace('0', 'g'),
+    'latest',
+  ])('rejects %p with 400', async (id) => {
+    await expect(run(RunIdParam, 'param', { id })).rejects.toMatchObject({ status: 400 });
+  });
 });
 
 describe('RunResultsQuery', () => {
@@ -86,9 +106,24 @@ describe('RunResultsQuery', () => {
     ).resolves.toMatchObject({ type: 'bridge', missed: 'both', k: 20, page: 3 });
   });
 
+  it('accepts the bounds exactly: k 1 and 20, page 500, pageSize 50', async () => {
+    await expect(
+      run(RunResultsQuery, 'query', { k: '1', page: '500', pageSize: '50' }),
+    ).resolves.toMatchObject({ k: 1, page: 500, pageSize: 50 });
+    await expect(run(RunResultsQuery, 'query', { k: '20' })).resolves.toMatchObject({ k: 20 });
+  });
+
   it.each<Record<string, unknown>>([
     { k: '0' },
     { k: '21' },
+    { k: '10.5' },
+    { k: '-1' },
+    { k: 'ten' },
+    { k: ['5', '10'] },
+    { page: '501' },
+    { pageSize: '51' },
+    { missed: 'all' },
+    { missed: 'ONE' },
     { missed: 'none' },
     { type: 'yesno' },
     { qtype: 'bridge' },
