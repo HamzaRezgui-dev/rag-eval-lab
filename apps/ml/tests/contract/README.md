@@ -22,5 +22,9 @@ only copies `apps/ml`; the api tests read them from the checkout.
 - `runs_queries.sql` (M3): the read queries behind `/api/runs*`, run as `api_ro` by
   `tests/integration/test_runs_queries.py`.
 - `normalization.json`: query normalization cases both implementations must agree on.
+- `served_corpus_cases.json` (M3 test pass): how `SERVE_SUBSET` is parsed and how the
+  ready corpora returned by the served-corpus SQL become one served id or `none` /
+  `ambiguous` (ADR-036). Checked by `tests/unit/test_served_corpus_contract.py` and
+  `apps/api/src/db/served-corpus.spec.ts`; the SQL text is compared by the api test.
 
 Renaming a field on one side without the other breaks a test on that side.

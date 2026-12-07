@@ -38,6 +38,46 @@ describe('served corpus = ml-serve rule (ADR-036, contract with apps/ml)', () =>
   });
 });
 
+// The same cases ml checks in apps/ml/tests/unit/test_served_corpus_contract.py.
+interface ServedCases {
+  serve_subset: { raw: string | null; expect: string | null }[];
+  pick: { rows: number[]; expect: number | 'none' | 'ambiguous' }[];
+}
+const CASES = JSON.parse(
+  readFileSync(
+    join(__dirname, '..', '..', '..', 'ml', 'tests', 'contract', 'served_corpus_cases.json'),
+    'utf8',
+  ),
+) as ServedCases;
+
+describe('shared served-corpus cases (apps/ml/tests/contract/served_corpus_cases.json)', () => {
+  it.each(CASES.serve_subset.map((c) => [JSON.stringify(c.raw), c] as const))(
+    'SERVE_SUBSET %s',
+    (_name, c) => {
+      const env = c.raw === null ? {} : { SERVE_SUBSET: c.raw };
+      if (c.expect === 'error') {
+        expect(() => loadConfig(env)).toThrow(/SERVE_SUBSET/);
+      } else {
+        expect(loadConfig(env).serveSubset).toBe(c.expect);
+      }
+    },
+  );
+
+  it.each(CASES.pick.map((c) => [JSON.stringify(c.rows), c] as const))(
+    'ready corpora %s',
+    (_name, c) => {
+      expect(pickServed(c.rows.map((id) => ({ id })))).toBe(c.expect);
+    },
+  );
+
+  it('the case file covers every outcome', () => {
+    const outcomes = new Set(CASES.pick.map((c) => typeof c.expect));
+    expect(outcomes).toEqual(new Set(['number', 'string']));
+    expect(CASES.serve_subset.some((c) => c.expect === 'error')).toBe(true);
+    expect(CASES.serve_subset.some((c) => c.expect === null)).toBe(true);
+  });
+});
+
 describe('pickServed', () => {
   it('one ready corpus is served; none or several is a problem, never a guess', () => {
     expect(pickServed([{ id: 7 }])).toBe(7);
