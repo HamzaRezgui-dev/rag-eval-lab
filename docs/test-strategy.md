@@ -105,3 +105,37 @@ recorded dev2000 run and at the depth cut; ONNX bge == sentence-transformers bge
   `-` to `_`; two valid ids that differ only there share one index name.
 - `test_a_question_that_lost_all_gold_is_still_counted`: a question whose gold was all
   dropped at ingest is silently left out of runs (inner join on `question_gold`).
+- (M3 test pass) `test_a_failed_model_load_is_not_a_retryable_answer`: a failed bge load
+  is permanent (no reload), yet dense/hybrid answer 503 `not_ready` + Retry-After 5.
+- (M3 test pass) `test_exit_2_when_the_database_is_unreachable`: `psycopg.OperationalError`
+  is not an `OSError`, so `ml eval gate` exits 1 (the regression code) instead of 2.
+- (M3 test pass) `test_a_baseline_that_is_json_but_not_an_object_is_refused_before_any_work`:
+  `[]`/`null` baselines pass the early check and crash after the expensive work.
+- (M3 test pass) `test_a_baseline_that_gates_fewer_metrics_than_the_gate_is_stale`: the
+  gate checks only the metrics/groups the baseline file lists.
+
+## M3 test pass (test-engineer, 2026-12-07)
+
+Added on top of the M3 suites, per layer:
+- ml unit: `test_fusion_edges.py` (k=60 boundaries by hand, including the exact tie of
+  rank 62 in both lists vs rank 1 in one), `test_api_health_states.py` (every per-config
+  state -> status, code, Retry-After and /health entry; transitions embedding -> ready,
+  ready -> shared_index -> ready, corpus appears, db back, all without a restart),
+  `test_gate_edges.py` (one question's worth for every count at n = 20/80/100, just
+  over/under per group, tiny groups, stale baselines, CLI exit codes 0/1/2 with
+  ingest/embed/eval faked), `test_rerank_loading.py` (verify before load, offline,
+  safetensors, no remote code, 512 cap, passage-side truncation, determinism, oversize
+  pairs), `test_served_corpus_contract.py`.
+- contract: `tests/contract/served_corpus_cases.json`, checked by ml and by the api's
+  `served-corpus.spec.ts`: SERVE_SUBSET parsing and the none/one/ambiguous rule, on top
+  of the SQL text comparison.
+- api: DTO bounds and id edge cases; `test/integration/runs-edges.int-spec.ts`
+  (self-compare is all zeros, swapped compare negates deltas, gold outside k / beyond
+  depth, nFound and the summary at every k, page bounds end to end).
+- web: `lib/proxy-runs-edges.test.ts` (non-canonical numbers, encoded separators,
+  `missed=all` never proxied), `CompareView.deltas.test.tsx` (sign, colour, rounding to
+  zero, API delta shown even when it is not b - a), `FailureExplorer.edges.test.tsx`
+  (rank = k vs k + 1, null rank with and without depth, API counts never recomputed).
+Not executed in this pass: the ml additions and the api integration file (the Docker
+engine was down and no Python test environment was available on the host); the CI jobs
+`test-ml`, `ml-cli` and the api integration step run them.
