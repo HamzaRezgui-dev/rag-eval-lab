@@ -22,7 +22,15 @@ def group(n, value):
     return {"n": n, **dict.fromkeys(gate.GATED_METRICS, value)}
 
 
+# The gate always checks the three real groups (GATED_GROUPS from code, ADR-038
+# amendment). A test about one group size passes it as "g": it becomes `overall`, and
+# bridge/comparison get the same constant values on both sides, so they never move.
+STEADY = {"bridge": group(80, 0.5), "comparison": group(20, 0.5)}
+
+
 def baseline_with(groups, stem="fts", config_hash="a" * 64):
+    if "g" in groups:
+        groups = {"overall": groups["g"], **copy.deepcopy(STEADY)}
     return {
         "schema": gate.BASELINE_SCHEMA,
         "corpus_hash": "c" * 64,
@@ -67,7 +75,9 @@ def test_just_under_and_just_over_the_tolerance_per_group_size(n, drop, passed):
     cur = baseline_with({"g": group(n, 0.9558 - drop)})
     r = gate.compare(base, cur)
     assert r["passed"] is passed
-    assert {x["status"] for x in r["rows"]} == ({"ok"} if passed else {"regressed"})
+    overall = {x["status"] for x in r["rows"] if x["group"] == "overall"}
+    assert overall == ({"ok"} if passed else {"regressed"})
+    assert all(x["status"] == "ok" for x in r["rows"] if x["group"] != "overall")
 
 
 def test_an_improvement_of_exactly_the_tolerance_is_ok_and_beyond_is_reported():
@@ -143,17 +153,6 @@ def test_an_unknown_baseline_schema_fails():
     assert not r["passed"] and "schema" in r["problems"][0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "product gap: compare() gates only the metrics and groups the baseline FILE lists. "
-        "A baseline whose 'metrics' (or 'groups') list was narrowed, by hand or by an old "
-        "writer, silently stops gating the rest, against ADR-038 ('a missing "
-        "config/group/metric ... fails'). Expected: a problem when the baseline's gated set "
-        "is narrower than GATED_METRICS / GATED_GROUPS."
-    ),
-)
 def test_a_baseline_that_gates_fewer_metrics_than_the_gate_is_stale():
     base = baseline_with(ci_groups())
     base["metrics"] = ["mrr"]
@@ -317,15 +316,6 @@ def test_write_baseline_round_trips_into_a_passing_compare(fake_gate):
     assert run(fake_gate, "--baseline", str(target)) == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=psycopg.OperationalError,
-    reason=(
-        "product bug: an unreachable database raises psycopg.OperationalError, which is "
-        "not an OSError, so cmd_eval_gate does not catch it: a traceback and exit 1, the "
-        "'regression' code, instead of the documented 2 (setup error, 'no DB')."
-    ),
-)
 def test_exit_2_when_the_database_is_unreachable(fake_gate, monkeypatch):
     path = fake_gate.write_baseline()
 
@@ -336,26 +326,10 @@ def test_exit_2_when_the_database_is_unreachable(fake_gate, monkeypatch):
     assert run(fake_gate, "--baseline", str(path)) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "product gap: the baseline is checked to be JSON before the expensive work "
-        "(d71858e), but not to be a baseline. Valid JSON of the wrong shape ([] or "
-        "null) passes the check, the gate ingests/embeds/evaluates for minutes, then "
-        "compare() crashes with AttributeError (exit 1). Expected: exit 2 up front."
-    ),
-)
 @pytest.mark.parametrize("content", ["[]", "null", '"ci"'])
-def test_a_baseline_that_is_json_but_not_an_object_is_refused_before_any_work(
-    fake_gate, content
-):
+def test_a_baseline_that_is_json_but_not_an_object_is_refused_before_any_work(fake_gate, content):
     path = Path(fake_gate.tmp) / "odd.json"
     path.write_text(content, encoding="utf-8")
-    code = None
-    try:
-        code = run(fake_gate, "--baseline", str(path))
-    except AttributeError:
-        pass  # today: crashes after the work; checked by the assertions below
+    code = run(fake_gate, "--baseline", str(path))
     assert fake_gate.touched == [], "the gate did the expensive work first"
     assert code == 2

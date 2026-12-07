@@ -14,8 +14,11 @@ the gate; the report says the baseline is out of date.
 
 The gate also fails when the baseline no longer describes what is being measured:
 a config whose hash changed, a config or group or metric missing on either side, or a
-different corpus (corpus_hash). Embedding hashes may differ across CPUs and are only
-reported. Baseline updates are explicit commits (`eval: update baseline`).
+different corpus (corpus_hash). The gated metrics and groups come from this module, not
+from the baseline file: a baseline that lists or holds fewer is stale and fails.
+`validate_baseline` checks the shape before the CLI does any work (exit 2).
+Embedding hashes may differ across CPUs and are only reported. Baseline updates are
+explicit commits (`eval: update baseline`).
 """
 
 from __future__ import annotations
@@ -79,13 +82,51 @@ def make_baseline(outcomes: Mapping[str, Any], subset: str = "ci") -> dict[str, 
     }
 
 
+def validate_baseline(baseline: Any) -> list[str]:
+    """Shape problems that make a baseline unusable; checked before any work (exit 2).
+    The gated set comes from code (GATED_METRICS x GATED_GROUPS): a baseline that lists
+    or holds fewer would silently gate less, so it is refused, not trusted."""
+    if not isinstance(baseline, dict):
+        return [f"baseline is {type(baseline).__name__}, not a JSON object"]
+    problems = []
+    if baseline.get("schema") != BASELINE_SCHEMA:
+        problems.append(f"baseline schema {baseline.get('schema')!r} != {BASELINE_SCHEMA}")
+    for key, required in (("metrics", GATED_METRICS), ("groups", GATED_GROUPS)):
+        listed = baseline.get(key)
+        if not isinstance(listed, list) or set(required) - set(listed):
+            missing = sorted(set(required) - set(listed if isinstance(listed, list) else []))
+            problems.append(f"baseline {key} do not cover the gate: missing {missing}")
+    configs = baseline.get("configs")
+    if not isinstance(configs, dict) or not configs:
+        return [*problems, "baseline has no configs"]
+    for stem, entry in configs.items():
+        groups = entry.get("groups") if isinstance(entry, dict) else None
+        if not isinstance(groups, dict) or not isinstance(entry.get("config_hash"), str):
+            problems.append(f"baseline config {stem!r} lacks config_hash or groups")
+            continue
+        for g in GATED_GROUPS:
+            vals = groups.get(g)
+            if not isinstance(vals, dict):
+                problems.append(f"baseline {stem}/{g}: group missing")
+                continue
+            for m in ("n", *GATED_METRICS):
+                if not isinstance(vals.get(m), int | float) or isinstance(vals.get(m), bool):
+                    problems.append(f"baseline {stem}/{g}/{m}: missing or not a number")
+    return problems
+
+
 def compare(baseline: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
-    """current: the same shape as a baseline (make_baseline of this run's outcomes)."""
+    """current: the same shape as a baseline (make_baseline of this run's outcomes).
+    Gates GATED_METRICS x GATED_GROUPS from code, whatever the baseline lists."""
     tol_cfg = baseline.get("tolerance", {})
     abs_min = float(tol_cfg.get("abs_min", ABS_MIN))
     questions = int(tol_cfg.get("questions", QUESTIONS))
     problems: list[str] = []
     rows: list[dict[str, Any]] = []
+    for key, required in (("metrics", GATED_METRICS), ("groups", GATED_GROUPS)):
+        missing = sorted(set(required) - set(baseline.get(key) or []))
+        if missing:
+            problems.append(f"baseline {key} do not cover the gate (stale): missing {missing}")
     if baseline.get("schema") != BASELINE_SCHEMA:
         problems.append(f"baseline schema {baseline.get('schema')} != {BASELINE_SCHEMA}")
     if baseline.get("corpus_hash") != current.get("corpus_hash"):
@@ -103,7 +144,7 @@ def compare(baseline: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str
                 f"{b['config_hash'][:12]}): update the baseline explicitly"
             )
             continue
-        for g in baseline.get("groups", GATED_GROUPS):
+        for g in GATED_GROUPS:
             bg, cg = b["groups"].get(g), c["groups"].get(g)
             if bg is None or cg is None:
                 problems.append(f"{stem}/{g}: group missing")
@@ -112,7 +153,7 @@ def compare(baseline: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str
                 problems.append(f"{stem}/{g}: n {cg['n']} != baseline {bg['n']}")
                 continue
             tol = tolerance(int(bg["n"]), abs_min, questions)
-            for m in baseline.get("metrics", GATED_METRICS):
+            for m in GATED_METRICS:
                 if m not in bg or m not in cg:
                     problems.append(f"{stem}/{g}/{m}: metric missing")
                     continue

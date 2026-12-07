@@ -274,7 +274,10 @@ def cmd_eval_summary(args: argparse.Namespace) -> int:
 
 
 def cmd_eval_gate(args: argparse.Namespace) -> int:
-    """Exit 0: pass; 1: regression or stale baseline; 2: setup error (no model, no DB)."""
+    """Exit 0: pass; 1: regression or stale baseline; 2: setup error (no model, no DB,
+    unreadable or malformed baseline)."""
+    import psycopg
+
     from rag_eval_ml.config import Settings
     from rag_eval_ml.embed import embed_corpus
     from rag_eval_ml.embedders.loader import load_embedder
@@ -298,6 +301,10 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         except (OSError, ValueError) as exc:
             print(f"cannot read baseline {baseline_path}: {type(exc).__name__}", file=sys.stderr)
             return 2
+        shape = gate.validate_baseline(baseline)
+        if shape:
+            print(f"unusable baseline {baseline_path}: {'; '.join(shape)}", file=sys.stderr)
+            return 2
     threads = _threads(args)
     try:
         with _connect(autocommit=False) as conn:
@@ -309,7 +316,8 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
         with _connect(autocommit=True) as conn:
             for stem, cfg in configs.items():
                 outcomes[stem] = run_retrieval_eval(conn, cfg, "ci", threads)
-    except (FileNotFoundError, OSError) as exc:
+    except (OSError, psycopg.Error) as exc:
+        # No model files, no database, a refused connection: setup, not a regression.
         print(f"gate setup failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     current = gate.make_baseline(outcomes)
