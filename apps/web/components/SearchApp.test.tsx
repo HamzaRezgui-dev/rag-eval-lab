@@ -134,6 +134,29 @@ describe('SearchApp', () => {
     expect(window.location.search).toBe(`?qid=${QID}&config=fts`);
   });
 
+  it('a deep link keeps its k in the URL and sends it (k 2 is offered)', async () => {
+    window.history.replaceState(null, '', `/?qid=${QID}&config=fts&k=2`);
+    const fetch = mockFetch((url) =>
+      url.pathname === `/api/questions/${QID}` ? json(questionDetail) : json(searchFts),
+    );
+    render(<SearchApp initialConfig="fts" initialK={2} />);
+    await screen.findByTestId('meta');
+    expect(bodyOf(fetch, 1).k).toBe(2);
+    expect(window.location.search).toBe(`?qid=${QID}&config=fts&k=2`);
+    const k = screen.getByRole('combobox', { name: 'k' }) as HTMLSelectElement;
+    expect(k.value).toBe('2');
+    expect([...k.options].map((o) => o.value)).toEqual(['1', '2', '5', '10', '20']);
+    await userEvent.setup().selectOptions(k, '5');
+    await waitFor(() => expect(bodyOf(fetch, 2).k).toBe(5));
+    expect(window.location.search).toBe(`?qid=${QID}&config=fts&k=5`);
+  });
+
+  it('a k outside the offered options (from a link) is still shown and used', () => {
+    render(<SearchApp initialK={7} />);
+    const k = screen.getByRole('combobox', { name: 'k' }) as HTMLSelectElement;
+    expect(k.value).toBe('7');
+  });
+
   it('changing the config re-runs the current question', async () => {
     const fetch = mockFetch((_url, init) => {
       const cfg = JSON.parse(String(init?.body)).config;

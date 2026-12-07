@@ -5,6 +5,7 @@ import {
   parseEvalPage,
   parseResultsPage,
   parseSearchPage,
+  searchPageQuery,
   resultsPageQuery,
 } from './params';
 
@@ -12,13 +13,26 @@ const A = '0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d';
 const B = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 
 describe('page params', () => {
-  it('search: dense by default, only live configs and offered k', () => {
+  it('search: dense by default, only live configs, any k the api accepts', () => {
     expect(parseSearchPage({})).toEqual({ config: 'dense', k: 10 });
     expect(parseSearchPage({ config: 'fts', k: '20' })).toEqual({ config: 'fts', k: 20 });
-    expect(parseSearchPage({ config: 'hybrid_rerank', k: '7' })).toEqual({
+    expect(parseSearchPage({ config: 'hybrid_rerank', k: '21' })).toEqual({
       config: 'dense',
       k: 10,
     });
+    // Any k the api accepts (1..20), e.g. from a failure-explorer link at k 2.
+    expect(parseSearchPage({ k: '2' }).k).toBe(2);
+    expect(parseSearchPage({ k: '7' }).k).toBe(7);
+    expect(parseSearchPage({ k: '0' }).k).toBe(10);
+  });
+
+  it('search URLs keep qid, config and k (defaults left out) and round-trip', () => {
+    const qid = '5adde3a45542997545bbbdc2';
+    expect(searchPageQuery(qid, 'fts', 5)).toBe(`qid=${qid}&config=fts&k=5`);
+    expect(searchPageQuery(qid, 'dense', 10)).toBe(`qid=${qid}`);
+    expect(searchPageQuery(null, 'dense', 2)).toBe('k=2');
+    const sp = Object.fromEntries(new URLSearchParams(searchPageQuery(qid, 'hybrid', 1)));
+    expect(parseSearchPage(sp)).toEqual({ config: 'hybrid', k: 1 });
   });
 
   it('eval: dev2000 and both_hit@10 by default, unknown values fall back', () => {

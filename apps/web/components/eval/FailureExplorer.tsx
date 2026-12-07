@@ -16,7 +16,7 @@ import {
 import {
   CUTOFF_KS,
   DEFAULT_CONFIG,
-  SEARCH_KS,
+  searchPageQuery,
   resultsPageQuery,
   type ResultsFilters,
 } from '@/lib/params';
@@ -191,13 +191,9 @@ export function FailureExplorer({ runId, initial }: { runId: string; initial: Re
   const depth = typeof runData?.metrics.depth === 'number' ? runData.metrics.depth : null;
   const live = runData ? liveSearchConfig(runData) : null;
   const scoreLabel = runData ? scoreKind(runData.config) : 'Score';
-  const searchHref = (qid: string) => {
-    const qs = new URLSearchParams({ qid });
-    const cfg = live ?? DEFAULT_CONFIG;
-    if (cfg !== DEFAULT_CONFIG) qs.set('config', cfg);
-    if (SEARCH_KS.includes(filters.k) && filters.k !== 10) qs.set('k', String(filters.k));
-    return `/?${qs.toString()}`;
-  };
+  // Any k in 1..20 is carried over, so the search page shows the same gold status.
+  const searchHref = (qid: string) =>
+    `/?${searchPageQuery(qid, live ?? DEFAULT_CONFIG, filters.k)}`;
   const totalPages =
     results.status === 'ready'
       ? Math.max(1, Math.ceil(results.data.total / results.data.pageSize))

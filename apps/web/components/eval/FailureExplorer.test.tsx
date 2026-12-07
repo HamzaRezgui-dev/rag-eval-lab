@@ -92,6 +92,15 @@ describe('FailureExplorer', () => {
     );
   });
 
+  it.each([1, 2, 7, 20])('carries k %i into the search link', async (k) => {
+    mockFetch((url) =>
+      url.pathname.endsWith('/results') ? json({ ...resultsPage, k }) : json(runDenseDetail),
+    );
+    render(<FailureExplorer runId={RUN_DENSE} initial={{ ...DEFAULT_RESULTS_FILTERS, k }} />);
+    const [first] = await screen.findAllByTestId('open-in-search');
+    expect(first.getAttribute('href')).toBe(`/?qid=${QID}&k=${k}`);
+  });
+
   it('filters by type, missed and k, resetting to page 1 and updating the URL', async () => {
     const fetch = api();
     render(<FailureExplorer runId={RUN_DENSE} initial={{ ...DEFAULT_RESULTS_FILTERS, page: 2 }} />);

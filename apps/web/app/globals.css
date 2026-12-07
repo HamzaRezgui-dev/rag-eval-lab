@@ -339,6 +339,9 @@ button.link {
   margin: 0;
 }
 .table-wrap {
+  /* Positioned, so absolutely positioned .sr-only text inside a table (header labels)
+     is clipped by this scroll region instead of widening the page (e2e, 390 px). */
+  position: relative;
   overflow-x: auto;
   background: var(--card);
   border: 1px solid var(--border);

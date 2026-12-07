@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, isAbort } from '@/lib/api';
 import { scoreKind } from '@/lib/metrics';
-import { DEFAULT_CONFIG, QUESTION_ID, SEARCH_KS } from '@/lib/params';
+import { DEFAULT_CONFIG, DEFAULT_K, QUESTION_ID, SEARCH_KS, searchPageQuery } from '@/lib/params';
 import type { LiveConfig, QuestionDetail, SearchResponse } from '@/lib/types';
 import { ErrorNotice } from './ErrorNotice';
 import { Passage } from './Passage';
@@ -11,13 +11,10 @@ import { Timings } from './Timings';
 
 type TypeFilter = '' | 'bridge' | 'comparison';
 
-/** Shareable links carry a HotpotQA question id and the config, never free text (PRIV-2). */
-function syncUrl(id: string | null, config: LiveConfig) {
+/** Shareable links: question id, config and k only, never free text (PRIV-2). */
+function syncUrl(id: string | null, config: LiveConfig, k: number) {
   const url = new URL(window.location.href);
-  const qs = new URLSearchParams();
-  if (id) qs.set('qid', id);
-  if (config !== DEFAULT_CONFIG) qs.set('config', config);
-  url.search = qs.toString();
+  url.search = searchPageQuery(id, config, k);
   window.history.replaceState(null, '', url);
 }
 
@@ -36,7 +33,7 @@ interface Props {
   initialK?: number;
 }
 
-export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = 10 }: Props) {
+export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K }: Props) {
   const [question, setQuestion] = useState('');
   const [config, setConfig] = useState<LiveConfig>(initialConfig);
   const [k, setK] = useState(initialK);
@@ -81,7 +78,7 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = 10 }: Pro
   async function applyQuestion(detail: QuestionDetail, cfg = config) {
     setPicked(detail);
     setQuestion(detail.text);
-    syncUrl(detail.id, cfg);
+    syncUrl(detail.id, cfg, k);
     await runSearch(detail.text, detail.id, cfg);
   }
 
@@ -106,18 +103,19 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = 10 }: Pro
 
   function onQuestionChange(value: string) {
     setQuestion(value);
-    if (picked && value !== picked.text) syncUrl(null, config);
+    if (picked && value !== picked.text) syncUrl(null, config, k);
   }
 
   function onConfigChange(value: LiveConfig) {
     setConfig(value);
-    syncUrl(pickedMatches ? picked.id : null, value);
+    syncUrl(pickedMatches ? picked.id : null, value, k);
     // Re-run the current search so configs can be compared on the same question.
     if (response && last.current) void runSearch(last.current.text, last.current.questionId, value);
   }
 
   function onKChange(value: number) {
     setK(value);
+    syncUrl(pickedMatches ? picked.id : null, config, value);
     if (response && last.current) {
       void runSearch(last.current.text, last.current.questionId, config, value);
     }
@@ -187,11 +185,13 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = 10 }: Pro
           <label>
             k
             <select value={k} onChange={(e) => onKChange(Number(e.target.value))} data-testid="k">
-              {SEARCH_KS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
+              {(SEARCH_KS.includes(k) ? SEARCH_KS : [...SEARCH_KS, k].sort((x, y) => x - y)).map(
+                (n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ),
+              )}
             </select>
           </label>
           <button

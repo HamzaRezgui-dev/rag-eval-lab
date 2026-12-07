@@ -18,7 +18,10 @@ export const QUESTION_ID = /^[0-9a-f]{24}$/;
 export const LIVE_CONFIGS: LiveConfig[] = ['dense', 'hybrid', 'fts'];
 /** Default live config: dense:bge beats hybrid (RRF) on the stored dev2000 runs (ADR-009 amendment). */
 export const DEFAULT_CONFIG: LiveConfig = 'dense';
-export const SEARCH_KS = [5, 10, 20];
+/** k options offered by the search page; any k in 1..20 (api SearchDto bounds) is accepted
+ * from a link, e.g. from the failure explorer, and added to the options. */
+export const SEARCH_KS = [1, 2, 5, 10, 20];
+export const DEFAULT_K = 10;
 export const SUBSETS: Subset[] = ['dev2000', 'full', 'ci'];
 export const DEFAULT_SUBSET: Subset = 'dev2000';
 export const CUTOFF_KS = [1, 2, 5, 10, 20];
@@ -31,11 +34,20 @@ function intIn(v: string | undefined, min: number, max: number, dflt: number): n
 
 export function parseSearchPage(sp: RawParams): { config: LiveConfig; k: number } {
   const config = one(sp.config);
-  const k = Number(one(sp.k));
   return {
     config: LIVE_CONFIGS.includes(config as LiveConfig) ? (config as LiveConfig) : DEFAULT_CONFIG,
-    k: SEARCH_KS.includes(k) ? k : 10,
+    k: intIn(one(sp.k), 1, 20, DEFAULT_K),
   };
+}
+
+/** Query string of a search page URL, the inverse of parseSearchPage plus the question id.
+ * Defaults (dense, k 10) are left out; free text never goes in (PRIV-2). */
+export function searchPageQuery(qid: string | null, config: LiveConfig, k: number): string {
+  const qs = new URLSearchParams();
+  if (qid) qs.set('qid', qid);
+  if (config !== DEFAULT_CONFIG) qs.set('config', config);
+  if (k !== DEFAULT_K) qs.set('k', String(k));
+  return qs.toString();
 }
 
 export function parseEvalPage(sp: RawParams): { subset: Subset; metric: string } {

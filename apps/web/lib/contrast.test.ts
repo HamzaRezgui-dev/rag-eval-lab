@@ -56,3 +56,13 @@ describe('color contrast (WCAG AA, 4.5:1 for text)', () => {
     expect(contrast(vars[fg], vars[bg])).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('scroll regions contain their visually hidden text', () => {
+  // .sr-only is position: absolute; inside a table it must be clipped by the nearest
+  // scroll region, which therefore has to be positioned (e2e found a 768 px page at 390).
+  it('.table-wrap is positioned and scrolls', () => {
+    const rule = /\.table-wrap\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/position:\s*relative/);
+    expect(rule).toMatch(/overflow-x:\s*auto/);
+  });
+});
