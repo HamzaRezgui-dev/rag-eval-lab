@@ -145,10 +145,6 @@ test('open a missed question (fts, missed both, k 5) in the search page', async 
 });
 
 test('a missed question opened at k 2 shows the same gold status in the search page', async ({ page, request }) => {
-  // Known defect (reported): the search page offers k 5/10/20 only, so the explorer's link
-  // drops k 1 and 2 (FailureExplorer.tsx searchHref) and the search page shows the top 10:
-  // a gold paragraph the card lists as "outside the top 2" shows up as found.
-  test.fail(true, 'search page cannot show k < 5: FailureExplorer.tsx searchHref drops k');
   const stored = await missedItems(request, dense.id, 'one', 2);
   const item = stored.items.find((i) => i.gold.every((g) => g.rank !== null && g.rank <= 10));
   expect(item, 'a question missed at 2 but found at 10').toBeDefined();
@@ -207,10 +203,6 @@ test.describe('390 px wide (phone)', () => {
   });
 
   test('the Eval lab table scrolls inside its region, not the page', async ({ page }) => {
-    // Known defect (reported): the visually hidden "Details" header (.sr-only, position:
-    // absolute) of the runs table's last column escapes the overflow-x region, because
-    // .table-wrap is not a positioned element. The page scrolls sideways to 768 px at 390.
-    test.fail(true, '.sr-only escapes .table-wrap: apps/web/app/globals.css .table-wrap needs position: relative');
     await page.goto(`/eval?subset=${SUBSET}`);
     await expect(page.getByTestId('run-row')).toHaveCount(runs.length);
     await expect(page.getByRole('region', { name: /Latest complete run per config/ })).toHaveAttribute('tabindex', '0');

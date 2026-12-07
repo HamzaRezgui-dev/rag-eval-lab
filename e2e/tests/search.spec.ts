@@ -62,10 +62,6 @@ test('deep link with qid, config and k loads that question with those settings',
 });
 
 test('a deep link keeps its k in the address bar, so it can be shared again', async ({ page }) => {
-  // Known defect (reported in the M3 e2e review): SearchApp's syncUrl() writes only qid and
-  // config, so loading /?qid=..&k=5 rewrites the URL without k (and picking another k never
-  // adds it). The link the failure explorer builds at k 5 loses its k once opened.
-  test.fail(true, 'syncUrl drops k: apps/web/components/SearchApp.tsx syncUrl()');
   await page.goto(`/?qid=${QID}&config=fts&k=5`);
   await expect(page.getByTestId('result')).toHaveCount(5);
   await expect(page).toHaveURL(new RegExp(`\\?qid=${QID}&config=fts&k=5$`), { timeout: 2_000 });
