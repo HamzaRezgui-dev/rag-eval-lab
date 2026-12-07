@@ -16,6 +16,34 @@ test('internal and unknown paths are 404, other methods 405', async ({ request }
   }
 });
 
+test('GET outside the allowlist: unknown paths 404, out-of-bounds queries 400', async ({ request }) => {
+  const uuid = '00000000-0000-4000-8000-000000000000';
+  for (const path of [
+    '/api/internal/answer',
+    '/api/runs/not-a-uuid',
+    `/api/runs/${uuid}/results/extra`,
+    '/api/questions/%2e%2e%2finternal',
+    '/api/ask',
+  ]) {
+    const res = await request.get(path);
+    expect(res.status(), path).toBe(404);
+    expect(await res.json(), path).toEqual({ code: 'not_found', message: 'Not found.' });
+  }
+  for (const path of [
+    '/api/runs/latest?subset=prod',
+    '/api/runs/compare?ids=a,b',
+    `/api/runs/compare?ids=${uuid}`,
+    `/api/runs/${uuid}/results?k=21`,
+    `/api/runs/${uuid}/results?pageSize=51`,
+    `/api/runs/${uuid}/results?k=5&k=6`,
+    '/api/runs?debug=1',
+  ]) {
+    const res = await request.get(path);
+    expect(res.status(), path).toBe(400);
+    expect(await res.json(), path).toEqual({ code: 'invalid_request', message: 'Request validation failed.' });
+  }
+});
+
 test('text/plain is 415 and a foreign Origin is 403, with fixed bodies', async ({ request }) => {
   const plain = await request.post('/api/search', {
     headers: { 'content-type': 'text/plain' },
