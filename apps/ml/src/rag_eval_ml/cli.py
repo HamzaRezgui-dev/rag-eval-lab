@@ -14,6 +14,8 @@ eval retrieval --config NAME --subset S
 eval ann --embedder E --subset S --ef 40,100,200
                                        HNSW vs exact overlap per ef_search
 eval summary --subset S                Markdown table of the latest run per config
+eval compare-runs --a ID --b ID        per-question better/worse/tie counts and the exact
+                                       sign test between two stored runs
 eval gate --baseline eval/baselines/ci.json [--write-baseline]
                                        ci regression gate: ingest + embed the ci fixture,
                                        run fts, dense:bge and hybrid with exact search,
@@ -358,6 +360,32 @@ def cmd_eval_gate(args: argparse.Namespace) -> int:
     return 0 if result["passed"] else 1
 
 
+def cmd_eval_compare_runs(args: argparse.Namespace) -> int:
+    from rag_eval_ml.eval.paired import CompareError, compare_md, compare_runs
+
+    metrics = args.metrics.split(",") if args.metrics else None
+    with _connect(autocommit=True) as conn:
+        try:
+            result = (
+                compare_runs(conn, args.a, args.b, metrics)
+                if metrics
+                else compare_runs(conn, args.a, args.b)
+            )
+        except CompareError as exc:
+            print(f"cannot compare: {exc}", file=sys.stderr)
+            return 2
+    name = args.report_name or f"compare-{args.a[:8]}-{args.b[:8]}"
+    subset = result["a"]["subset"]
+    if args.report_dir or os.environ.get("REPORT_DIR"):
+        _write_report(args, f"{subset}/{name}.md", compare_md(result))
+        _write_report(
+            args, f"{subset}/{name}.json", json.dumps(result, indent=2, sort_keys=True) + "\n"
+        )
+    else:
+        print(compare_md(result))
+    return 0
+
+
 DB_SIZES_SQL = """
 SELECT c.relname, c.relkind, pg_relation_size(c.oid), pg_total_relation_size(c.oid)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -475,6 +503,14 @@ def build_parser() -> argparse.ArgumentParser:
     evs.add_argument("--sample", type=int, default=0, help="runs made with --sample N")
     evs.add_argument("--report-dir", default=None)
     evs.set_defaults(func=cmd_eval_summary)
+
+    evc = evsub.add_parser("compare-runs", help="paired per-question comparison, sign test")
+    evc.add_argument("--a", required=True, help="run id of the reference (A)")
+    evc.add_argument("--b", required=True, help="run id compared with it (B)")
+    evc.add_argument("--metrics", default=None, help="comma-separated, default: the usual set")
+    evc.add_argument("--report-dir", default=None)
+    evc.add_argument("--report-name", default=None)
+    evc.set_defaults(func=cmd_eval_compare_runs)
 
     evg = evsub.add_parser("gate", help="ci regression gate against a baseline")
     evg.add_argument("--baseline", required=True, help="eval/baselines/ci.json")

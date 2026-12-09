@@ -299,3 +299,21 @@ def test_a_fixed_sample_is_stratified_reproducible_and_labeled(embedded):
 
     assert max_metric_diff(a.metrics, b.metrics) == 0.0
     assert [p["id"] for p in b.same_key_runs] == [a.run_id]
+
+
+def test_compare_runs_pairs_every_question_and_counts_add_up(runs):
+    from rag_eval_ml.eval.paired import CompareError, compare_runs
+
+    with ops_vec_conn(autocommit=True) as conn:
+        out = compare_runs(conn, runs["fts"].run_id, runs["hybrid"].run_id)
+        assert out["n_paired"] == 100
+        for group, n in (("overall", 100), ("bridge", 80), ("comparison", 20)):
+            for c in out["groups"][group].values():
+                assert c["n"] == n == c["b_better"] + c["a_better"] + c["ties"]
+        mrr = out["groups"]["overall"]["mrr"]
+        assert mrr["mean_a"] == pytest.approx(runs["fts"].metrics["overall"]["mrr"])
+        assert mrr["mean_b"] == pytest.approx(runs["hybrid"].metrics["overall"]["mrr"])
+        same = compare_runs(conn, runs["fts"].run_id, runs["fts"].run_id)
+        assert all(c["ties"] == c["n"] for c in same["groups"]["overall"].values())
+        with pytest.raises(CompareError):
+            compare_runs(conn, runs["fts"].run_id, "00000000-0000-0000-0000-000000000000")

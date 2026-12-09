@@ -43,7 +43,9 @@ def run_report(outcome: RunOutcome) -> str:
     r = outcome.record
     m = outcome.metrics
     lines = [
-        f"# Retrieval run `{outcome.config.name}` on `{outcome.subset}`",
+        f"# Retrieval run `{outcome.config.name}` "
+        f"({mode_label(outcome.config.search_mode, outcome.config.canonical())}) "
+        f"on `{outcome.subset}`",
         "",
         f"- run id: `{outcome.run_id}`",
         f"- config: `{r['config_name']}` ({outcome.config.description})",
@@ -180,6 +182,22 @@ FROM eval_run WHERE subset = %(subset)s AND kind = 'retrieval'
 """
 
 
+def mode_label(search_mode: str, config: dict[str, Any]) -> str:
+    """What tells two runs of the same config name apart in a table: the search mode, the
+    HNSW ef_search, and for hybrid the RRF parameters and the rerank depth. Two configs
+    share a name on purpose (hybrid exact/hnsw, hybrid_rerank top 10/20): the name is
+    what the dashboard groups by, the config hash is what makes them different."""
+    parts = [search_mode]
+    if config.get("ef_search"):
+        parts.append(f"ef={config['ef_search']}")
+    if config.get("rrf_k"):
+        parts.append(f"rrf k={config['rrf_k']} cand={config.get('candidates')}")
+    rerank = config.get("rerank")
+    if rerank:
+        parts.append(f"rerank top {rerank.get('top_n')}")
+    return ", ".join(parts)
+
+
 def summary_md(conn: Connection, subset: str, ks: Sequence[int] = (1, 2, 5, 10, 20)) -> str:
     runs = conn.execute(SUMMARY_SQL, {"subset": subset}).fetchall()
     running, failed = conn.execute(UNFINISHED_SQL, {"subset": subset}).fetchone()
@@ -213,7 +231,7 @@ def summary_md(conn: Connection, subset: str, ks: Sequence[int] = (1, 2, 5, 10, 
         ]
         for r in runs:
             m = r[4].get(group, {})
-            mode = r[2] + (f" ef={r[3].get('ef_search')}" if r[3].get("ef_search") else "")
+            mode = mode_label(r[2], r[3])
             lines.append(
                 f"| {r[1]} | {mode} | {m.get('n', '')} | "
                 + " | ".join(_fmt(m.get(c, "")) for c in cols)
@@ -228,7 +246,8 @@ def summary_md(conn: Connection, subset: str, ks: Sequence[int] = (1, 2, 5, 10, 
     ]
     for r in runs:
         lines.append(
-            f"| {r[1]} | {r[2]} | `{r[0]}` | {r[5]:%Y-%m-%d %H:%M} | `{r[6][:12]}` | "
+            f"| {r[1]} | {mode_label(r[2], r[3])} | `{r[0]}` | "
+            f"{r[5]:%Y-%m-%d %H:%M} | `{r[6][:12]}` | "
             f"{'yes' if r[10] else 'offline only'} | {r[4]['latency_ms']['p50']} | "
             f"{r[4]['ranx_check']['status']} |"
         )
