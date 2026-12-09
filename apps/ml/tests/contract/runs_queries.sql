@@ -90,6 +90,7 @@ ORDER BY g.ord, m.key;
 -- $1 run id, $2 qtype (bridge|comparison|NULL), $3 missed (one|both|NULL),
 -- $4 k (the cutoff that defines "missed", 1..20), $5 limit, $6 offset.
 -- missed = both: no gold paragraph in the top k; one: some but not all gold in the top k.
+-- A question without gold paragraphs is never "missed" (nothing to find).
 -- n_found: gold paragraphs within the top k. Ordered by question id (stable pages).
 SELECT q.external_id AS question_id, q.text AS question, q.qtype, q.answer,
        er.gold_chunk_ids, er.gold_ranks,
@@ -109,7 +110,7 @@ CROSS JOIN LATERAL (
 WHERE er.run_id = $1::uuid
   AND ($2::text IS NULL OR q.qtype = $2::text)
   AND ($3::text IS NULL
-       OR ($3::text = 'both' AND f.n_found = 0)
+       OR ($3::text = 'both' AND f.n_found = 0 AND cardinality(er.gold_ranks) > 0)
        OR ($3::text = 'one' AND f.n_found > 0 AND f.n_found < cardinality(er.gold_ranks)))
 ORDER BY q.id
 LIMIT $5::int OFFSET $6::int;
@@ -125,18 +126,21 @@ CROSS JOIN LATERAL (
 WHERE er.run_id = $1::uuid
   AND ($2::text IS NULL OR q.qtype = $2::text)
   AND ($3::text IS NULL
-       OR ($3::text = 'both' AND f.n_found = 0)
+       OR ($3::text = 'both' AND f.n_found = 0 AND cardinality(er.gold_ranks) > 0)
        OR ($3::text = 'one' AND f.n_found > 0 AND f.n_found < cardinality(er.gold_ranks)));
 
 -- name: missed_summary
 -- Header of the failure explorer: per question type, how many questions found both,
--- one or none of their gold paragraphs in the top k. $1 run id, $2 k.
+-- one or none of their gold paragraphs in the top k. $1 run id, $2 k. A question without
+-- gold (possible only in the ci fixture tests) is in n but in none of the three counts.
 SELECT q.qtype,
        count(*)::int AS n,
-       count(*) FILTER (WHERE f.n_found = cardinality(er.gold_ranks))::int AS found_all,
+       count(*) FILTER (WHERE f.n_found = cardinality(er.gold_ranks)
+                          AND cardinality(er.gold_ranks) > 0)::int AS found_all,
        count(*) FILTER (WHERE f.n_found > 0 AND f.n_found < cardinality(er.gold_ranks))::int
          AS missed_one,
-       count(*) FILTER (WHERE f.n_found = 0)::int AS missed_both
+       count(*) FILTER (WHERE f.n_found = 0 AND cardinality(er.gold_ranks) > 0)::int
+         AS missed_both
 FROM eval_result er
 JOIN question q ON q.id = er.question_id
 CROSS JOIN LATERAL (

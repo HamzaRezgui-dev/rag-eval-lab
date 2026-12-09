@@ -317,3 +317,32 @@ def test_compare_runs_pairs_every_question_and_counts_add_up(runs):
         assert all(c["ties"] == c["n"] for c in same["groups"]["overall"].values())
         with pytest.raises(CompareError):
             compare_runs(conn, runs["fts"].run_id, "00000000-0000-0000-0000-000000000000")
+
+
+def test_a_question_without_gold_is_never_found_all_nor_missed(runs):
+    """Zero gold paragraphs (possible in the ci fixture tests, ingest lost them): n_found 0
+    and cardinality 0 used to count it as both found_all and missed_both."""
+    with ops_vec_conn(autocommit=False) as conn, conn.transaction(force_rollback=True):
+        src = runs["fts"].run_id
+        run_id = conn.execute(
+            "INSERT INTO eval_run (kind, config_name, config, config_hash, corpus_id, "
+            "corpus_hash, corpus_size, subset, n_questions, code_version, search_mode, "
+            "run_key, live_available, status) SELECT kind, 'zero-gold', config, config_hash, "
+            "corpus_id, corpus_hash, corpus_size, subset, 1, code_version, search_mode, "
+            "run_key, live_available, 'complete' FROM eval_run WHERE id = %s RETURNING id",
+            (src,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO eval_result (run_id, question_id, ranked_chunk_ids, scores, "
+            "gold_chunk_ids, gold_ranks, metrics) SELECT %s, question_id, ranked_chunk_ids, "
+            "scores, '{}', '{}', metrics FROM eval_result WHERE run_id = %s LIMIT 1",
+            (run_id, src),
+        )
+        summary = run_sql(conn, "missed_summary", run_id, 10)
+        assert len(summary) == 1
+        assert (summary[0]["n"], summary[0]["found_all"]) == (1, 0)
+        assert (summary[0]["missed_one"], summary[0]["missed_both"]) == (0, 0)
+        for missed in ("one", "both"):
+            assert run_sql(conn, "run_results", run_id, None, missed, 10, 50, 0) == []
+            assert run_sql(conn, "count_run_results", run_id, None, missed, 10)[0]["total"] == 0
+        assert len(run_sql(conn, "run_results", run_id, None, None, 10, 50, 0)) == 1
