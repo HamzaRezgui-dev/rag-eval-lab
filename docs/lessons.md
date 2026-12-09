@@ -692,3 +692,20 @@ and settings (threads, context size, k).
   1c81bed (with that fix): Playwright 32 passed, 0 failed; the three eval runs took 93 s.
 - Lesson: suites that share a database share their leftovers. Order them so the suite
   that leaves data behind runs last, or give it its own database.
+
+### 2026-12-09: the M3 review's fixes, and what each one guards against
+- Milestone: M3 (review)
+- A file could weaken a check that lives in code: the gate read `abs_min`/`questions` from
+  the baseline, so `abs_min: 1.0` would have passed any collapse. Now only code sets the
+  rule and a different value in the file is refused (ADR-038 amendment).
+- "Retry later" for a misconfiguration: two ready corpora with no `SERVE_SUBSET` answered
+  503 + Retry-After. It is permanent now (422 `config_unavailable`), with the full state
+  table shared by ml and the api in `served_corpus_cases.json` (ADR-036 amendment).
+- Two statements, two snapshots: the corpus lookup and the search ran as separate
+  autocommit statements; a re-ingest between them gave an empty 200. One REPEATABLE READ,
+  READ ONLY transaction per request fixes it; dense's `SET LOCAL` block became a savepoint
+  that is rolled back after the query, so its planner guard cannot leak into the text
+  and gold lookups. A test deletes and re-ingests the served corpus mid-request.
+- Claims need an artifact: the sign-test counts in ADR-039 were computed by hand from a
+  database that was later deleted. `ml eval compare-runs` now computes them from stored
+  rows, and its JSON is committed next to the runs it compares.

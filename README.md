@@ -61,9 +61,11 @@ How every number is kept honest:
 ### Run the M2 batch path
 
 ```sh
-# one-time downloads into the `models` volume: dataset Parquet, bge, granite, generator
-# tokenizer, each checked against a pinned commit SHA and sha256 (no DB credentials here)
-docker compose --profile tools run --rm fetch
+# one-time downloads into the `models` volume, each checked against a pinned commit SHA
+# and sha256 (no DB credentials here). `fetch` alone (= --what all) is about 1.0 GB: dataset
+# Parquet 27 MB, bge 268 MB, granite 99 MB, generator tokenizer 7 MB and, since M3, the
+# reranker 602 MB. Serving only needs `--what bge`; the batch path below needs no reranker.
+docker compose --profile tools run --rm fetch --what dataset bge granite gen-tokenizer
 export CODE_VERSION=$(git describe --always --dirty --abbrev=40) CLI_UID=$(id -u) CLI_GID=$(id -g)
 docker compose --profile tools build ml-cli
 docker compose --profile tools run --rm --no-deps ml-cli ingest --subset dev2000
@@ -88,8 +90,9 @@ one eval run 30 s (HNSW) to 4.5 min (FTS); see `docs/lessons.md` for the spread.
   Their parameters are read from the evaluated config files, so the live ranking is the
   measured one. It serves an explicitly chosen corpus (`SERVE_SUBSET`) and is not ready
   until the model, the database and the corpus are.
-  Measured with a 512 MB limit, no swap, one core: peak RSS 297 MiB, 0 OOM kills under
-  burst load; dense p50 18 ms per query (embedding 12.5 ms), fts 100 ms, hybrid 120 ms
+  Measured with a 512 MB limit, no swap, one core: peak RSS 297 MiB; the container's
+  cgroup peak of 474 MiB includes about 209 MiB of reclaimable page cache (the model file
+  read for its sha256 check; anon memory 247 MiB); 0 OOM kills under burst load; dense p50 18 ms per query (embedding 12.5 ms), fts 100 ms, hybrid 120 ms
   ([`serve-memory.json`](eval/reports/dev2000/serve-memory.json)).
 - **Hybrid is worse than dense here.** On all of dev2000, RRF over Postgres FTS and
   dense:bge gives both_hit@10 0.581 vs 0.731 for dense alone, MRR 0.682 vs 0.921: the
@@ -113,7 +116,7 @@ one eval run 30 s (HNSW) to 4.5 min (FTS); see `docs/lessons.md` for the spread.
 docker compose --profile tools run --rm fetch --what bge
 # regression gate on the ci fixture (fresh database)
 docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /app/eval/baselines/ci.json
-# rerank sweep on the fixed 500-question sample (reranker files: fetch --what reranker)
+# rerank sweep on the fixed 500-question sample (reranker files, 602 MB: fetch --what reranker)
 docker compose --profile tools run --rm --no-deps ml-cli eval retrieval --config hybrid-rerank-n20 --subset dev2000 --sample 500
 ```
 

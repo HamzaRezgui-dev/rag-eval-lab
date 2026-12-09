@@ -802,6 +802,14 @@ Numbers marked "est." are estimates, not measurements.
   is a 503 `corpus_unavailable` with Retry-After 5. Compose passes one `SERVE_SUBSET`
   variable to both ml and api, so they cannot diverge; an unknown value stops the api at
   startup, as it stops ml. Runs are read by run id and need no corpus choice.
+- Amendment (2026-12-09, M3 review): `ambiguous` (two or more ready corpora and no
+  `SERVE_SUBSET`) is an operator misconfiguration, so it is permanent: ml-serve answers
+  422 `config_unavailable` without Retry-After for every config, and `/health` is degraded
+  with `corpus_ambiguous`. `none` (no ready corpus, e.g. during an ingest) stays a
+  retryable 503 `not_ready`. The full state -> answer table is shared with the api in
+  `apps/ml/tests/contract/served_corpus_cases.json` (`answers`). Each /retrieve now runs
+  in one REPEATABLE READ, READ ONLY transaction, so a corpus replaced between the lookup
+  and the search cannot produce an empty 200.
 - Revisit when: several corpora must be searchable at once (then option 3, re-measured).
 
 ## ADR-037: Live dense/hybrid parameters come from the evaluated config files
@@ -814,8 +822,9 @@ Numbers marked "est." are estimates, not measurements.
   and reports their config hashes in `/health` (`configs`).
 - Decision: Option 2. Served = evaluated, checkable by config hash against `eval_run`.
 - Consequences: changing a live parameter means changing a config file, which changes its
-  hash and requires a new eval run. The only request-time override is `candidates` for
-  hybrid (bounded 1..100 and >= k), kept for the plan's `/retrieve` contract.
+  hash and requires a new eval run. There is no request-time override: the `candidates`
+  field the plan's `/retrieve` contract listed was removed in the M3 review (a request
+  carrying it gets the fixed 422 `invalid_request`; the api never sent it).
 - Model files: in the dev/CI compose the bge files reach ml-serve through the `models`
   volume, mounted read-only (filled by `fetch`, the only service with egress). Baking
   them into the production image (ADR-025) stays an M5 build step.
@@ -854,6 +863,10 @@ Numbers marked "est." are estimates, not measurements.
   every gated config/group/metric present and numeric) is validated before any work, and
   an unreadable or malformed baseline, a missing model file or an unreachable database
   (any `psycopg.Error`) exits 2 (setup error), never 1 (regression).
+- Amendment (2026-12-09, M3 review): the tolerance is code too. `compare()` always uses
+  `ABS_MIN` / `QUESTIONS`; a baseline whose `tolerance` block says anything else (looser,
+  stricter or missing) is refused up front (exit 2) and fails `compare()`, so editing the
+  file cannot switch the gate off.
 
 ## M3 api implementation notes (backend-dev; small choices, no ADR needed)
 - `/api/runs*` SQL has one source: `apps/ml/tests/contract/runs_queries.sql`, which ml's

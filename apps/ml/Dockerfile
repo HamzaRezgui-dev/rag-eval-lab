@@ -65,6 +65,8 @@ ENV CODE_VERSION=${CODE_VERSION}
 # Test image: same runtime plus pytest/ruff and the tests. Never deployed.
 FROM runtime AS test
 COPY --from=test-deps /opt/venv /opt/venv
+# The committed gate baseline, so test-ml runs the baseline tests instead of skipping them.
+COPY --from=eval baselines /app/eval/baselines
 COPY pyproject.toml /app/pyproject.toml
 COPY tests /app/tests
 COPY scripts /app/scripts
