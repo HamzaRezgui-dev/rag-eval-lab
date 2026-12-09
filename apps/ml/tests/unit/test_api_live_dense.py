@@ -1,6 +1,6 @@
 """M3 ml-serve behavior around the query model and the served corpus: health stays 503
 until the model is loaded, dense/hybrid answer 503 `not_ready` meanwhile, a failed load
-never takes fts down, and the config/candidates/timings reach the retriever and back."""
+never takes fts down, and the config and timings reach the retriever and back."""
 
 import threading
 import time
@@ -137,27 +137,26 @@ def test_each_live_config_reaches_the_retriever_with_its_timings(ready, config, 
     assert fake.calls[-1] == (config, 5, None)
 
 
-def test_candidates_reach_hybrid_only(ready):
-    c, fake = ready
-    c.post("/retrieve", json={"query": "q", "config": "hybrid", "k": 5, "candidates": 30})
-    assert fake.calls[-1] == ("hybrid", 5, 30)
-    c.post("/retrieve", json={"query": "q", "config": "dense", "k": 5, "candidates": 30})
-    assert fake.calls[-1] == ("dense", 5, None)
-
-
-def test_candidates_below_k_are_refused_with_the_fixed_422(ready):
+@pytest.mark.parametrize("config", ["fts", "dense", "hybrid"])
+def test_candidates_is_not_part_of_the_live_api(ready, config):
+    """The evaluated config is what is served (ADR-037): no request-time override of the
+    hybrid candidate depth. The field is unknown, so the fixed 422 invalid_request."""
     c, _ = ready
-    r = c.post("/retrieve", json={"query": "q", "config": "hybrid", "k": 10, "candidates": 5})
+    r = c.post("/retrieve", json={"query": "q", "config": config, "k": 5, "candidates": 30})
     assert r.status_code == 422
     assert r.json() == {"code": "invalid_request", "message": "Request validation failed."}
 
 
-@pytest.mark.parametrize("reason", ["none", "ambiguous"])
-def test_no_servable_corpus_is_503_not_ready_and_named_in_health(reason):
+@pytest.mark.parametrize(
+    ("reason", "status", "code"),
+    [("none", 503, "not_ready"), ("ambiguous", 422, "config_unavailable")],
+)
+def test_no_servable_corpus_is_answered_and_named_in_health(reason, status, code):
     fake = Fake(corpus_exc=CorpusUnavailableError(reason, "details for the log"))
     with TestClient(create_app(Settings.from_env(), fake, embedder_loader=None)) as c:
         r = c.post("/retrieve", json={"query": "q", "config": "fts"})
-        assert r.status_code == 503 and r.json()["code"] == "not_ready"
+        assert r.status_code == status and r.json()["code"] == code
+        assert ("retry-after" in r.headers) is (status == 503)
         assert "details" not in r.text
         h = c.get("/health")
         assert h.status_code == 503 and h.json()["problems"] == [f"corpus_{reason}"]

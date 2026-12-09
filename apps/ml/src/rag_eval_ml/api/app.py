@@ -61,7 +61,6 @@ class Retriever(Protocol):
         k: int,
         question_id: str | None,
         config: str = "fts",
-        candidates: int | None = None,
     ) -> tuple[list[Hit], dict[int, list[int]] | None, dict[str, float]]: ...
 
     def ping(self) -> bool: ...
@@ -92,7 +91,6 @@ class RetrieveRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     config: Literal["fts", "dense", "hybrid", "hybrid_rerank", "dense:granite"]
     k: int = Field(default=10, ge=1, le=20)
-    candidates: int | None = Field(default=None, ge=1, le=100)
     rerankTopN: int | None = Field(default=None, ge=1, le=50)  # noqa: N815 (API field name)
     questionId: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")  # noqa: N815
 
@@ -287,8 +285,6 @@ def create_app(
             return error(422, "config_offline_only", "This config is evaluated offline only.")
         if req.config not in LIVE_CONFIGS:
             return error(422, "config_unavailable", "This config is not available yet.")
-        if req.candidates is not None and req.candidates < req.k:
-            return error(422, "invalid_request", "Request validation failed.")
         try:
             query = normalize_query(req.query)
         except QueryTooLongError:
@@ -304,12 +300,11 @@ def create_app(
         if req.config in NEEDS_MODEL and state["model"] != "ready":
             return error(503, "not_ready", "Retrieval is starting, retry shortly.", RETRY_5)
         r: Retriever = state["retriever"]
-        candidates = req.candidates if req.config == "hybrid" else None
         t0 = time.perf_counter()
         try:
             async with lane.slot():
                 hits, gold, timings = await anyio.to_thread.run_sync(
-                    r.search, query, req.k, req.questionId, req.config, candidates
+                    r.search, query, req.k, req.questionId, req.config
                 )
         except LaneBusyError:
             return error(503, "busy", "Retrieval is busy, retry shortly.", {"Retry-After": "1"})

@@ -1,25 +1,181 @@
 {
   "description": "ADR-036: the served-corpus rule both ml-serve (retrieval/corpus.py, config.py) and the api (db/served-corpus.ts, config.ts) must apply identically. serve_subset: raw SERVE_SUBSET value -> parsed value (null = unset: exactly one ready corpus must exist) or \"error\" (startup refuses it). pick: ids of the ready corpora the SQL returned, in its ORDER BY id -> the served id, or \"none\" / \"ambiguous\" (never a guess).",
   "serve_subset": [
-    { "raw": null, "expect": null },
-    { "raw": "", "expect": null },
-    { "raw": "   ", "expect": null },
-    { "raw": "\t\n", "expect": null },
-    { "raw": "ci", "expect": "ci" },
-    { "raw": " ci ", "expect": "ci" },
-    { "raw": "dev2000", "expect": "dev2000" },
-    { "raw": "full", "expect": "full" },
-    { "raw": "CI", "expect": "error" },
-    { "raw": "gen200", "expect": "error" },
-    { "raw": "dev2000/sample500", "expect": "error" },
-    { "raw": "ci,full", "expect": "error" },
-    { "raw": "c i", "expect": "error" },
-    { "raw": "null", "expect": "error" }
+    {
+      "raw": null,
+      "expect": null
+    },
+    {
+      "raw": "",
+      "expect": null
+    },
+    {
+      "raw": "   ",
+      "expect": null
+    },
+    {
+      "raw": "\t\n",
+      "expect": null
+    },
+    {
+      "raw": "ci",
+      "expect": "ci"
+    },
+    {
+      "raw": " ci ",
+      "expect": "ci"
+    },
+    {
+      "raw": "dev2000",
+      "expect": "dev2000"
+    },
+    {
+      "raw": "full",
+      "expect": "full"
+    },
+    {
+      "raw": "CI",
+      "expect": "error"
+    },
+    {
+      "raw": "gen200",
+      "expect": "error"
+    },
+    {
+      "raw": "dev2000/sample500",
+      "expect": "error"
+    },
+    {
+      "raw": "ci,full",
+      "expect": "error"
+    },
+    {
+      "raw": "c i",
+      "expect": "error"
+    },
+    {
+      "raw": "null",
+      "expect": "error"
+    }
   ],
   "pick": [
-    { "rows": [], "expect": "none" },
-    { "rows": [7], "expect": 7 },
-    { "rows": [3, 9], "expect": "ambiguous" },
-    { "rows": [1, 2, 3], "expect": "ambiguous" }
+    {
+      "rows": [],
+      "expect": "none"
+    },
+    {
+      "rows": [
+        7
+      ],
+      "expect": 7
+    },
+    {
+      "rows": [
+        3,
+        9
+      ],
+      "expect": "ambiguous"
+    },
+    {
+      "rows": [
+        1,
+        2,
+        3
+      ],
+      "expect": "ambiguous"
+    }
+  ],
+  "answers_description": "Every state that stops a config from being served, and the HTTP answer ml-serve gives on /retrieve for it (the api passes these through: 422 config_unavailable without Retry-After for permanent states, 503 not_ready with Retry-After 5 for transient ones). applies_to: the configs the state blocks. permanent: waiting cannot clear it, an operator has to act.",
+  "answers": [
+    {
+      "state": "corpus_none",
+      "applies_to": [
+        "fts",
+        "dense",
+        "hybrid"
+      ],
+      "permanent": false,
+      "status": 503,
+      "code": "not_ready",
+      "retryAfter": "5"
+    },
+    {
+      "state": "corpus_ambiguous",
+      "applies_to": [
+        "fts",
+        "dense",
+        "hybrid"
+      ],
+      "permanent": true,
+      "status": 422,
+      "code": "config_unavailable",
+      "retryAfter": null
+    },
+    {
+      "state": "model_loading",
+      "applies_to": [
+        "dense",
+        "hybrid"
+      ],
+      "permanent": false,
+      "status": 503,
+      "code": "not_ready",
+      "retryAfter": "5"
+    },
+    {
+      "state": "model_failed",
+      "applies_to": [
+        "dense",
+        "hybrid"
+      ],
+      "permanent": true,
+      "status": 422,
+      "code": "config_unavailable",
+      "retryAfter": null
+    },
+    {
+      "state": "embedding",
+      "applies_to": [
+        "dense",
+        "hybrid"
+      ],
+      "permanent": false,
+      "status": 503,
+      "code": "not_ready",
+      "retryAfter": "5"
+    },
+    {
+      "state": "no_vectors",
+      "applies_to": [
+        "dense",
+        "hybrid"
+      ],
+      "permanent": true,
+      "status": 422,
+      "code": "config_unavailable",
+      "retryAfter": null
+    },
+    {
+      "state": "no_index",
+      "applies_to": [
+        "dense",
+        "hybrid"
+      ],
+      "permanent": true,
+      "status": 422,
+      "code": "config_unavailable",
+      "retryAfter": null
+    },
+    {
+      "state": "shared_index",
+      "applies_to": [
+        "dense",
+        "hybrid"
+      ],
+      "permanent": true,
+      "status": 422,
+      "code": "config_unavailable",
+      "retryAfter": null
+    }
   ]
 }

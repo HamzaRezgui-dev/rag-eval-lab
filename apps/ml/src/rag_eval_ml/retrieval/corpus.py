@@ -11,11 +11,11 @@ hold this corpus only: the partial index is per embedder (ADR-006) and
 the corpus filter is applied after the index scan, so a second corpus with the same
 embedder would silently shrink the result list (the eval refuses the same case; plan.md
 section 7). Every check fails with CorpusUnavailableError. Its `permanent` flag
-separates what waiting cannot fix (no vector set, no index, an index shared by two
-corpora: an operator has to embed or index) from what clears by itself (no ready corpus
-yet, vectors still being embedded or indexed). The HTTP layer answers the first with
-422 `config_unavailable` (not retryable) and the second with 503 `not_ready` +
-Retry-After; /health reports the state per live config.
+separates what waiting cannot fix (two or more ready corpora and no SERVE_SUBSET, no
+vector set, no index, an index shared by two corpora: an operator has to act) from what
+clears by itself (no ready corpus yet, vectors still being embedded or indexed). The
+HTTP layer answers the first with 422 `config_unavailable` (not retryable) and the
+second with 503 `not_ready` + Retry-After; /health reports the state per live config.
 
 Resolution runs on every request, on the request's own connection: a re-ingest (new
 corpus id) is picked up at once, and a request never mixes two corpora.
@@ -46,14 +46,16 @@ SELECT (SELECT es.status FROM embedding_set es
        to_regclass(embedding_index_name(%(embedder_id)s::text)) IS NOT NULL
 """
 
-# Reasons nothing but an operator can clear (embed, index, or separate the corpora).
-PERMANENT_REASONS = frozenset({"no_vectors", "no_index", "shared_index"})
+# Reasons nothing but an operator can clear: embed, index, separate the corpora, or set
+# SERVE_SUBSET when two or more ready corpora exist (ambiguous is a misconfiguration,
+# not a state that clears by waiting). `none` stays transient: an ingest may be running.
+PERMANENT_REASONS = frozenset({"ambiguous", "no_vectors", "no_index", "shared_index"})
 
 
 class CorpusUnavailableError(Exception):
-    """No corpus can be served. `reason`: none, ambiguous (no single ready corpus);
-    embedding (vectors or index being built: transient); no_vectors, no_index,
-    shared_index (permanent until an operator acts). The message is for logs only (no
+    """No corpus can be served. `reason`: none (no ready corpus yet: transient);
+    embedding (vectors or index being built: transient); ambiguous, no_vectors,
+    no_index, shared_index (permanent until an operator acts). The message is for logs only (no
     request input)."""
 
     def __init__(self, reason: str, message: str):

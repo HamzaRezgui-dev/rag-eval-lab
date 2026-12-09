@@ -91,12 +91,18 @@ def test_each_dense_state_has_one_http_answer_for_dense_and_hybrid(live, dense_s
     assert h.status_code == (200 if dense_state == "ready" else 503)
 
 
-@pytest.mark.parametrize("reason", ["none", "ambiguous"])
-def test_no_single_corpus_is_retryable_for_every_config_and_listed_once(live, reason):
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("none", (503, "not_ready", "5")),  # an ingest may be running: retryable
+        ("ambiguous", (422, "config_unavailable", None)),  # misconfiguration: permanent
+    ],
+)
+def test_no_single_corpus_answers_every_config_alike_and_is_listed_once(live, reason, expected):
     c, fake = live
     fake.corpus_reason = reason
     for config in ("fts", "dense", "hybrid"):
-        assert answer(c, config) == (503, "not_ready", "5")
+        assert answer(c, config) == expected
     body = c.get("/health").json()
     # one problem, not one per config (corpus_* states are already covered by it)
     assert body["problems"] == [f"corpus_{reason}"]

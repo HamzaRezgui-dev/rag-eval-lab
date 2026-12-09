@@ -6,9 +6,11 @@ connection and scopes every query to it. The parameters of `dense` and `hybrid`
 (eval/configs/dense-bge-hnsw.json and hybrid.json), so the live path runs the
 configuration whose metrics the Eval lab shows (ADR-001); /health reports their hashes.
 
-Connections are autocommit: each statement is its own transaction, and dense search
-opens a short transaction of its own for `SET LOCAL hnsw.ef_search` and the index-only
-planner guard (retrieval/dense.py), which therefore ends with that query.
+Connections are autocommit, and each /retrieve runs in one REPEATABLE READ, READ ONLY
+transaction: the corpus lookup, the searches, the text fetch and the gold lookup all see
+one snapshot. Dense search's own block is then a savepoint that is rolled back after the
+query (retrieval/dense.py), so its `SET LOCAL hnsw.ef_search` and planner guard apply to
+the vector query only.
 """
 
 from __future__ import annotations
@@ -105,6 +107,10 @@ def open_pool(
     )
 
 
+# First statement of each /retrieve transaction (bind-free, static).
+SNAPSHOT_SQL = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+
+
 def _register_vector(conn) -> None:
     from pgvector.psycopg import register_vector
 
@@ -189,7 +195,6 @@ class PgRetriever:
         k: int,
         question_id: str | None,
         config: str = "fts",
-        candidates: int | None = None,
     ) -> tuple[list[Hit], dict[int, list[int]] | None, dict[str, float]]:
         if config not in LIVE_CONFIG_FILES:
             raise ValueError(f"{config!r} is not a live config")
@@ -197,7 +202,10 @@ class PgRetriever:
         if config != "fts" and embedder is None:
             raise ModelNotReadyError
         try:
-            with self._pool.connection() as conn:
+            with self._pool.connection() as conn, conn.transaction():
+                # One snapshot for the whole request: a corpus replaced between the
+                # lookup and the search cannot turn into an empty 200 (M3 review).
+                conn.execute(SNAPSHOT_SQL)
                 corpus = resolve_corpus(conn, self._settings.serve_subset)
                 timings: dict[str, float] = {}
                 if config == "fts":
@@ -211,9 +219,7 @@ class PgRetriever:
                     check_dense_ready(
                         conn, corpus, embedder.spec.id, needs_index=cfg.search_mode == "hnsw"
                     )
-                    hits = self._dense_or_hybrid(
-                        conn, embedder, corpus, query, k, config, candidates, timings
-                    )
+                    hits = self._dense_or_hybrid(conn, embedder, corpus, query, k, config, timings)
                 gold = gold_for_question(conn, question_id, corpus.id) if question_id else None
         except QueryCanceled as exc:  # statement_timeout of the role (2 s)
             raise QueryTimeoutError from exc
@@ -229,7 +235,6 @@ class PgRetriever:
         query: str,
         k: int,
         config: str,
-        candidates: int | None,
         timings: dict[str, float],
     ) -> list[Hit]:
         """Timings: embed; dense (search + text fetch); hybrid: fts, dense, fuse (RRF +
@@ -256,7 +261,7 @@ class PgRetriever:
             return hits
         cfg = self._live.hybrid
         params = HybridParams(
-            candidates=candidates or cfg.candidates or 50,
+            candidates=cfg.candidates or 50,
             rrf_k=cfg.rrf_k or 60,
             search_mode=cfg.search_mode,
             ef_search=cfg.ef_search,

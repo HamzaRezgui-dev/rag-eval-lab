@@ -302,7 +302,8 @@ Internal only (not proxied by `web`):
   Requires `Authorization: Bearer ${INTERNAL_TOKEN}` (defense in depth; the route is
   also not proxied by `web`).
 - `ml` `GET /health`: `{status, modelsLoaded:[...], db}`.
-- `ml` `POST /retrieve`: `{query, config, k, candidates?, rerankTopN?}` returns ranked
+- `ml` `POST /retrieve`: `{query, config, k, questionId?, rerankTopN?}` (M3 review: no
+  `candidates` override, served = evaluated, ADR-037) returns ranked
   chunks and per-stage timings. Bound to the internal network only.
 
 Generator output contract: llama.cpp `response_format` with a JSON schema

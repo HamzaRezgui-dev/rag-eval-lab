@@ -95,7 +95,10 @@ def dense_search(
         "corpus_id": corpus_id,
         "k": k,
     }
-    with conn.transaction(), conn.cursor() as cur:
+    # force_rollback: the settings below end with this block whether it is a transaction
+    # (eval, autocommit connection) or a savepoint inside the caller's transaction
+    # (ml-serve's per-request snapshot). The query only reads, so nothing is lost.
+    with conn.transaction(force_rollback=True), conn.cursor() as cur:
         if mode == "hnsw":
             if ef_search is None or ef_search < k:
                 raise ValueError("hnsw mode needs ef_search >= k (pgvector caps results at it)")

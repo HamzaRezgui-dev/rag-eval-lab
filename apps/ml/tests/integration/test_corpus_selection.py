@@ -46,8 +46,8 @@ def two_corpora(embedded, fixtures_dir):
     try:
         yield {"ci": embedded["corpus_id"], "full": second}
     finally:
-        with connect("ops") as conn:
-            conn.execute("DELETE FROM corpus WHERE id = %s", (second,))
+        with connect("ops") as conn:  # by subset: a test may have re-ingested it
+            conn.execute("DELETE FROM corpus WHERE subset = 'full'")
 
 
 def corpus_of(conn, chunk_ids) -> set[int]:
@@ -252,10 +252,13 @@ def test_a_missing_index_and_vectors_in_progress_are_told_apart(two_corpora):
 
 
 @pytest.mark.parametrize("config", ["fts", "dense", "hybrid"])
-def test_ambiguous_corpora_make_every_config_and_health_not_ready(two_corpora, client_for, config):
+def test_ambiguous_corpora_are_a_permanent_422_for_every_config(two_corpora, client_for, config):
+    """Two ready corpora and no SERVE_SUBSET: only an operator can fix it, so no
+    Retry-After (review of M3)."""
     c = client_for(None)
     r = c.post("/retrieve", json={"query": KNOWN_QUESTION, "config": config})
-    assert r.status_code == 503 and r.json()["code"] == "not_ready"
+    assert r.status_code == 422 and r.json()["code"] == "config_unavailable"
+    assert "retry-after" not in r.headers
     h = c.get("/health")
     assert h.status_code == 503 and h.json()["problems"] == ["corpus_ambiguous"]
 
@@ -291,3 +294,65 @@ def test_live_results_equal_the_eval_code_path_for_every_ci_question(
 def test_ml_ro_cannot_change_which_corpus_is_served(two_corpora):
     with connect("ml_ro") as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
         conn.execute("UPDATE corpus SET status = 'loading'")
+
+
+def test_a_corpus_replaced_mid_request_is_still_served_from_one_snapshot(
+    two_corpora, client_for, ml_conn, fixtures_dir, monkeypatch
+):
+    """M3 review: the corpus lookup and the search used separate autocommit statements, so
+    a re-ingest between them (old corpus deleted, new id) gave an empty 200. Each request
+    now runs in one REPEATABLE READ, READ ONLY transaction: it answers from the snapshot."""
+    from rag_eval_ml.retrieval import pg
+
+    c = client_for("full")
+    real = pg.resolve_corpus
+    swapped = {}
+
+    def resolve_then_replace(conn, subset):
+        corpus = real(conn, subset)
+        if not swapped:
+            with connect("ops", autocommit=False) as ops:
+                ops.execute("DELETE FROM corpus WHERE subset = 'full'")
+                ops.commit()
+                swapped["new"] = ingest(ops, load_ci_fixture(fixtures_dir), "full")["corpus_id"]
+            swapped["old"] = corpus.id
+        return corpus
+
+    monkeypatch.setattr(pg, "resolve_corpus", resolve_then_replace)
+    r = c.post("/retrieve", json={"query": KNOWN_QUESTION, "config": "fts", "k": 10})
+    assert r.status_code == 200, r.text
+    ids = [x["chunkId"] for x in r.json()["results"]]
+    assert len(ids) == 10  # not an empty 200
+    assert swapped["new"] != swapped["old"]
+    assert corpus_of(ml_conn, ids) == set()  # the old corpus is gone now: snapshot rows
+    monkeypatch.setattr(pg, "resolve_corpus", real)
+    after = c.post("/retrieve", json={"query": KNOWN_QUESTION, "config": "fts", "k": 10})
+    assert corpus_of(ml_conn, [x["chunkId"] for x in after.json()["results"]]) == {swapped["new"]}
+
+
+def test_dense_inside_the_request_snapshot_keeps_its_settings_to_itself(two_corpora):
+    """Inside the per-request transaction dense_search's block is a savepoint. Its
+    SET LOCAL ef_search / planner guard must apply to the vector query (results equal the
+    standalone HNSW search) and be gone afterwards (rolled-back savepoint)."""
+    import numpy as np
+
+    from rag_eval_ml.retrieval.dense import dense_search
+
+    vec = SyntheticEmbedder().embed_queries([KNOWN_QUESTION])[0].astype(np.float32)
+    with ops_vec_conn(autocommit=True) as conn:
+        alone = dense_search(conn, SYNTH.id, vec, 20, two_corpora["ci"], "hnsw", 200)
+        with conn.transaction(force_rollback=True):
+            conn.execute(pg_snapshot_sql())
+            inside = dense_search(conn, SYNTH.id, vec, 20, two_corpora["ci"], "hnsw", 200)
+            settings = conn.execute(
+                "SELECT current_setting('enable_seqscan'), current_setting('enable_sort'), "
+                "current_setting('hnsw.ef_search')"
+            ).fetchone()
+    assert [h.chunk_id for h in inside] == [h.chunk_id for h in alone]
+    assert settings == ("on", "on", "40")  # the defaults again
+
+
+def pg_snapshot_sql():
+    from rag_eval_ml.retrieval.pg import SNAPSHOT_SQL
+
+    return SNAPSHOT_SQL
