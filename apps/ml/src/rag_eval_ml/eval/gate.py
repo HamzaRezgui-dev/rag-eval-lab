@@ -14,8 +14,9 @@ the gate; the report says the baseline is out of date.
 
 The gate also fails when the baseline no longer describes what is being measured:
 a config whose hash changed, a config or group or metric missing on either side, or a
-different corpus (corpus_hash). The gated metrics and groups come from this module, not
-from the baseline file: a baseline that lists or holds fewer is stale and fails.
+different corpus (corpus_hash). The gated metrics, groups and tolerance come from this
+module, not from the baseline file: a baseline that lists or holds fewer metrics or
+groups, or states another tolerance, is refused.
 `validate_baseline` checks the shape before the CLI does any work (exit 2).
 Embedding hashes may differ across CPUs and are only reported. Baseline updates are
 explicit commits (`eval: update baseline`).
@@ -82,6 +83,19 @@ def make_baseline(outcomes: Mapping[str, Any], subset: str = "ci") -> dict[str, 
     }
 
 
+def _tolerance_problems(baseline: Mapping[str, Any]) -> list[str]:
+    tol = baseline.get("tolerance")
+    if not isinstance(tol, dict):
+        return ["baseline has no tolerance block"]
+    if tol.get("abs_min") != ABS_MIN or tol.get("questions") != QUESTIONS:
+        return [
+            f"baseline tolerance (abs_min {tol.get('abs_min')!r}, questions "
+            f"{tol.get('questions')!r}) differs from the gate's rule (abs_min {ABS_MIN}, "
+            f"questions {QUESTIONS}); the rule lives in code (ADR-038)"
+        ]
+    return []
+
+
 def validate_baseline(baseline: Any) -> list[str]:
     """Shape problems that make a baseline unusable; checked before any work (exit 2).
     The gated set comes from code (GATED_METRICS x GATED_GROUPS): a baseline that lists
@@ -96,6 +110,7 @@ def validate_baseline(baseline: Any) -> list[str]:
         if not isinstance(listed, list) or set(required) - set(listed):
             missing = sorted(set(required) - set(listed if isinstance(listed, list) else []))
             problems.append(f"baseline {key} do not cover the gate: missing {missing}")
+    problems += _tolerance_problems(baseline)
     configs = baseline.get("configs")
     if not isinstance(configs, dict) or not configs:
         return [*problems, "baseline has no configs"]
@@ -118,15 +133,16 @@ def validate_baseline(baseline: Any) -> list[str]:
 def compare(baseline: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
     """current: the same shape as a baseline (make_baseline of this run's outcomes).
     Gates GATED_METRICS x GATED_GROUPS from code, whatever the baseline lists."""
-    tol_cfg = baseline.get("tolerance", {})
-    abs_min = float(tol_cfg.get("abs_min", ABS_MIN))
-    questions = int(tol_cfg.get("questions", QUESTIONS))
+    # The rule is code (ADR-038), never the file: a baseline saying abs_min 1.0 would
+    # otherwise switch the gate off. A different value in the file is a problem.
+    abs_min, questions = ABS_MIN, QUESTIONS
     problems: list[str] = []
     rows: list[dict[str, Any]] = []
     for key, required in (("metrics", GATED_METRICS), ("groups", GATED_GROUPS)):
         missing = sorted(set(required) - set(baseline.get(key) or []))
         if missing:
             problems.append(f"baseline {key} do not cover the gate (stale): missing {missing}")
+    problems += _tolerance_problems(baseline)
     if baseline.get("schema") != BASELINE_SCHEMA:
         problems.append(f"baseline schema {baseline.get('schema')} != {BASELINE_SCHEMA}")
     if baseline.get("corpus_hash") != current.get("corpus_hash"):

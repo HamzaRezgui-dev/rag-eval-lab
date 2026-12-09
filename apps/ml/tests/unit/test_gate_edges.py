@@ -333,3 +333,38 @@ def test_a_baseline_that_is_json_but_not_an_object_is_refused_before_any_work(fa
     code = run(fake_gate, "--baseline", str(path))
     assert fake_gate.touched == [], "the gate did the expensive work first"
     assert code == 2
+
+
+@pytest.mark.parametrize(
+    "tol",
+    [
+        {"abs_min": 1.0, "questions": 1},  # would let every metric fall to 0
+        {"abs_min": 0.01, "questions": 50},
+        {"abs_min": 0.0, "questions": 0},  # stricter is refused too: the rule is code
+        None,
+    ],
+)
+def test_a_baseline_cannot_change_the_tolerance(tol):
+    base = baseline_with(ci_groups())
+    if tol is None:
+        del base["tolerance"]
+    else:
+        base["tolerance"] = tol
+    assert gate.validate_baseline(base)  # refused up front (CLI exit 2)
+    collapsed = copy.deepcopy(base)
+    for g in collapsed["configs"]["fts"]["groups"].values():
+        for m in gate.GATED_METRICS:
+            g[m] = 0.0
+    r = gate.compare(base, collapsed)
+    assert not r["passed"]
+    assert any("tolerance" in p for p in r["problems"])
+    assert r["regressions"]  # the code's tolerance still flags the collapse
+
+
+def test_the_cli_refuses_a_baseline_with_a_loosened_tolerance(fake_gate):
+    path = fake_gate.write_baseline()
+    b = json.loads(path.read_text(encoding="utf-8"))
+    b["tolerance"]["abs_min"] = 1.0
+    path.write_text(json.dumps(b), encoding="utf-8")
+    assert run(fake_gate, "--baseline", str(path)) == 2
+    assert fake_gate.touched == []
