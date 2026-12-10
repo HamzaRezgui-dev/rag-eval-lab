@@ -129,7 +129,7 @@
             }
           },
           "422": {
-            "description": "config_offline_only | config_unavailable | query_too_long",
+            "description": "Permanent until an operator acts, no Retry-After: config_unavailable (search: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -157,7 +157,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -257,6 +257,16 @@
               }
             }
           },
+          "422": {
+            "description": "Permanent until an operator acts, no Retry-After: config_unavailable (search: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "rate_limited (per client, Retry-After set).",
             "headers": {
@@ -276,7 +286,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -345,6 +355,16 @@
               }
             }
           },
+          "422": {
+            "description": "Permanent until an operator acts, no Retry-After: config_unavailable (search: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "rate_limited (per client, Retry-After set).",
             "headers": {
@@ -364,7 +384,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -481,7 +501,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -564,7 +584,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -654,7 +674,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -742,7 +762,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -889,7 +909,7 @@
             }
           },
           "503": {
-            "description": "Retryable, Retry-After set.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",

@@ -39,9 +39,18 @@ describe('served corpus = ml-serve rule (ADR-036, contract with apps/ml)', () =>
 });
 
 // The same cases ml checks in apps/ml/tests/unit/test_served_corpus_contract.py.
+export interface ServedAnswer {
+  state: string;
+  applies_to: string[];
+  permanent: boolean;
+  status: number;
+  code: string;
+  retryAfter: string | null;
+}
 interface ServedCases {
   serve_subset: { raw: string | null; expect: string | null }[];
   pick: { rows: number[]; expect: number | 'none' | 'ambiguous' }[];
+  answers: ServedAnswer[];
 }
 const CASES = JSON.parse(
   readFileSync(
@@ -111,21 +120,42 @@ describe('ServedCorpus', () => {
     expect(calls[0][1]).toEqual([HOTPOTQA_ADAPTER_NAME, null]);
   });
 
-  it.each([
-    ['no ready corpus', []],
-    [
-      'two ready corpora',
-      [
+  // The api's answer for the two corpus states comes from ml's `answers` table: same
+  // status, same Retry-After, and for permanent states the same code. The transient 503
+  // keeps the api's own code (corpus_unavailable; ml says not_ready).
+  const CORPUS_STATES: Record<
+    string,
+    { problem: 'none' | 'ambiguous'; rows: { id: number; subset: string }[] }
+  > = {
+    corpus_none: { problem: 'none', rows: [] },
+    corpus_ambiguous: {
+      problem: 'ambiguous',
+      rows: [
         { id: 1, subset: 'ci' },
         { id: 2, subset: 'full' },
       ],
-    ],
-  ])('%s -> 503 corpus_unavailable, Retry-After 5, no subsets in the body', async (_n, rows) => {
-    const { served } = make(rows, null);
-    const err = await served.id().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApiError);
-    expect(err).toMatchObject({ code: 'corpus_unavailable', retryAfterS: 5 });
-    expect((err as ApiError).getStatus()).toBe(503);
-    expect(JSON.stringify((err as ApiError).getResponse())).not.toMatch(/full|ci/);
+    },
+  };
+
+  it('the answers table has a row for each corpus state the api can hit', () => {
+    const states = CASES.answers.map((a) => a.state).filter((s) => s.startsWith('corpus_'));
+    expect(states.sort()).toEqual(Object.keys(CORPUS_STATES).sort());
   });
+
+  it.each(CASES.answers.filter((a) => a.state in CORPUS_STATES).map((a) => [a.state, a] as const))(
+    '%s -> the answer in served_corpus_cases.json',
+    async (state, answer) => {
+      const { served } = make(CORPUS_STATES[state].rows, null);
+      const err = await served.id().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      const api = err as ApiError;
+      expect(api.getStatus()).toBe(answer.status);
+      expect(api.retryAfterS === undefined ? null : String(api.retryAfterS)).toBe(
+        answer.retryAfter,
+      );
+      expect(api.code).toBe(answer.permanent ? answer.code : 'corpus_unavailable');
+      // fixed body: never the subsets or ids found
+      expect(JSON.stringify(api.getResponse())).not.toMatch(/full|ci\b|\d/);
+    },
+  );
 });

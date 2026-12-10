@@ -20,6 +20,15 @@ const load = <T>(name: string): T => JSON.parse(readFileSync(join(CONTRACT, name
 const RESPONSE = load<Record<string, unknown>>('retrieve_response.json');
 const HYBRID = load<Record<string, unknown>>('retrieve_response_hybrid.json');
 const ERRORS = load<{ passThrough422: string[]; retryable503: string[] }>('error_codes.json');
+const SERVED = load<{
+  answers: {
+    state: string;
+    status: number;
+    code: string;
+    retryAfter: string | null;
+    permanent: boolean;
+  }[];
+}>('served_corpus_cases.json');
 const NORMALIZATION = load<{ input: string; expected: string }[]>('normalization.json');
 
 const config = { ...loadConfig({}), mlUrl: 'http://ml:8000', mlTimeoutMs: 500 };
@@ -61,6 +70,28 @@ describe('api <-> ml contract', () => {
     expect(ERRORS.passThrough422).toContain('config_unavailable');
   });
 
+  // Every state that stops a config from being served (ml's answers table): a permanent
+  // one is a 422 passed through without Retry-After; a transient one is a 503 busy with
+  // ml's Retry-After.
+  it.each(SERVED.answers.map((a) => [a.state, a] as const))(
+    'relays ml state %s as the answers table says',
+    async (_state, a) => {
+      const headers: Record<string, string> = a.retryAfter ? { 'retry-after': a.retryAfter } : {};
+      const err = await new MlClient(
+        config,
+        respond(a.status, { code: a.code, message: 'x' }, headers),
+      )
+        .retrieve(req, 'r')
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      const api = err as ApiError;
+      expect(api.getStatus()).toBe(a.status);
+      expect(api.code).toBe(a.status === 422 ? a.code : 'busy');
+      expect(api.retryAfterS === undefined ? null : String(api.retryAfterS)).toBe(a.retryAfter);
+      expect(a.permanent).toBe(a.status === 422);
+    },
+  );
+
   it.each(ERRORS.passThrough422)(
     'passes the ml 422 code %s through to the client',
     async (code) => {
@@ -77,7 +108,7 @@ describe('api <-> ml contract', () => {
     },
   );
 
-  it('an ml 422 invalid_request (e.g. candidates < k) is an api bug, not the client: 503', async () => {
+  it('an ml 422 invalid_request (e.g. a field ml no longer accepts, such as candidates) is an api bug, not the client: 503', async () => {
     const err = await new MlClient(config, respond(422, { code: 'invalid_request' }))
       .retrieve(req, 'r')
       .catch((e: unknown) => e);

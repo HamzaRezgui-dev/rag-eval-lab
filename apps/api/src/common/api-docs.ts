@@ -19,9 +19,9 @@ const DESCRIPTIONS: Record<number, string> = {
   404: 'not_found',
   413: 'payload_too_large: body over 16 KB.',
   415: 'unsupported_media_type: body is not application/json.',
-  422: 'config_offline_only | config_unavailable | query_too_long',
+  422: 'Permanent until an operator acts, no Retry-After: config_unavailable (search: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only).',
   429: 'rate_limited (per client, Retry-After set).',
-  503: 'Retryable, Retry-After set.',
+  503: 'Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.',
 };
 
 /** Documents error responses with the shared {code, message} body. */

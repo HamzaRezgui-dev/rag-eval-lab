@@ -798,8 +798,10 @@ Numbers marked "est." are estimates, not measurements.
 - Amendment (2026-12-06, M3, backend-dev): the api follows the same rule for everything
   it reads from the corpus (`/api/questions`, `/api/questions/:id` and their gold
   labels; it used `max(corpus.id)` since M1). Same SQL as ml's `SERVED_CORPUS_SQL` (a
-  contract test compares the text), resolved per request; none or several ready corpora
-  is a 503 `corpus_unavailable` with Retry-After 5. Compose passes one `SERVE_SUBSET`
+  contract test compares the text), resolved per request; no ready corpus is a 503
+  `corpus_unavailable` with Retry-After 5, several (with `SERVE_SUBSET` unset) a 422
+  `config_unavailable` without Retry-After since the 2026-12-09 amendment below, both
+  checked against the shared `answers` table. Compose passes one `SERVE_SUBSET`
   variable to both ml and api, so they cannot diverge; an unknown value stops the api at
   startup, as it stops ml. Runs are read by run id and need no corpus choice.
 - Amendment (2026-12-09, M3 review): `ambiguous` (two or more ready corpora and no

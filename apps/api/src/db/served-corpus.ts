@@ -20,7 +20,22 @@ ORDER BY c.id`;
 
 export type CorpusProblem = 'none' | 'ambiguous';
 
-export function corpusUnavailable(): ApiError {
+/**
+ * The client's answer when no corpus can be served, following ml's `answers` table
+ * (apps/ml/tests/contract/served_corpus_cases.json; a test reads it):
+ * - none (no ready corpus yet, e.g. an ingest in progress) is transient: a retryable 503;
+ * - ambiguous (several ready corpora and SERVE_SUBSET unset) is permanent until an
+ *   operator sets SERVE_SUBSET: 422 config_unavailable, no Retry-After, so clients do
+ *   not retry forever.
+ */
+export function corpusUnavailable(problem: CorpusProblem): ApiError {
+  if (problem === 'ambiguous') {
+    return new ApiError(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'config_unavailable',
+      'No corpus is configured to be served on this deployment.',
+    );
+  }
   return new ApiError(
     HttpStatus.SERVICE_UNAVAILABLE,
     'corpus_unavailable',
@@ -66,6 +81,6 @@ export class ServedCorpus {
       serveSubset: subset,
       readySubsets: res.rows.map((r) => r.subset),
     });
-    throw corpusUnavailable();
+    throw corpusUnavailable(picked);
   }
 }

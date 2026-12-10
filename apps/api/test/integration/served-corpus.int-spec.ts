@@ -145,15 +145,18 @@ describeSeeded('served corpus with two ready corpora (ADR-036)', () => {
     }
   });
 
-  it('SERVE_SUBSET unset with two ready corpora: 503 corpus_unavailable, no guess', async () => {
+  // Answers per ml's `answers` table (apps/ml/tests/contract/served_corpus_cases.json;
+  // the unit tests read it, this suite only sees apps/api in CI): ambiguous is permanent
+  // (422 config_unavailable, no Retry-After), none is transient (503 + Retry-After 5).
+  it('SERVE_SUBSET unset with two ready corpora: 422 config_unavailable, no guess, no retry', async () => {
     const app = await appWith(null);
     for (const path of ['/api/questions', `/api/questions/${KNOWN_QID}`]) {
       const res = await get(app, path);
-      expect(res.status).toBe(503);
-      expect(res.headers['retry-after']).toBe('5');
+      expect(res.status).toBe(422);
+      expect(res.headers['retry-after']).toBeUndefined();
       expect(res.body).toEqual({
-        code: 'corpus_unavailable',
-        message: 'No corpus is being served yet, retry shortly.',
+        code: 'config_unavailable',
+        message: 'No corpus is configured to be served on this deployment.',
       });
     }
   });
@@ -198,9 +201,12 @@ describeSeeded('served corpus with two ready corpora (ADR-036)', () => {
     expect((await get(ci, `/api/questions/${onlyCi}`)).status).toBe(200);
   });
 
-  it('SERVE_SUBSET of a subset with no corpus is a 503', async () => {
+  it('SERVE_SUBSET of a subset with no corpus is a retryable 503 corpus_unavailable', async () => {
     const app = await appWith('dev2000');
-    expect((await get(app, '/api/questions')).status).toBe(503);
+    const res = await get(app, '/api/questions');
+    expect(res.status).toBe(503);
+    expect(res.headers['retry-after']).toBe('5');
+    expect(res.body.code).toBe('corpus_unavailable');
   });
 
   it('a loading corpus is never served: unset then means the one ready corpus', async () => {
@@ -217,7 +223,7 @@ describeSeeded('served corpus with two ready corpora (ADR-036)', () => {
 
   it('picks up a change per request, without a restart', async () => {
     const app = await appWith(null);
-    expect((await get(app, '/api/questions')).status).toBe(503);
+    expect((await get(app, '/api/questions')).status).toBe(422);
     await ops.query(`UPDATE corpus SET status = 'loading' WHERE id = $1::int`, [ids.full]);
     try {
       expect((await get(app, '/api/questions')).status).toBe(200);
