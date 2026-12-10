@@ -191,7 +191,7 @@ GRANITE_RERANKER_R2 = PinnedRepo(
     ),
 )
 
-# Generator tokenizer only (for chunk.n_tokens_gen; the GGUF itself is pinned in M4).
+# Generator tokenizer only (for chunk.n_tokens_gen; the GGUF is GRANITE_GEN_GGUF below).
 GRANITE_GEN_TOKENIZER = PinnedRepo(
     repo="ibm-granite/granite-4.0-micro",
     repo_type="model",
@@ -206,10 +206,35 @@ GRANITE_GEN_TOKENIZER = PinnedRepo(
     ),
 )
 
+# The generator GGUF served by the `llm` service (ADR-028, threat model SC-13). Size and
+# sha256 are the Hub's LFS metadata at this commit (checked against the Hub API
+# 2026-12-10); license apache-2.0 on the card at this commit. ~2.1 GB, so it is NOT part
+# of `fetch --what all`: `llm-init` fetches it alone (`--what gen`) into its own `gguf`
+# volume, which llm mounts read-only.
+GRANITE_GEN_GGUF = PinnedRepo(
+    repo="ibm-granite/granite-4.0-micro-GGUF",
+    repo_type="model",
+    revision="55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61",
+    license_spdx="Apache-2.0",
+    files=(
+        PinnedFile(
+            "granite-4.0-micro-Q4_K_M.gguf",
+            2099502528,
+            "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",
+        ),
+    ),
+)
+GEN_GGUF_FILE = "granite-4.0-micro-Q4_K_M.gguf"
+
 ALL_REPOS: dict[str, PinnedRepo] = {
     "dataset": HOTPOTQA,
     "bge": BGE_SMALL,
     "granite": GRANITE_EMBED_SMALL_R2,
     "gen-tokenizer": GRANITE_GEN_TOKENIZER,
     "reranker": GRANITE_RERANKER_R2,
+    "gen": GRANITE_GEN_GGUF,
 }
+
+# What `fetch --what all` downloads: everything except the generator GGUF, which has its
+# own volume and its own one-shot (llm-init).
+FETCH_ALL: tuple[str, ...] = tuple(name for name in ALL_REPOS if name != "gen")

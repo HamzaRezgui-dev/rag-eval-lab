@@ -1,9 +1,10 @@
 """Command line entry point: `python -m rag_eval_ml <command>` (`ml <command>` in docs).
 
 serve                                  run ml-serve (FastAPI, one uvicorn worker)
-fetch [--what dataset bge granite gen-tokenizer]
+fetch [--what dataset bge granite gen-tokenizer reranker | gen]
                                        download pinned files, verify sha256 (needs egress;
-                                       no database credentials)
+                                       no database credentials). `all` (default) excludes
+                                       the generator GGUF; `gen` fetches only that (llm-init)
 ingest --subset ci|dev2000|full        load a subset (ops role). ci reads the committed
                                        fixture; dev2000/full read the pinned Parquet file
 embed --embedder bge|granite --subset S
@@ -105,12 +106,24 @@ def cmd_serve(_: argparse.Namespace) -> int:
     return 0
 
 
+def fetch_names(what: list[str]) -> list[str]:
+    """`all` = every pin except the generator GGUF (`gen`, ~2.1 GB, own volume); `gen` is
+    fetched only when named. Order kept, duplicates dropped."""
+    from rag_eval_ml.pins import FETCH_ALL
+
+    out: list[str] = []
+    for name in what:
+        for n in FETCH_ALL if name == "all" else (name,):
+            if n not in out:
+                out.append(n)
+    return out
+
+
 def cmd_fetch(args: argparse.Namespace) -> int:
     from rag_eval_ml.hub import fetch_repo
     from rag_eval_ml.pins import ALL_REPOS
 
-    names = list(ALL_REPOS) if "all" in args.what else args.what
-    for name in names:
+    for name in fetch_names(args.what):
         path = fetch_repo(_cache(), ALL_REPOS[name])
         print(json.dumps({"event": "fetched", "what": name, "path": str(path)}))
     return 0

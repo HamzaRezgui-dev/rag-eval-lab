@@ -345,3 +345,69 @@ def test_a_valid_cached_file_of_another_user_is_used_if_readable(tmp_path, monke
     path.chmod(0o600)
     with pytest.raises(PermissionError, match="re-run `ml fetch` as the user"):
         hub.fetch_repo(tmp_path, repo)
+
+
+# --- M4: the generator GGUF (SC-13) ------------------------------------------------------
+
+
+def test_the_generator_gguf_is_pinned_as_checked_on_the_hub():
+    """Values from the Hub API at the commit (2026-12-10); a re-pin must change them all."""
+    from rag_eval_ml.pins import GEN_GGUF_FILE, GRANITE_GEN_GGUF
+
+    assert ALL_REPOS["gen"] is GRANITE_GEN_GGUF
+    assert GRANITE_GEN_GGUF.repo == "ibm-granite/granite-4.0-micro-GGUF"
+    assert GRANITE_GEN_GGUF.revision == "55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61"
+    assert GRANITE_GEN_GGUF.license_spdx == "Apache-2.0"
+    f = GRANITE_GEN_GGUF.file(GEN_GGUF_FILE)
+    assert (f.size, f.sha256) == (
+        2_099_502_528,
+        "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",
+    )
+    assert [x.path for x in GRANITE_GEN_GGUF.files] == [GEN_GGUF_FILE]
+
+
+def test_fetch_all_never_downloads_the_gguf_and_gen_downloads_only_it(tmp_path, monkeypatch):
+    """`fetch` (default `all`) fills the `models` volume; the 2.1 GB GGUF goes to its own
+    `gguf` volume through `fetch --what gen` (llm-init) and nowhere else."""
+    from rag_eval_ml import cli
+
+    fetched: list[str] = []
+    monkeypatch.setattr(hub, "fetch_repo", lambda cache, repo: fetched.append(repo.repo) or cache)
+    monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    assert cli.main(["fetch"]) == 0
+    assert "ibm-granite/granite-4.0-micro-GGUF" not in fetched
+    assert len(fetched) == len(ALL_REPOS) - 1
+    fetched.clear()
+    assert cli.main(["fetch", "--what", "gen"]) == 0
+    assert fetched == ["ibm-granite/granite-4.0-micro-GGUF"]
+    assert cli.fetch_names(["all", "bge", "gen"]) == [*cli.fetch_names(["all"]), "gen"]
+
+
+def test_llm_init_refuses_a_tampered_gguf_and_leaves_no_file(tmp_path, monkeypatch):
+    """`fetch --what gen` with a download that does not match the pin raises (non-zero
+    exit of the one-shot, so llm never starts) and leaves nothing at the final path, nor
+    a .part file. Same path for a tampered file already in the volume: re-downloaded."""
+    from rag_eval_ml import cli, pins
+
+    good = b"gguf bytes"
+    small = PinnedRepo(
+        pins.GRANITE_GEN_GGUF.repo,
+        "model",
+        pins.GRANITE_GEN_GGUF.revision,
+        "Apache-2.0",
+        (PinnedFile(pins.GEN_GGUF_FILE, len(good), hashlib.sha256(good).hexdigest()),),
+    )
+    monkeypatch.setitem(pins.ALL_REPOS, "gen", small)
+    monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        hub, "_download", lambda url, d, timeout, size: d.write_bytes(b"evil gguf!")
+    )
+    with pytest.raises(hub.IntegrityError):
+        cli.main(["fetch", "--what", "gen"])
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]
+    target = hub.local_path(tmp_path, small, small.files[0])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"tampered!!")  # same size, wrong sha, already in the volume
+    monkeypatch.setattr(hub, "_download", lambda url, d, timeout, size: d.write_bytes(good))
+    assert cli.main(["fetch", "--what", "gen"]) == 0
+    assert target.read_bytes() == good
