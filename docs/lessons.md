@@ -709,3 +709,10 @@ and settings (threads, context size, k).
 - Claims need an artifact: the sign-test counts in ADR-039 were computed by hand from a
   database that was later deleted. `ml eval compare-runs` now computes them from stored
   rows, and its JSON is committed next to the runs it compares.
+- Recomputed (re-run of the six sample500 configs at dad878c in a fresh database, then
+  `compare-runs`): the paired counts against dense:bge HNSW are exactly the hand count
+  (both_hit@2 80/20, both_hit@5 39/7, hit@1 33/12, both_hit@10 14/8). The means moved by
+  at most 0.002 on the HNSW-based rows (a new graph per build) and not at all for exact
+  dense:bge; ADR-039 and the README now quote the re-run. The N=20 re-run was itself cut
+  off once by a Docker Desktop restart: the runner cannot see a killed container, so the
+  run stayed `running`; it was marked `failed` by hand with a note and run again.

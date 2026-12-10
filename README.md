@@ -99,11 +99,13 @@ one eval run 30 s (HNSW) to 4.5 min (FTS); see `docs/lessons.md` for the spread.
   lexical side is too weak (MRR 0.21) for equal-weight fusion (ADR-009 amendment). The
   recommended default live config is `dense`.
 - **A cross-encoder reranker** (granite-embedding-reranker-english-r2, offline only) on the
-  fused top 20 beats dense alone on a fixed 500-question dev2000 sample: both_hit@5 0.704
-  vs 0.640, MRR 0.959 vs 0.929 (39 questions better, 7 worse at both_hit@5). At k = 10 it
-  is level (0.724 vs 0.712, not significant). It costs about 5 s per question on 16
-  threads of the dev machine, so it is never live (ADR-027, ADR-039;
-  [`sample500/summary.md`](eval/reports/dev2000/sample500/summary.md)).
+  fused top 20 beats dense alone on a fixed 500-question dev2000 sample: both_hit@5 0.706
+  vs 0.642, MRR 0.959 vs 0.929 (39 questions better, 7 worse at both_hit@5, sign test
+  p = 1.8e-6). At k = 10 it is level (0.726 vs 0.714; 14 better, 8 worse, p = 0.29). It
+  costs 4 to 5 s per question on 16 threads of the dev machine, so it is never live
+  (ADR-027, ADR-039; [`sample500/summary.md`](eval/reports/dev2000/sample500/summary.md),
+  per-question counts from `ml eval compare-runs` in
+  [`paired-dense-hnsw-vs-rerank-n20.json`](eval/reports/dev2000/sample500/paired-dense-hnsw-vs-rerank-n20.json)).
 - **CI regression gate**: `ml eval gate` ingests the committed `ci` fixture, runs fts,
   dense:bge and hybrid with exact search and fails if a gated metric drops by more than
   one question's worth in any question group (ADR-038). Deliberately dropping the title
