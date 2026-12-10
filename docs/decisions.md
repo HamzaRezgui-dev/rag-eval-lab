@@ -1039,3 +1039,15 @@ the ADR. Details and recommendations: `threat-model.md` section 12.
    (DOS-16).
 3. Relevance gate that skips generation for off-topic free-text asks (PI-6).
 4. Per-IP daily generation cap, proposed default 20 (DOS-13).
+
+### Hamza's answers (2026-12-10)
+All four recommendations accepted. The implementer of each item writes the ADR.
+1. **HHEM: own loader, no remote code** (SC-14 as proposed). flan-t5-base pinned as
+   well; parity with the official path checked once against a committed fixture.
+2. **`oom_score_adj` of `llm`: default 0.** At a host OOM the largest process goes first
+   and restarts; the portfolio site and Coolify are protected. db stays at -500.
+3. **Relevance gate: yes**, for free-text asks only. The threshold is measured so that
+   no gen200 question falls under it; below it the UI shows the passages and "no
+   confident answer" without generating. HotpotQA dataset questions always generate.
+4. **Per-IP daily cap: 20 generations** per IP key per UTC day, on top of the global
+   500/day (counting rules as in DOS-13).
