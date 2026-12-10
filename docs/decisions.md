@@ -1029,3 +1029,13 @@ Numbers marked "est." are estimates, not measurements.
   tmpfs: nothing is written to the checkout, nothing reaches an artifact.
 - The api integration step runs after Playwright (also when Playwright failed): its
   seeded test runs cannot be deleted by `ops` and showed up in the Eval lab journeys.
+
+## Pending decisions from the M4 threat model (security agent, 2026-12-10)
+These are not ADRs yet. Each needs Hamza's answer; whoever implements the answer records
+the ADR. Details and recommendations: `threat-model.md` section 12.
+1. HHEM loaded by an own loader without `trust_remote_code` (recommended, SC-14), or the
+   reviewed remote code at a pinned commit (SC-6).
+2. `oom_score_adj` for `llm`: default 0 (recommended) or -500 as in system-design 3.5
+   (DOS-16).
+3. Relevance gate that skips generation for off-topic free-text asks (PI-6).
+4. Per-IP daily generation cap, proposed default 20 (DOS-13).
