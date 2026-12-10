@@ -967,8 +967,10 @@ Numbers marked "est." are estimates, not measurements.
      against N=20 run `6fe051ee`: both_hit@2 80 better / 20 worse (p = 1.1e-9),
      both_hit@5 39 / 7 (p = 1.8e-6), hit@1 33 / 12 (p = 0.0025), MRR 40 / 16
      (p = 0.0018); both_hit@10 14 / 8 (p = 0.29) and recall@10 15 / 8 (p = 0.21), not
-     significant. Against dense:bge exact (`097d18fa`): both_hit@5 38 / 8 (p = 9.3e-6),
-     both_hit@10 13 / 10 (p = 0.68). These counts equal the hand count of the first sweep.
+     significant. Against dense:bge exact (`097d18fa`): both_hit@5 38 / 8 (p = 9.2e-6),
+     both_hit@10 13 / 10 (p = 0.68). The dense HNSW counts match the counts noted at the
+     time of the first sweep; that sweep's per-question rows were not kept, so only these
+     re-run outputs are verifiable.
   3. N=50: not measured (about 2.5x the cost of N=20 per question).
 - Decision: N=20 (`eval/configs/hybrid-rerank-n20.json`, config name `hybrid_rerank`).
 - Why: it is the only reranked depth that improves on dense:bge, and the gain is clear
