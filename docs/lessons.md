@@ -983,3 +983,28 @@ and settings (threads, context size, k).
   tab, XSS real path, gate, keyboard). All pass alone. The `afterEach` probe in
   ask-errors (wait until the api admits a new ask, using the gated question, which
   never reaches the model) is what lets the cancel tests run in any order.
+
+### 2026-12-12: two CI checks failed on their first GitHub run, not on the app
+- Milestone: M4 (main session, after pushing the M4 commits).
+- What happened: on run 48997574200 (`ce3f024`) the `images` and `security` jobs failed;
+  every test job, e2e and the eval gate passed. (1) The llm image smoke step printed the
+  expected exit codes (64, 64), then stopped with exit 1 before its "gguf/curl/wget"
+  line. (2) gitleaks: "leaks found: 1", rule `generic-api-key`, in
+  `apps/api/src/ask/special-tokens.ts` line 5 (`TOKENIZER_SHA256`).
+- Root cause: (1) the `find /` that proves the image holds no GGUF, curl or wget ran as
+  the image user (nobody). It cannot read some directories, so find exits 1 even with
+  stderr hidden, and `set -e` ended the step. The local smoke run had not exercised that
+  line the same way. (2) The rule matches "key"-like names next to high-entropy values;
+  a public sha256 pin of the tokenizer file looks like one.
+- Fix (`68d42ff`): (1) run the find with `--user 0` (no network, throwaway container);
+  ignoring the exit code instead would have left unreadable directories unchecked.
+  (2) A second narrow allowlist in `.gitleaks.toml`: one rule, one file, the exact line.
+  The first try anchored the regex with `^...$` and still failed: in `git` mode gitleaks
+  matches diff lines, which start with `+`. Unanchored, like the existing `run_key` one.
+- Evidence: locally, find as nobody exits 1, as root exits 0 with no match; gitleaks
+  v8.30.1 in git mode over the full history: "no leaks found"; actionlint clean.
+- Lesson: run a new CI step once exactly as CI does (same user, same flags) before the
+  first push; for gitleaks allowlists in git mode, never anchor on line start.
+- Also fixed locally (`2241ff7`): `make lint` failed because ruff could not write
+  `.ruff_cache` in the read-only ml-test container; now `--no-cache`. CI was unaffected
+  (it runs ruff on the runner).
