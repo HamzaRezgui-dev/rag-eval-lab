@@ -291,11 +291,26 @@ describe('model output handling', () => {
     ['not JSON', '{"answer": "x", "citations": [1]', 'invalid_output'],
     ['citation outside the prompt', '{"answer": "x", "citations": [9]}', 'invalid_output'],
     ['extra field', '{"answer": "x", "citations": [], "p": 1}', 'invalid_output'],
+    [
+      'whitespace-only answer (review S2)',
+      '{"answer": " \\n\\t ", "citations": [1]}',
+      'invalid_output',
+    ],
   ])('%s -> error %s, raw output never in the stream', async (_n, output, code) => {
     llm.reset({ output });
     const r = await ask(h.base, Q);
     expect(r.events.at(-1)).toMatchObject({ event: 'error', data: { code } });
     expect(r.raw).not.toContain('"citations": [9]');
+  });
+
+  it('a repeated "answer" key ends as invalid_output, never as done (review N1)', async () => {
+    // The stream has shown the first answer; JSON.parse would validate the second.
+    llm.reset({ output: '{"answer": "Paris", "answer": "Lyon", "citations": [1]}' });
+    const r = await ask(h.base, Q);
+    const tokens = r.events.filter((e) => e.event === 'token').map((e) => e.data.delta);
+    expect(tokens.join('')).toBe('Paris');
+    expect(r.events.at(-1)).toMatchObject({ event: 'error', data: { code: 'invalid_output' } });
+    expect(names(r)).not.toContain('done');
   });
 
   it('finish_reason length -> error truncated', async () => {

@@ -1,4 +1,4 @@
-import { AnswerStream, mapCitations, parseOutput } from './output';
+import { AnswerStream, mapCitations, parseOutput, topLevelKeys } from './output';
 
 const cp = (...codes: number[]) => String.fromCodePoint(...codes);
 
@@ -130,6 +130,55 @@ describe('parseOutput: malformed model output is invalid_output (PI-3, PI-7)', (
     expect(parseOutput(`{"answer":"a${cp(0x202e)}b","citations":[]}`, 1)).toMatchObject({
       answer: 'ab',
     });
+  });
+
+  it.each([
+    ['empty string', ''],
+    ['spaces', '   '],
+    ['newlines and tabs', '\n\t \r\n'],
+    ['only invisible characters', `${cp(0x200b)}${cp(0x202e)}`],
+    ['invisible and spaces', ` ${cp(0x2066)} ${cp(0xfeff)} `],
+  ])('an answer that is empty after cleaning (%s) -> answer_empty (review S2)', (_n, answer) => {
+    expect(parseOutput(JSON.stringify({ answer, citations: [1] }), 3)).toEqual({
+      ok: false,
+      reason: 'answer_empty',
+    });
+  });
+
+  it('one visible character is enough, and the answer is trimmed', () => {
+    expect(parseOutput('{"answer":"  7 \\n","citations":[]}', 3)).toEqual({
+      ok: true,
+      answer: '7',
+      citations: [],
+    });
+  });
+
+  it.each([
+    ['answer twice', '{"answer": "Paris", "answer": "Lyon", "citations": [1]}'],
+    ['answer twice, escaped key', '{"answer": "Paris", "\\u0061nswer": "Lyon", "citations": []}'],
+    ['citations twice', '{"answer": "x", "citations": [1], "citations": [2]}'],
+    ['answer after citations, twice', '{"citations": [], "answer": "a", "answer": "b"}'],
+  ])('a repeated top-level key -> duplicate_key (review N1): %s', (_n, content) => {
+    expect(parseOutput(content, 3)).toEqual({ ok: false, reason: 'duplicate_key' });
+  });
+
+  it('why N1 matters: the stream shows the first answer, JSON.parse keeps the last', () => {
+    const content = '{"answer": "Paris", "answer": "Lyon", "citations": [1]}';
+    expect(streamAll([content])).toBe('Paris');
+    expect((JSON.parse(content) as { answer: string }).answer).toBe('Lyon');
+  });
+
+  it('the same key names inside strings or deeper levels are not duplicates', () => {
+    expect(
+      parseOutput('{"answer": "\\"answer\\": 1, \\"citations\\"", "citations": []}', 3),
+    ).toMatchObject({ ok: true });
+    expect(topLevelKeys('{"a": {"a": 1, "b": [{"a": 2}]}, "b": "a", "c": ["a", "b"]}')).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(topLevelKeys('{ "x\\\\" : 1 , "y" : {} }')).toEqual(['x\\', 'y']);
+    expect(topLevelKeys('{}')).toEqual([]);
   });
 
   it('maps passage numbers through the api list, never through model text', () => {

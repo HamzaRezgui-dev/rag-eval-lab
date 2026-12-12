@@ -124,12 +124,54 @@ export class AnswerStream {
 
 export type ParsedOutput =
   | { ok: true; answer: string; citations: number[] }
-  | { ok: false; reason: 'not_json' | 'shape' | 'answer_length' | 'citation_range' };
+  | {
+      ok: false;
+      reason:
+        | 'not_json'
+        | 'shape'
+        | 'duplicate_key'
+        | 'answer_length'
+        | 'answer_empty'
+        | 'citation_range';
+    };
+
+/**
+ * The keys of the top-level object of `json`, in source order, duplicates included.
+ * Only called on text JSON.parse accepted, so the scan can rely on valid JSON.
+ */
+export function topLevelKeys(json: string): string[] {
+  const keys: string[] = [];
+  let depth = 0;
+  let expectKey = false;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (json[j] !== '"') j += json[j] === '\\' ? 2 : 1;
+      if (depth === 1 && expectKey) keys.push(JSON.parse(json.slice(i, j + 1)) as string);
+      expectKey = false;
+      i = j;
+    } else if (c === '{' || c === '[') {
+      depth += 1;
+      expectKey = depth === 1 && c === '{';
+    } else if (c === '}' || c === ']') {
+      depth -= 1;
+    } else if (c === ',') {
+      expectKey = depth === 1;
+    }
+  }
+  return keys;
+}
 
 /**
  * Re-validates the final output (PI-3, PI-7): exactly {answer: string <= 200 chars,
  * citations: integers 1..nInPrompt}, at most min(4, nInPrompt) distinct citations.
  * Duplicates are removed (first occurrence wins) before the count is checked.
+ *
+ * A repeated top-level key is refused: JSON.parse keeps the LAST "answer", while
+ * AnswerStream has already streamed the FIRST, so the visitor would have seen a
+ * different answer from the validated one. An answer that is empty after removing
+ * invisible characters and trimming is refused too (it is not an answer).
  */
 export function parseOutput(content: string, nInPrompt: number): ParsedOutput {
   let value: unknown;
@@ -145,6 +187,7 @@ export function parseOutput(content: string, nInPrompt: number): ParsedOutput {
   if (keys.length !== 2 || keys[0] !== 'answer' || keys[1] !== 'citations') {
     return { ok: false, reason: 'shape' };
   }
+  if (topLevelKeys(content).length !== 2) return { ok: false, reason: 'duplicate_key' };
   const { answer, citations } = value as { answer: unknown; citations: unknown };
   if (typeof answer !== 'string' || !Array.isArray(citations)) {
     return { ok: false, reason: 'shape' };
@@ -160,7 +203,9 @@ export function parseOutput(content: string, nInPrompt: number): ParsedOutput {
   if (unique.length > Math.min(GENERATION.maxCitations, nInPrompt)) {
     return { ok: false, reason: 'citation_range' };
   }
-  return { ok: true, answer: stripInvisible(answer).trim(), citations: unique };
+  const clean = stripInvisible(answer).trim();
+  if (clean.length === 0) return { ok: false, reason: 'answer_empty' };
+  return { ok: true, answer: clean, citations: unique };
 }
 
 /** Passage numbers -> chunk ids, from the api's own list of passages AS INCLUDED in the
