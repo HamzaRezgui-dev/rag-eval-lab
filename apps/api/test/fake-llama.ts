@@ -38,6 +38,9 @@ export interface Script {
   /** /apply-template never answers; the request ends only when the caller aborts it
    * (an ask that is still counting its prompt, i.e. before the slot). */
   holdTemplate?: boolean;
+  /** /tokenize answers only once this settles: the api's admission (which counts the
+   * question's tokens before the stream opens) waits there. */
+  holdTokenize?: Promise<void>;
 }
 
 export const DEFAULT_SCRIPT: Script = {
@@ -119,6 +122,7 @@ export class FakeLlama {
     if (req.url === '/tokenize') {
       const content = String(body.content);
       this.tokenized.push(content);
+      if (this.script.holdTokenize) await this.script.holdTokenize;
       return json(200, { tokens: Array.from({ length: fakeTokens(content) }, (_, i) => i) });
     }
     if (req.url === '/apply-template') {

@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { AddressInfo } from 'node:net';
+import { request } from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
 import { AppModule } from '../src/app.module';
 import { CLOCK, type Clock, systemClock } from '../src/ask/clock';
 import { APP_CONFIG, type AppConfig, loadConfig } from '../src/config';
@@ -304,4 +305,50 @@ export async function until(cond: () => boolean, ms = 3_000): Promise<void> {
     if (Date.now() > end) throw new Error('condition not met in time');
     await sleep(10);
   }
+}
+
+/**
+ * Sends an ask on a socket of its own (no keep-alive pool), so the test can drop it at
+ * any point, also before the api has answered anything. `leave()` destroys the client
+ * socket and resolves once the api's end of that socket has closed: from then on the api
+ * has had its chance to see the client go.
+ */
+export function rawAsk(
+  h: Harness,
+  body: unknown,
+  opts: { ip?: string; path?: string; headers?: Record<string, string> } = {},
+): { leave: () => Promise<void> } {
+  const server = h.app.getHttpServer();
+  let serverSide: Socket | undefined;
+  const onConnection = (s: Socket) => {
+    serverSide ??= s;
+  };
+  server.on('connection', onConnection);
+  const url = new URL(`${h.base}${opts.path ?? '/api/ask'}`);
+  const req = request({
+    host: url.hostname,
+    port: url.port,
+    path: url.pathname,
+    method: 'POST',
+    agent: false,
+    headers: {
+      'content-type': 'application/json',
+      'x-client-ip': opts.ip ?? freshIp(),
+      ...opts.headers,
+    },
+  });
+  req.on('error', () => undefined); // the test destroys it on purpose
+  req.end(JSON.stringify(body));
+  return {
+    leave: async () => {
+      await until(() => serverSide !== undefined);
+      const side = serverSide as Socket;
+      const closed = side.destroyed
+        ? Promise.resolve()
+        : new Promise<void>((r) => side.once('close', () => r()));
+      req.destroy();
+      await closed;
+      server.off('connection', onConnection);
+    },
+  };
 }

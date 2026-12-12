@@ -13,6 +13,7 @@ import {
   freshIp,
   makeApp,
   names,
+  rawAsk,
   sleep,
   testClock,
   testConfig,
@@ -509,6 +510,76 @@ describe('cancellation (DOS-3, DOS-14, DOS-17)', () => {
       llm.reset();
       expect(names(await ask(own.base, Q, { ip })).at(-1)).toBe('done');
     } finally {
+      await own.app.close();
+    }
+  });
+});
+
+describe('a client that leaves during admission, before the stream opens (review S1)', () => {
+  // Admission (questionId lookup, llm /tokenize) runs before the stream opens. A client
+  // that goes away in that window must not get retrieval, a queue place, a generation or
+  // a daily-cap unit, and must not keep its in-flight token.
+  let logSpy: jest.SpyInstance;
+  const askLines = (route: string) =>
+    (logSpy.mock.calls as unknown[][])
+      .map((c) => c[0] as { event?: string; route?: string; status?: string })
+      .filter((l) => l?.event === 'ask' && l.route === route);
+
+  beforeEach(() => {
+    logSpy = jest.spyOn(Logger.prototype, 'log');
+  });
+  afterEach(() => logSpy.mockRestore());
+
+  it('/api/ask: no retrieval, no generation, no cap unit; the IP can ask again', async () => {
+    const own = await makeApp(testConfig(llm, { dailyPerClient: 1, dailyGlobal: 100 }));
+    const tokenize = deferred();
+    const prompt = deferred();
+    try {
+      llm.reset({ holdTokenize: tokenize.promise, hold: prompt.promise });
+      const ip = freshIp();
+      const client = rawAsk(own, Q, { ip });
+      await until(() => llm.tokenized.length === 1); // admission is counting tokens
+      await client.leave();
+      tokenize.resolve();
+      // Either the api logs the ask as ended, or (the bug) it goes on to the model.
+      await until(() => askLines('ask').length === 1 || llm.completions.length > 0);
+      expect(llm.completions).toHaveLength(0);
+      expect(own.mlCalls).toHaveLength(0);
+      expect(askLines('ask')[0].status).toBe('aborted');
+      llm.reset();
+      // in-flight token free (no 429 ask_in_progress), cap unit not spent (no daily_limit)
+      const again = await ask(own.base, Q, { ip });
+      expect(again.status).toBe(200);
+      expect(names(again).at(-1)).toBe('done');
+    } finally {
+      tokenize.resolve();
+      prompt.resolve();
+      await own.app.close();
+    }
+  });
+
+  it('/internal/answer: no retrieval, no generation; lane G free for the next call', async () => {
+    const TOKEN = 'internal-token-0123456789abcdef-xyz';
+    const own = await makeApp(testConfig(llm, { internalEnabled: true, internalToken: TOKEN }));
+    const tokenize = deferred();
+    const prompt = deferred();
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    try {
+      llm.reset({ holdTokenize: tokenize.promise, hold: prompt.promise });
+      const client = rawAsk(own, Q, { path: '/internal/answer', headers: auth });
+      await until(() => llm.tokenized.length === 1);
+      await client.leave();
+      tokenize.resolve();
+      await until(() => askLines('internal').length === 1 || llm.completions.length > 0);
+      expect(llm.completions).toHaveLength(0);
+      expect(own.mlCalls).toHaveLength(0);
+      expect(askLines('internal')[0].status).toBe('aborted');
+      llm.reset();
+      const again = await ask(own.base, Q, { path: '/internal/answer', headers: auth });
+      expect(again.json).toMatchObject({ result: 'done', outcome: 'answered' });
+    } finally {
+      tokenize.resolve();
+      prompt.resolve();
       await own.app.close();
     }
   });

@@ -22,7 +22,7 @@ import type { Request, Response } from 'express';
 import { requestIdOf } from '../common/request-id';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { AskAdmission } from './ask.admission';
-import { askLogLine, codeOf } from './ask.controller';
+import { askLogLine, clientAbort, codeOf } from './ask.controller';
 import { AskDto } from './ask.dto';
 import type { RetrievalEvent } from './ask.types';
 import { type AnswerResult, AnswerService } from './answer.service';
@@ -77,6 +77,9 @@ export class InternalController {
   @HttpCode(HttpStatus.OK)
   async answer(@Body() dto: AskDto, @Req() req: Request, @Res() res: Response): Promise<void> {
     const requestId = requestIdOf(req);
+    // Before admission, as on /api/ask (review S1): a caller gone during admission
+    // gets no retrieval, no lane G place and no generation.
+    const ctrl = clientAbort(res);
     let admitted: Awaited<ReturnType<AskAdmission['admit']>>;
     try {
       admitted = await this.admission.admit(dto, null);
@@ -85,11 +88,13 @@ export class InternalController {
       throw err;
     }
     const { release, ...input } = admitted;
-    const ctrl = new AbortController();
+    if (ctrl.signal.aborted) {
+      input.ticket.release();
+      release();
+      this.logger.log(askLogLine(requestId, null, 'internal', dto, input.k, null, 'aborted'));
+      return;
+    }
     const deadline = setTimeout(() => ctrl.abort('deadline'), this.config.ask.askDeadlineMs);
-    res.on('close', () => {
-      if (!res.writableEnded) ctrl.abort('client');
-    });
     let retrieval: RetrievalEvent | null = null;
     let result: AnswerResult | null = null;
     try {

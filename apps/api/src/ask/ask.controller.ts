@@ -92,6 +92,11 @@ export class AskController {
   async ask(@Body() dto: AskDto, @Req() req: Request, @Res() res: Response): Promise<void> {
     const requestId = requestIdOf(req);
     const clientKey = requestClientKey(req);
+    // The ask's one AbortSignal: client gone, or the 120 s hard deadline (DOS-14). The
+    // close listener goes on BEFORE admission (questionId lookup, llm /tokenize): a
+    // client that leaves in that window must not get a generation, spend a cap unit or
+    // keep its in-flight token (review S1).
+    const ctrl = clientAbort(res);
     let admitted: Awaited<ReturnType<AskAdmission['admit']>>;
     try {
       admitted = await this.admission.admit(dto, clientKey);
@@ -100,13 +105,15 @@ export class AskController {
       throw err; // plain JSON through the exception filter, before any stream
     }
     const { release, ...input } = admitted;
+    if (ctrl.signal.aborted) {
+      input.ticket.release();
+      release();
+      this.logger.log(askLogLine(requestId, clientKey, 'ask', dto, input.k, null, 'aborted'));
+      this.timingsRepo.record(input.config, input.k, emptyTimingsRow(), 'aborted');
+      return;
+    }
 
-    // The ask's one AbortSignal: client gone, or the 120 s hard deadline (DOS-14).
-    const ctrl = new AbortController();
     const deadline = setTimeout(() => ctrl.abort('deadline'), this.config.ask.askDeadlineMs);
-    res.on('close', () => {
-      if (!res.writableEnded) ctrl.abort('client');
-    });
     const sse = new SseWriter(res);
     const heartbeat = setInterval(() => sse.heartbeat(), this.config.ask.heartbeatMs);
     let result: AnswerResult | null = null;
@@ -150,6 +157,17 @@ export class AskController {
       );
     }
   }
+}
+
+/** An AbortController that aborts with reason 'client' when the response's socket closes
+ * before the response was ended. Attach it before any await on the request's path. */
+export function clientAbort(res: Response): AbortController {
+  const ctrl = new AbortController();
+  if (res.destroyed) ctrl.abort('client');
+  res.on('close', () => {
+    if (!res.writableEnded) ctrl.abort('client');
+  });
+  return ctrl;
 }
 
 function emptyTimingsRow() {
