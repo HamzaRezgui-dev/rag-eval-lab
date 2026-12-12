@@ -1068,3 +1068,38 @@ and settings (threads, context size, k).
   source: the compression middleware skips responses with `Cache-Control: no-transform`,
   which api sends. If so, `compress: false` is a second safeguard, and the test guards
   the behaviour, not that flag.
+
+### 2026-12-12: orjson advisories red the security job; the lock's "via" was misread
+- Milestone: M4 (devops), ADR-047.
+- What happened: CI runs 49006258201 and 49007137098 failed in `security`: pip-audit on
+  `requirements-cli.lock` reported "Found 4 known vulnerabilities in 1 package" (orjson
+  3.13.0: PYSEC-2026-4403, -4404, -4405, -4406), with an empty "Fix Versions" column.
+  The first reading was "orjson comes via fastapi", which was odd because
+  `requirements.lock` and `requirements-dev.lock` pin the same fastapi without orjson.
+- Root cause: uv writes the `# via` comment after a package's hashes. The
+  `# via fastapi` just above `orjson==3.13.0` belongs to `opentelemetry-api`. orjson's own
+  annotation, below its hashes, is `# via ranx`. ranx 0.3.21's METADATA has an
+  unconditional `Requires-Dist: orjson`, and `ranx/io.py` and `data_structures/qrels.py`
+  import it at module level. No fixed release exists: OSV has only `last_affected: 3.13.0`
+  events for all 4 IDs, and PyPI's latest is 3.13.0. `make lock` produced no diff in any
+  of the 5 locks, so the lock was not stale.
+- Fix: not removable without breaking `import ranx`. That would silently turn the ADR-010
+  cross-check into "skipped". So the ml-cli pip-audit line waives exactly these 4 IDs,
+  and `.github/scripts/pip-audit-waivers.py` fails the job once a fix is published, an ID
+  is no longer reported, or after 2027-01-12. The other audits stay strict.
+- Evidence: the step's `run:` block, cut out of ci.yml, run with
+  `bash --noprofile --norc -eo pipefail` in the pinned Python 3.12.16 image. Before the
+  fix: exit 1, 4 vulns. After: exit 0, "No known vulnerabilities found" for
+  requirements.lock and requirements-dev.lock, "No known vulnerabilities found, 4
+  ignored" for requirements-cli.lock, and both license scans passed. Waiving only 3 IDs
+  gives "Found 1 known vulnerability, ignored 3", exit 1. The waiver check fails (exit
+  1) on a fix version, on a stale ID, on a past review date, and on empty input. On the
+  throwaway `rag-eval-lab-orjson` project (own image tags, `--env-file /dev/null`,
+  removed after): `make test-ml` gave 959 passed, 26 skipped. The ml-cli eval gate gave
+  PASS, 36 of 36 metrics at +0.0000, in 47 s. The first draft built the flags with
+  `$(printf ...)` on an unquoted string. The CI lint job's actionlint (shellcheck SC2046,
+  SC2086) would have failed it, so it now uses a bash array; actionlint 1.7.12 is clean.
+- Lesson: read a uv lock entry from `name==` down to the next `name==`, and confirm the
+  annotation with the package's own METADATA before changing anything. A waiver needs an
+  end condition in code (a fix appears, the ID goes away, a date passes); a comment alone
+  is not enough. pip-audit's `--ignore-vuln` also hides the fix once it lands.

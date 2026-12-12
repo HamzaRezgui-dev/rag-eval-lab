@@ -1,6 +1,6 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (test-engineer: api e2e flake found and fixed, e2e/ lint, M4 test gaps; before that e2e-tester: Ask journeys, XSS fixtures and axe on the fake llm)
+**Last updated**: 2026-12-12 (devops: CI security job fixed with a time-boxed orjson waiver, ADR-047; before that test-engineer: api e2e flake found and fixed, e2e/ lint, M4 test gaps; before that e2e-tester: Ask journeys, XSS fixtures and axe on the fake llm)
 
 **Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend, web proxy, gen eval, UI, e2e and test pass done, review next)
 
@@ -135,6 +135,19 @@
        check) were not run: the permission check refused my run of `make test-ml`.
        No ml or compose file changed since `af013c5`.
    Next: **reviewer**. Ask Hamza before pushing.
+   **devops: CI `security` job fixed (2026-12-12), local commits, not pushed** (ADR-047,
+   lessons.md "orjson advisories"). Runs 49006258201 and 49007137098 failed on 4 orjson
+   3.13.0 advisories (PYSEC-2026-4403 to 4406, no fixed release on OSV or PyPI) in
+   `requirements-cli.lock` only. Cause: ranx requires and imports orjson (`# via ranx`);
+   the `# via fastapi` above it belongs to opentelemetry-api. `make lock` gave no diff.
+   Fix: time-boxed `--ignore-vuln` for those 4 IDs on the ml-cli pip-audit line only,
+   plus `.github/scripts/pip-audit-waivers.py`, which fails the job once a fix is out, an
+   ID is no longer reported, or after **2027-01-12**. Verified locally: the CI step
+   extracted from ci.yml passes (2 strict audits clean, ml-cli "4 ignored", licenses ok),
+   waiving 3 of 4 IDs still fails, `make test-ml` 959 passed / 26 skipped, ml-cli eval
+   gate PASS 36/36 (throwaway `rag-eval-lab-orjson`, own image tags, removed after).
+   Hamza: Dependabot alerts look disabled on the GitHub repo (the API returns 404), so
+   CI is the only warning. Turning them on is your call.
 4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify;
    re-measure the relevance gate on the served `full` corpus, ADR-044), M6 multi-hop fix,
    then harden (security audit, sre) and the writer step.
@@ -192,7 +205,11 @@
   `9df4a68`).
 - Not run by test-engineer (permission check refused `make test-ml`): `make test-ml`
   and the Docker parts of `make lint` (ruff in ml-test, the compose llm check). No ml or
-  compose file changed in that step; run them before pushing.
+  compose file changed in that step; run them before pushing. Update 2026-12-12
+  (devops): `make test-ml` ran on a throwaway project at `ac2bc17` plus the CI fix:
+  959 passed, 26 skipped. The Docker parts of `make lint` are still not run.
+- orjson waiver (ADR-047) expires 2027-01-12: CI goes red then, or sooner if orjson
+  ships a fix.
 - Hamza committed `.env.example` (`1fa4e89`, "added env example missing variables");
   agents have not read it, so the `.env.example` item below may be out of date.
 - Throwaway compose project `rag-eval-lab-m4` (images `rag-eval-lab-m4/*:dev`, volumes

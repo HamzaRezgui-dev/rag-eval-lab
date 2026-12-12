@@ -1369,3 +1369,54 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   suites see it).
 - Revisit when: GitHub's free runners can run the model in a minute or less, or the
   wire format of a new llama.cpp pin differs from the fake's (check at the re-pin).
+
+## ADR-047: Time-boxed pip-audit waiver for orjson 3.13.0 in the ml-cli lock only
+- Date: 2026-12-12
+- Status: Accepted (devops). Review by 2027-01-12.
+- Context: the CI `security` job failed (runs 49006258201, 49007137098). pip-audit
+  reported 4 advisories in orjson 3.13.0 in `requirements-cli.lock`: PYSEC-2026-4403
+  (loads() key hash collisions), -4404 (dumps() heap overflow, strings then numbers),
+  -4405 (loads() use-after-free on a released memoryview), -4406 (dumps() heap overflow
+  closing nested arrays), published 2026-12-08 to 12-10. Checked on OSV (api.osv.dev):
+  all 4 have only `last_affected: 3.13.0` events (or an explicit version list ending at
+  3.13.0), no `fixed` event. 3.13.0 is the latest on PyPI. orjson is in no other lock.
+- Why orjson is there: ranx (ADR-010 cross-check, ml-cli only). ranx 0.3.21's
+  METADATA has an unconditional `Requires-Dist: orjson`, and `ranx/io.py` and
+  `ranx/data_structures/qrels.py` do `import orjson` at module level, so `import ranx`
+  needs it. The lock's `# via ranx` is under the orjson entry. (In uv's output the
+  `# via` comment follows the hashes, so the `# via fastapi` just above `orjson==`
+  belongs to opentelemetry-api.) `make lock` re-run on 2026-12-12 changed none of the 5
+  locks, so the lock is not stale.
+- Exposure: ml-cli is a dev-machine and CI image, never deployed (ADR-027, ADR-032). Our
+  code builds ranx `Qrels`/`Run` from in-memory dicts and calls `evaluate`
+  (`eval/ranx_check.py`). orjson.loads/dumps sit only behind ranx's file I/O
+  (`from_file`, `save`), which we never call. Inputs are our own fixtures and pinned
+  datasets, not attacker-controlled JSON.
+- Options considered:
+  1. Remove orjson from the lock (uv override, or install ranx with `--no-deps`). Cons:
+     `import ranx` fails, `ranx_available()` returns False, and the cross-check is
+     silently skipped ("ranx not installed"). That is worse than the waiver.
+  2. Drop ranx and the cross-check. Cons: loses ADR-010's correctness check of the
+     headline metrics to avoid code we never call.
+  3. Pin an older orjson. Cons: OSV lists every release back to 2.0.10 (4403) and 3.5.0
+     (4405) as affected. Nothing older is clean, and a downgrade would still be
+     vulnerable.
+  4. Waive the 4 IDs on the ml-cli pip-audit line only, with a review date and a check
+     that ends the waiver.
+- Decision: option 4. In `ci.yml` the ml-cli line gets `--ignore-vuln` for exactly these
+  4 IDs. The `requirements.lock` and `requirements-dev.lock` audits (everything that is
+  deployed or used by test-ml) stay strict, and any new advisory in the ml-cli lock still
+  fails. `.github/scripts/pip-audit-waivers.py` re-runs the ml-cli audit as JSON. It
+  fails the job when a waived ID gets a fix version, when a waived ID is no longer
+  reported, or after 2027-01-12.
+- Why: a blanket or untracked ignore is how waivers go stale. pip-audit's
+  `--ignore-vuln` alone would also hide the fix when it lands. Dependabot has no pip
+  entry (it does not read the uv-compiled `.lock` files). On 2026-12-12 the GitHub API
+  returned 404 for both the repo's Dependabot alerts and its dependency-graph SBOM, so
+  CI is the only place that would notice.
+- Consequences: one extra pip-audit run of the ml-cli lock per CI run. The job
+  goes red when orjson ships a fix. `make lock` keeps existing pins, so add
+  `orjson>=<fixed>` to `requirements-cli.in`, run `make lock`, then delete the
+  `cli_waived` block and restore the plain ml-cli pip-audit line.
+- Revisit when: orjson publishes a fixed release, ranx drops or makes orjson optional,
+  or on 2027-01-12, whichever comes first.
