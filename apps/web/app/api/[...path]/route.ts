@@ -7,6 +7,7 @@ import {
   readCapped,
   resolveUpstream,
   upstreamRequestHeaders,
+  upstreamTimeouts,
 } from '@/lib/proxy-rules';
 
 // Route handler, not rewrites(): the allowlist lives here, not in middleware/proxy
@@ -15,7 +16,40 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const API_URL = (process.env.API_URL ?? 'http://api:3001').replace(/\/+$/, '');
-const UPSTREAM_TIMEOUT_MS = 10_000;
+
+/**
+ * Passes api's body through chunk by chunk (no buffering, system-design 4.5) and ends
+ * the exchange's timers when the body ends. If the browser goes away, Next cancels this
+ * stream and the upstream fetch is aborted, so api sees the disconnect (DOS-3, DOS-17).
+ */
+function passThrough(
+  src: ReadableStream<Uint8Array>,
+  ctrl: AbortController,
+  done: () => void,
+): ReadableStream<Uint8Array> {
+  const reader = src.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(out) {
+      try {
+        const { done: end, value } = await reader.read();
+        if (end) {
+          done();
+          out.close();
+        } else {
+          out.enqueue(value);
+        }
+      } catch (err) {
+        done();
+        out.error(err);
+      }
+    },
+    async cancel(reason) {
+      done();
+      ctrl.abort(reason);
+      await reader.cancel(reason).catch(() => undefined);
+    },
+  });
+}
 
 function json(status: number, code: string, message: string): Response {
   return Response.json({ code, message }, { status, headers: { 'cache-control': 'no-store' } });
@@ -51,21 +85,49 @@ async function forward(req: Request, method: 'GET' | 'POST'): Promise<Response> 
     clientIpFromXff(req.headers.get('x-forwarded-for')),
     requestId,
   );
+  // One signal for the upstream exchange: the browser left, the headers did not come in
+  // time, or the route's total limit passed (10 s for JSON routes, 125 s for /api/ask,
+  // threat model CFG-7).
+  const timeouts = upstreamTimeouts(resolved.upstreamPath);
+  const ctrl = new AbortController();
+  const abort = (reason: unknown) => {
+    if (!ctrl.signal.aborted) ctrl.abort(reason);
+  };
+  const onClientGone = () => abort(req.signal.reason);
+  req.signal.addEventListener('abort', onClientGone, { once: true });
+  if (req.signal.aborted) onClientGone();
+  const headersTimer = setTimeout(
+    () => abort(new DOMException('upstream headers timeout', 'TimeoutError')),
+    timeouts.headersMs,
+  );
+  const totalTimer = setTimeout(
+    () => abort(new DOMException('upstream timeout', 'TimeoutError')),
+    timeouts.totalMs,
+  );
+  const done = () => {
+    clearTimeout(headersTimer);
+    clearTimeout(totalTimer);
+    req.signal.removeEventListener('abort', onClientGone);
+  };
+
   let upstream: Response;
   try {
     upstream = await fetch(`${API_URL}${resolved.upstreamPath}`, {
       method,
       headers,
       body: body as BodyInit | undefined,
-      signal: AbortSignal.any([req.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
+      signal: ctrl.signal,
       redirect: 'manual',
       cache: 'no-store',
     });
   } catch {
+    done();
     return json(502, 'api_unavailable', 'The API is unavailable, retry shortly.');
   }
-  // Stream the body through (needed for SSE in M4); only allowlisted headers.
-  return new Response(upstream.body, {
+  clearTimeout(headersTimer);
+  if (!upstream.body) done();
+  // Stream the body through (SSE for /api/ask); only allowlisted headers.
+  return new Response(upstream.body ? passThrough(upstream.body, ctrl, done) : null, {
     status: upstream.status,
     headers: downstreamResponseHeaders(upstream.headers),
   });

@@ -11,11 +11,14 @@ const upstream = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   upstream.mockReset();
-  upstream.mockResolvedValue(
-    new Response('{"ok":true}', {
-      status: 200,
-      headers: { 'content-type': 'application/json', 'set-cookie': 'a=b', 'x-powered-by': 'x' },
-    }),
+  // A fresh Response per call, as a real fetch gives (the handler reads its body stream).
+  upstream.mockImplementation(() =>
+    Promise.resolve(
+      new Response('{"ok":true}', {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'set-cookie': 'a=b', 'x-powered-by': 'x' },
+      }),
+    ),
   );
   vi.stubGlobal('fetch', upstream);
 });

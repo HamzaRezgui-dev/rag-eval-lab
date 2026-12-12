@@ -29,6 +29,9 @@ const PAGE_SIZE = /^([1-9]|[1-4][0-9]|50)$/; // 1..50
 
 const RULES: RouteRule[] = [
   { method: 'POST', pattern: /^\/api\/search$/, upstream: () => '/api/search' },
+  // Ask (M4): server-sent events, same POST checks and 16 KB cap; its own timeouts
+  // (upstreamTimeouts below, threat model CFG-7). No query parameters.
+  { method: 'POST', pattern: /^\/api\/ask$/, upstream: () => '/api/ask' },
   {
     method: 'GET',
     pattern: /^\/api\/questions$/,
@@ -103,6 +106,28 @@ export function resolveUpstream(method: string, rawPath: string, search: string)
   const qs = out.toString();
   if (qs) path += `?${qs}`;
   return { ok: true, upstreamPath: path };
+}
+
+export interface UpstreamTimeouts {
+  /** Until api's response headers arrive. */
+  headersMs: number;
+  /** Whole exchange, body included (a streamed body is cut at this point). */
+  totalMs: number;
+}
+
+/** JSON routes: 10 s for everything, body included (unchanged since M1). */
+export const DEFAULT_TIMEOUTS: UpstreamTimeouts = { headersMs: 10_000, totalMs: 10_000 };
+
+/**
+ * /api/ask streams for up to api's 120 s ask deadline (threat model CFG-7, DOS-14). The
+ * headers come fast (api opens the stream right after admission), so 5 s for them; then
+ * no cut before 125 s, so api's own deadline and its final `error` event always win.
+ */
+export const ASK_TIMEOUTS: UpstreamTimeouts = { headersMs: 5_000, totalMs: 125_000 };
+
+/** Timeouts for a resolved upstream path (resolveUpstream's output). */
+export function upstreamTimeouts(upstreamPath: string): UpstreamTimeouts {
+  return upstreamPath === '/api/ask' ? ASK_TIMEOUTS : DEFAULT_TIMEOUTS;
 }
 
 /**
