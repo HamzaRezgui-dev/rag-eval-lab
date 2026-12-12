@@ -123,6 +123,52 @@ docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /a
 docker compose --profile tools run --rm --no-deps ml-cli eval retrieval --config hybrid-rerank-n20 --subset dev2000 --sample 500
 ```
 
+## What M4 adds (eval side): answer quality on gen200
+
+Measured on the dev machine (AMD Ryzen 7 7700) with the llm under the VPS limits
+(cpuset 1-3, `-t 3`, 3 GB, no swap), through the demo's own pipeline (`/internal/answer`:
+same retrieval, prompt, token budget, JSON schema and generation slot as `/api/ask`).
+gen200 = 200 dev2000 questions (160 bridge, 40 comparison), chosen by a fixed seed with
+the same stratified rule as the subsets (`eval/samples/gen200.txt`). Retrieval: live
+`dense` (bge, HNSW). Full tables: [`gen200/summary.md`](eval/reports/dev2000/gen200/summary.md).
+
+| run | n | EM | F1 | HHEM | citation precision | citation recall | gold in prompt | valid output | TTFT p50 |
+|---|---|---|---|---|---|---|---|---|---|
+| k_gen 3 | 200 | 0.415 | 0.532 | 0.679 | 0.861 | 0.547 | 0.775 | 200 / 200 | 4.7 s |
+| k_gen 5 | 100 | 0.430 | 0.547 | 0.678 | 0.844 | 0.575 | 0.815 | 100 / 100 | 8.4 s |
+
+- **k_gen 5 is not worth it.** It ran on a fixed 100-question subset of gen200 (a
+  measured scope cut: the probe showed about 10 s per ask). On those same 100 questions it
+  puts more gold paragraphs in the prompt (10 better, 0 worse, sign test p 0.002) but EM
+  (0.450 vs 0.430) and F1 (0.538 vs 0.547) do not move beyond noise, and the first token
+  takes almost twice as long. The default stays k_gen 3 (ADR-026).
+- **The ceiling is retrieval.** Citation recall 0.547 against 0.775 of gold paragraphs in
+  the prompt at all; bridge questions EM 0.362 vs 0.625 for comparison.
+- **HHEM is a weak signal on short answers**: mean 0.698 for exact-match answers vs 0.664
+  for wrong ones. It measures support by the cited passages, not correctness. It runs
+  through our own loader with no remote code, checked against the upstream path to
+  1.2e-7 (ADR-043).
+- **Relevance gate** for free-text asks (ADR-044): dense 0.61 and fts 0.59, the lowest
+  gen200 top-1 score rounded down. It stops 32 of 40 committed off-topic asks on dense
+  and gates none of the 200 gen200 questions. It is off for hybrid, whose rank-only RRF
+  score stops none of them.
+
+```sh
+# dev2000 served (SERVE_SUBSET=dev2000, ingested and embedded), HHEM files fetched:
+docker compose --profile tools run --rm fetch --what hhem flan-t5-base
+export INTERNAL_TOKEN=$(openssl rand -hex 24)   # throwaway; enables /internal/answer
+C="docker compose -f docker-compose.yml -f docker-compose.eval.yml"
+$C --profile gen up -d --wait
+$C --profile tools run --rm --no-deps ml-cli eval generation --subset dev2000 --config dense --k 3
+$C --profile tools run --rm --no-deps ml-cli eval generation --subset dev2000 --config dense --k 5 --sample 100
+$C --profile tools run --rm --no-deps ml-cli eval relevance --subset dev2000
+$C --profile tools run --rm --no-deps ml-cli eval gen-summary --subset dev2000
+```
+
+`docker-compose.eval.yml` is the only place that turns on the api's internal route; the
+main compose file never passes it (ADR-041). The generate phase appends each answer to
+`raw-*.jsonl` and resumes after an interruption; `--phase score` re-scores without the llm.
+
 ## Architecture (M1)
 
 ```mermaid

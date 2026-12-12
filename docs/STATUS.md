@@ -1,12 +1,12 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (backend-dev: M4 generation path committed and measured on the dev machine)
+**Last updated**: 2026-12-12 (data-engineer: HHEM own loader, gen200 eval, relevance-gate thresholds)
 
-**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend and web proxy done, gen eval and UI next)
+**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend, web proxy and gen eval done, UI next)
 
 ## Done
 - **Design** (approved 2026-12-05): `docs/plan.md` (milestones M1 to M6 in section 13),
-  `docs/system-design.md`, `docs/decisions.md` (ADR-001 to ADR-039 plus amendments),
+  `docs/system-design.md`, `docs/decisions.md` (ADR-001 to ADR-044 plus amendments),
   `docs/threat-model.md` (M4 update: section 6.9, sections 12 and 13), `docs/oss-bom.md`.
 - **M1** (pushed): compose stack (db pgvector, migrate dbmate, ops ingest, ml-serve FastAPI,
   api NestJS, web Next.js), HotpotQA `ci` fixture, Postgres FTS search, hardening (roles,
@@ -33,22 +33,30 @@
     - real-model scripts `apps/api/scripts/{measure-ask.mjs,real-llm-check.cjs}` and the
       dev reports in `eval/reports/ci/llm/`;
     - ADR-028 dev part measured: **pass** (see "Measured results").
-  - Threat model section 13 status: done except HHEM (data-engineer), the Playwright XSS
-    fixtures and the "not supported" rendering (frontend-dev, e2e-tester), Trivy on the llm
-    image (devops), and gen runs storing every versioning field (data-engineer via
-    `/internal/answer`, which returns promptVersion and llamaBuild; GGUF sha256, image
-    digest and flags come from ml-cli's pins).
+  - data-engineer (2026-12-12), all local, not pushed:
+    - HHEM-2.1-Open through our own loader, no remote code (`apps/ml/src/rag_eval_ml/hhem.py`,
+      pins for HHEM and flan-t5-base, parity fixture `apps/ml/tests/data/hhem_parity.json`,
+      ADR-043); CI ml-cli job now fetches `bge hhem flan-t5-base` (about 700 MB cached);
+    - `ml eval generation` (gen200 through `/internal/answer`, resumable raw JSONL, then
+      EM/F1/HHEM/citations/compliance into `eval_run` kind `generation`), `ml eval
+      relevance`, `ml eval gen-summary`, `ml eval gen200-ids`; `eval/samples/gen200.txt`
+      and `offtopic.txt`; `docker-compose.eval.yml` (the only place that enables the
+      internal route);
+    - stored runs and reports in `eval/reports/dev2000/gen200/`;
+    - relevance gate measured and set (dense 0.61, fts 0.59, hybrid off; ADR-044).
+  - Threat model section 13 status: done except the Playwright XSS fixtures and the "not
+    supported" rendering (frontend-dev, e2e-tester) and Trivy on the llm image (devops).
+    HHEM (SC-14) is done; stored gen runs carry prompt version, llama build, GGUF sha256,
+    llm and api image ids, k_gen and code version (EXP-11; the llm flags are referenced as
+    "docker-compose.yml at code_version", not copied).
 
 ## Next
-1. **data-engineer**:
-   - HHEM own loader without remote code (pins incl. flan-t5-base; parity fixture);
-   - gen eval on gen200 (EM, F1, HHEM, citation precision/recall, compliance) at k_gen 3 and 5;
-   - measure and set the relevance-gate threshold (no gen200 question below it);
-   - the generation run goes through `/internal/answer` (needs `INTERNAL_ROUTES_ENABLED=true`
-     and a 32+ char `INTERNAL_TOKEN` on the api, dev stack only; caps skipped, lane G
-     shared, ADR-041). At the measured dev speed (about 6 s per ask at k_gen 3) gen200 x 2
-     values of k_gen is roughly 45 to 60 min of generation.
-   - DOS-13 (4): stored gen200 answers shown when the daily budget is reached (ADR-042).
+1. **backend-dev** (small): DOS-13 (4), stored gen200 answers shown when the daily budget
+   is reached (ADR-042): the stored run is `64c592e0-2ffa-45e4-8599-6c79067747e5`
+   (gen-dense-k3, `dev2000/gen200`) in the throwaway DB, and
+   `eval/reports/dev2000/gen200/gen-dense-k3.json` in the repo. Also the cold-start
+   finding: the first dense ask after `up -d` hit the api's 2 s ml timeout
+   (`retrieval_unavailable`, lessons.md 2026-12-12); warm up dense or allow more time.
 2. Then **frontend-dev**: ask UI with streaming answer, citations linking to passages,
    timing panel from llama.cpp timings, plain-text rendering (XSS-3/4), "no confident
    answer" style; `citations: []` renders as "not supported by the shown passages" (PI-6:
@@ -57,8 +65,9 @@
 3. Then **devops** (CI: llm image build + Trivy scan, fake-llm e2e through web; the compose
    check step is already in ci.yml), **test-engineer**, **e2e-tester** (Playwright "ask and
    see citations"), **reviewer**. Ask Hamza before pushing.
-4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify),
-   M6 multi-hop fix, then harden (security audit, sre) and the writer step.
+4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify;
+   re-measure the relevance gate on the served `full` corpus, ADR-044), M6 multi-hop fix,
+   then harden (security audit, sre) and the writer step.
 
 ## Decisions made (by Hamza in conversation)
 - Variant A (HotpotQA), project folder `projects/rag-eval-lab/` (2026-12-05).
@@ -107,9 +116,14 @@
   `test/ask-helpers.ts`); test-engineer to look for the culprit (e.g. `--runInBand`
   repeats, logs kept on failure).
 - Throwaway compose project `rag-eval-lab-m4` (images `rag-eval-lab-m4/*:dev`, volumes
-  `rag-eval-lab-m4_{gguf,models,pgdata}`) is stopped but its volumes are kept: the `gguf`
-  volume holds the verified 2.1 GB GGUF, so the next agent need not download it again.
-  `docker volume rm` them when no longer needed.
+  `rag-eval-lab-m4_{gguf,models,pgdata}`) is stopped but its volumes are kept: `gguf`
+  holds the verified 2.1 GB GGUF; `models` holds bge, granite, gen-tokenizer, dataset,
+  HHEM and flan-t5-base; `pgdata` now holds the **dev2000** corpus with bge vectors and
+  HNSW (the ci corpus was deleted there, since HNSW needs one corpus per embedder) and
+  the two stored gen200 runs. Its api image now has the measured gate. It was run with an
+  override file (image names, `SERVE_SUBSET=dev2000`, internal route) that lived in the
+  agent's scratch dir; `docker-compose.eval.yml` is the committed equivalent of the
+  internal-route part. `docker volume rm` them when no longer needed.
 - Writing ml-cli reports into `eval/reports` from Hamza's default project failed with
   PermissionError (CLI_UID/CLI_GID did not reach docker.exe); use `--report-dir /tmp/eval-reports` or WSLENV.
 - Docker Desktop stops when the PC restarts or sleeps: ask Hamza to start it (agents must not).
@@ -170,5 +184,23 @@ docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /a
   - disconnect frees the slot after 3.9 to 5.5 s during prompt processing, 64 ms during
     generation; longest allowed ask 860 prompt tokens (exact, = llama prompt_n + cache_n);
     golden prompt byte-identical; marker ask: 0 log hits in 7 containers.
-- **Not measured yet**: gen200 EM/F1/HHEM; anything on the VPS (incl. the ADR-028 `free -m`
-  and VPS-TTFT parts).
+- **gen200** (2026-12-12, dev machine, llm with VPS limits, dense retrieval on dev2000,
+  through `/internal/answer`; `eval/reports/dev2000/gen200/summary.md`):
+
+  | run | n | EM | F1 | HHEM | cit. precision | cit. recall | gold in prompt | compliance | TTFT p50 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | k_gen 3 | 200 | 0.415 | 0.532 | 0.679 | 0.861 | 0.547 | 0.775 | 1.0 | 4.7 s |
+  | k_gen 5 (fixed 100 of gen200) | 100 | 0.430 | 0.547 | 0.678 | 0.844 | 0.575 | 0.815 | 1.0 | 8.4 s |
+
+  - same 100 questions: k_gen 5 vs 3, EM 0.430 vs 0.450 (4 better / 6 worse, p 0.75),
+    F1 0.547 vs 0.538 (10 / 8, p 0.81), gold in prompt 0.815 vs 0.765 (10 / 0, p 0.002):
+    k_gen 3 stays the default (ADR-026);
+  - HHEM mean 0.698 on exact-match answers vs 0.664 on wrong ones: weak signal on short spans;
+  - EM/F1 equal to the official `hotpot_evaluate_v1.py` functions on the stored answers.
+- **HHEM parity** (ADR-043): own loader vs upstream remote code (run once, isolated), 20
+  pairs, max |diff| 1.2e-7 (batch 1) / 3.6e-7 (batch 8); card examples within 1e-4.
+- **Relevance gate** (ADR-044, free text, k 3, dev2000): dense 0.61 (gen200 min 0.611671,
+  margin 0.0017, stops 32/40 off-topic, gates 8/1,800 other dev2000 questions), fts 0.59
+  (min 0.6, stops 10/40, 2 more retrieve nothing), hybrid off (stops 0/40).
+- **Not measured yet**: anything on the VPS (incl. the ADR-028 `free -m` and VPS-TTFT
+  parts, and the gate on the `full` corpus).

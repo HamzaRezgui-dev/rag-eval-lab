@@ -810,3 +810,58 @@ and settings (threads, context size, k).
 - Lesson: "no remote code" does not have to mean "no comparison with the official
   path". Run the official path once, boxed in, record its output and the versions it
   resolved, and keep that as a test fixture.
+
+### 2026-12-12: measuring before running the gen200 eval, and a scope cut
+- Milestone: M4 (data-engineer)
+- Probe first: 5 gen200 questions at each k_gen through `/internal/answer` (real llm,
+  VPS limits: cpuset 1-3, `-t 3`, 3 GB). k_gen 3: mean 8.1 s per question (the first,
+  cold, 13.9 s; the others 6.0 to 7.8 s); k_gen 5: mean 10.0 s. The full plan (200
+  questions at each k) would have taken about 200 x 6.5 s + 200 x 10 s, roughly 55 min.
+- Cut, decided from that measurement: k_gen 3 on all 200 questions, k_gen 5 on a fixed
+  100-question subset of gen200 (same stratified rule, `--sample 100`: 80 bridge, 20
+  comparison, the first 5 being the probe questions). k_gen 3 vs 5 is then compared on
+  the same 100 questions. Planned total about 40 min.
+- The probe rows are not thrown away: the generate phase appends to a JSONL file and
+  resumes, so they are the first rows of the real runs (the first k_gen 3 ask is the
+  cold one, and it is in the timing percentiles).
+- A gap found on the way: the ml-cli image copied `eval/configs` and `eval/baselines`
+  but not the new `eval/samples` (gen200 ids, off-topic asks). The generate phase did not
+  notice, because the committed id list was only checked when the file existed (the
+  rule itself is deterministic, so the questions were right). The Dockerfile now copies
+  `eval/samples`, and a missing list is an error (unit test).
+- Actual run times: k_gen 3, 195 new asks in 1,208.5 s (6.2 s each); k_gen 5, 95 new asks
+  in 927.4 s (9.8 s each). 300 generations, 0 errors, 0 invalid or truncated outputs.
+  HHEM scoring afterwards: 69.5 s for 392 pairs (k_gen 3) and 54.8 s for 198 (k_gen 5)
+  on 8 threads, with the relevance measurement running at the same time.
+
+### 2026-12-12: what gen200 says (and what HHEM does not)
+- Milestone: M4 (data-engineer). Numbers: `eval/reports/dev2000/gen200/summary.md`.
+- EM/F1 cross-checked once against the official functions: the `normalize_answer`,
+  `f1_score` and `exact_match_score` of `hotpot_evaluate_v1.py` (hotpotqa/hotpot commit
+  `fa3a3637`, run from a scratch copy, stdlib only) on the stored answers give the same
+  EM and F1 for both runs (per-question F1 differs by at most 4.4e-7, the report's
+  6-decimal rounding).
+- dense, k_gen 3, 200 questions: EM 0.415, F1 0.532, compliance 1.0, citation precision
+  0.861, citation recall 0.547 with a ceiling of 0.775 (gold paragraphs in the prompt
+  at all), HHEM 0.679. Bridge questions are the weak spot again: EM 0.362 vs 0.625 for
+  comparison, gold in prompt 0.731 vs 0.950.
+- More passages did not mean better answers. On the same 100 questions, k_gen 5 brought
+  gold paragraphs into 10 more prompts and into none fewer (p 0.002), yet EM went 0.450 ->
+  0.430 (4 better, 6 worse) and F1 0.538 -> 0.547 (10 / 8): noise. It costs TTFT p50 4.7 s
+  -> 8.4 s on the dev machine. ADR-026's rule keeps k_gen 3.
+- HHEM barely separates right from wrong answers here: mean 0.698 for EM = 1 vs 0.664 for
+  EM = 0 (medians 0.813 vs 0.823). That is what it should do, read correctly: HHEM asks
+  "is this supported by the cited text", and a wrong answer is often well supported by
+  a wrong passage. On the 15 yes/no questions its mean is 0.557 (EM 0.73): a bare "yes"
+  is not a statement it can check. HHEM is reported, but EM/F1 and citations carry the
+  conclusions.
+- A cold-start error found while checking the gate live: right after `up -d` of the
+  stack, the first dense ask returned `retrieval_unavailable` after 2,037 ms, the api's
+  2 s ml timeout (`ML_TIMEOUT_MS`), although every container was healthy. The next ask
+  (another question) spent 338 ms in retrieval, still far above the warm p50 of 18 ms
+  for dense. The 300 eval asks never hit it (the stack was warm). For
+  the backend/sre: warm up dense in ml-serve's health check, or give the first query more
+  time.
+- Lesson: measure the ceiling next to the metric. Citation recall 0.547 alone looks like
+  a citing problem; next to "gold in prompt" 0.775 it is mostly a retrieval problem
+  (multi-hop, M6).

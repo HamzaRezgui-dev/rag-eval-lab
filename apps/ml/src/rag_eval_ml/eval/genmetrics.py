@@ -1,7 +1,8 @@
 """Generation metrics for the gen200 eval (plan section 9, ADR-011). Pure functions.
 
-EM and F1 follow the official HotpotQA evaluation script (`hotpot_evaluate_v1.py`,
-https://github.com/hotpotqa/hotpot, Apache-2.0): `normalize_answer` (lower case, drop
+EM and F1 follow the official HotpotQA evaluation script (`hotpot_evaluate_v1.py` at
+commit fa3a36370899e1d85822de61e58c85ea19993154, https://github.com/hotpotqa/hotpot,
+Apache-2.0; adapted, attribution here): `normalize_answer` (lower case, drop
 ASCII punctuation, drop the articles a/an/the, collapse whitespace), exact match on the
 normalized strings, and token F1 where a yes/no/noanswer prediction or gold that differs
 from the other side scores 0. Ported line by line; the tests use hand-computed cases.

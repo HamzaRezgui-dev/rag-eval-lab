@@ -1,0 +1,20 @@
+# Dev-machine override for the generation eval (`ml eval generation`, ADR-041). Never
+# used in production: it enables the api's /internal/answer route.
+#
+#   export INTERNAL_TOKEN=$(openssl rand -hex 24)   # throwaway, 32+ characters
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml --profile gen up -d --wait
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml --profile tools \
+#     run --rm --no-deps ml-cli eval generation --subset dev2000 --config dense --k 3
+#
+# On WSL with docker.exe, list INTERNAL_TOKEN (and CODE_VERSION, CLI_UID, CLI_GID) in
+# WSLENV. No value is stored here.
+services:
+  api:
+    environment:
+      INTERNAL_ROUTES_ENABLED: "true"
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?export INTERNAL_TOKEN (32+ characters)}
+  ml-cli:
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?export INTERNAL_TOKEN (32+ characters)}
+      API_URL: http://api:3001
+      ML_URL: http://ml:8000
