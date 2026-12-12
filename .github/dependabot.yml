@@ -48,8 +48,10 @@ updates:
   # No pip entry: Dependabot does not read uv-compiled requirements*.lock files. Python
   # bumps are manual (edit apps/ml/requirements*.in, run `make lock`); pip-audit in CI is
   # the safety net for known vulnerabilities. The Python base image is still updated below.
+  # /apps/api/test/fake-llm uses the api's Node image (kept in the same group, so both move
+  # together and the fake reuses the api's cached npm ci layer).
   - package-ecosystem: docker
-    directories: [/apps/api, /apps/web, /apps/ml, /db, /e2e]
+    directories: [/apps/api, /apps/api/test/fake-llm, /apps/web, /apps/ml, /apps/llm, /db, /e2e]
     schedule:
       interval: weekly
     ignore:
@@ -58,6 +60,9 @@ updates:
       # Python's "minor" (3.12 -> 3.13+) is a language upgrade: only patch releases here.
       - dependency-name: "python"
         update-types: ["version-update:semver-minor"]
+      # llama.cpp builds are re-pinned by hand after the advisory check of ADR-040 (and
+      # check-compose-llm.mjs); Dependabot keeps only the Ubuntu base of apps/llm fresh.
+      - dependency-name: "*llama.cpp"
     groups:
       images:
         update-types: [minor, patch]

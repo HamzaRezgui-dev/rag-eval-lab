@@ -120,12 +120,16 @@ jobs:
         run: |
           python -m pip install --require-hashes --no-deps \
             --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-cli.lock
-      - name: Restore the pinned bge and HHEM snapshots
+      - name: Restore the pinned bge, HHEM and flan-t5-base snapshots
+        # Keyed by the pins: any pin change is a new key and a fresh, verified download
+        # (677 MB). Not shared with e2e/eval-gate (bge only, `models-bge-`). A restored
+        # cache is never trusted: fetch re-checks size and sha256 of every file and
+        # refuses unpinned files in a snapshot directory (hub.verify_repo).
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .models
-          key: models-bge-hhem-${{ hashFiles('apps/ml/src/rag_eval_ml/pins.py') }}
-      - name: Fetch or verify the pinned bge and HHEM files (size + sha256)
+          key: models-bge-hhem-flan-${{ hashFiles('apps/ml/src/rag_eval_ml/pins.py') }}
+      - name: Fetch or verify the pinned bge, HHEM and flan-t5-base files (size + sha256)
         run: |
           python -m rag_eval_ml fetch --what bge hhem flan-t5-base
           du -sh "$MODELS_DIR"
@@ -177,7 +181,8 @@ jobs:
   e2e:
     # Full stack from a clean checkout: bge files, ingest and embed of the ci fixture, so
     # the default search config (dense) works end to end, three stored eval runs on ci for
-    # the Eval lab journeys; then Playwright in its pinned image.
+    # the Eval lab journeys; then Playwright in its pinned image. Ask runs against the
+    # deterministic fake llama-server (docker-compose.fake-llm.yml), not the 2.1 GB model.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     needs: [test-ml, test-api, test-web]
@@ -185,6 +190,11 @@ jobs:
       # ml and api serve this corpus (ADR-036); the int tests add a second one (`full`).
       SERVE_SUBSET: ci
       CODE_VERSION: ${{ github.sha }}
+      # Every `docker compose` call in this job includes the fake-llm override.
+      COMPOSE_FILE: docker-compose.yml:docker-compose.fake-llm.yml
+      # Dummy bearer key shared by the api and the fake llm. Not a secret: the fake is a
+      # test double on an internal network and the stack is gone at the end of the job.
+      FAKE_LLM_KEY: ci-dummy-fake-llm-key-not-a-secret-000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,14 +212,15 @@ jobs:
           echo "CLI_GID=$(id -g)" >> "$GITHUB_ENV"
       - name: Disk space for about 9 GB of images (stack, ml-cli, Playwright)
         run: bash .github/scripts/ensure-disk.sh 14
-      - name: Build images (stack, ml-cli and Playwright in parallel)
+      - name: Build images (stack, fake llm, ml-cli and Playwright in parallel)
         run: |
           start=$(date +%s)
-          docker compose --profile tools --profile e2e build db migrate ml api web ml-cli e2e
+          docker compose --profile tools --profile e2e build db migrate ml api web fake-llm ml-cli e2e
           echo "build seconds: $(( $(date +%s) - start ))"
           df -h /
       - name: Restore the pinned bge snapshot
-        # Same key and path as the ml-cli job, so whichever job runs first fills it.
+        # Same key and path as eval-gate.yml, so whichever runs first fills it (the ml-cli
+        # job has its own key: it also caches HHEM and flan-t5-base).
         id: models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -254,9 +265,12 @@ jobs:
           echo "eval runs seconds: $(( $(date +%s) - start ))"
       - name: Health checks
         # ml readiness: db, bge model loaded and sha256-checked, served corpus (ci) ready.
+        # llm "ok": the api holds the key and reaches the fake llm.
         run: |
           curl -fsS http://127.0.0.1:3000/healthz
-          curl -fsS http://127.0.0.1:3000/api/health
+          health="$(curl -fsS http://127.0.0.1:3000/api/health)"
+          echo "$health"
+          test "$(echo "$health" | jq -r '.deps.llm')" = ok
           docker compose exec -T api node -e "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1))"
           docker compose exec -T ml python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/health').read().decode())"
       - name: Dense search through web (the default config, end to end)
@@ -270,11 +284,14 @@ jobs:
           test "$published" = '["web"]'
       - name: Generator config as committed (threat model EXP-9, SC-12, SC-13, CFG-6)
         # Exact llama-server command, env keys, network, limits, volumes, digest pins.
-        # Config only: the 2.1 GB GGUF is not downloaded in CI.
+        # Config only: the 2.1 GB GGUF is not downloaded in CI. The committed file alone,
+        # without the fake-llm override.
         run: docker compose --profile gen config --format json | node .github/scripts/check-compose-llm.mjs
-      - name: Playwright (default project + real-runs; fault and screenshots stay manual)
+        env:
+          COMPOSE_FILE: docker-compose.yml
+      - name: Playwright (default project + real-runs + ask on the fake llm; fault and screenshots stay manual)
         id: playwright
-        run: docker compose --profile e2e run --name e2e-run -e E2E_EVAL_RUNS=ci e2e
+        run: docker compose --profile e2e run --name e2e-run -e E2E_EVAL_RUNS=ci -e E2E_FAKE_LLM=1 e2e
         env:
           CI: "1"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -370,7 +387,9 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$TRIVY_IMAGE" fs --config trivy.yaml .
 
   images:
-    # Build every image (no push from CI in M1) and scan it.
+    # Build every deployable image (no push from CI) and scan it. llm (ADR-040) is built
+    # without the model: the GGUF lives in its own volume, never in the image, and is not
+    # downloaded in CI (2.1 GB).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -382,20 +401,43 @@ jobs:
           for v in POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
             export "$v=build-only"
           done
-          docker compose build db migrate ml api web
+          start=$(date +%s)
+          docker compose --profile gen build db migrate ml api web llm
+          echo "build seconds: $(( $(date +%s) - start ))"
+          docker image ls 'rag-eval-lab/*'
       - name: Non-root check
         run: |
-          for img in api web ml migrate; do
+          for img in api web ml migrate llm; do
             u=$(docker image inspect "rag-eval-lab/$img:dev" --format '{{.Config.User}}')
             echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
           done
+      - name: llm image smoke (threat model SC-12, CFG-6, EXP-9; no model, no network)
+        # The binary and its libraries load on the runner; the entrypoint fails closed
+        # without a 32+ character key and with any LLAMA_ARG_* variable; no GGUF and no
+        # curl in the image.
+        run: |
+          img=rag-eval-lab/llm:dev
+          docker run --rm --network none --entrypoint /app/llama-server "$img" --version
+          set +e
+          docker run --rm --network none "$img"; no_key=$?
+          docker run --rm --network none -e LLAMA_API_KEY="$(openssl rand -hex 24)" \
+            -e LLAMA_ARG_HOST=0.0.0.0 "$img"; llama_arg=$?
+          set -e
+          echo "exit codes: no key $no_key, LLAMA_ARG_* $llama_arg (64 expected)"
+          test "$no_key" = 64 && test "$llama_arg" = 64
+          found=$(docker run --rm --network none --entrypoint bash "$img" -c \
+            'find / -xdev \( -name "*.gguf" -o -name curl -o -name wget \) 2>/dev/null')
+          echo "gguf/curl/wget in the image: ${found:-none}"
+          test -z "$found"
       - name: Trivy image scan (fixable high and critical)
-        # One container scans all five images, so the vulnerability DB is downloaded once.
+        # One container scans all six images, so the vulnerability DB is downloaded once.
+        # Trivy sees the OS packages; llama-server itself is a C++ binary without package
+        # metadata, so its advisories are checked by hand at every pin (ADR-040).
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
             --entrypoint sh "$TRIVY_IMAGE" -c '
               status=0
-              for img in db migrate ml api web; do
+              for img in db migrate ml api web llm; do
                 trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
                   --exit-code 1 "rag-eval-lab/$img:dev" || status=1
               done
