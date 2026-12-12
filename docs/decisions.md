@@ -1327,3 +1327,45 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   target (then offer the button only after "not in the passages" or below the gate), or
   Wikimedia's API policy for anonymous clients changes (to verify at build: current
   User-Agent and rate-limit rules).
+
+## ADR-046: CI exercises Ask through a deterministic fake llama-server, never the model
+- Date: 2026-12-12
+- Status: Accepted (M4, devops)
+- Context: the e2e job must show that an ask streams web -> api -> llm (SSE, citations,
+  "not supported", the relevance gate stop, XSS fixtures) on every push, on the free
+  GitHub runners. The real generator needs the 2.1 GB GGUF and gives about 6 s per ask
+  on the dev machine (ADR-028 measurement); its text is not part of what the e2e tests
+  check (gen quality is the gen200 eval's job, offline).
+- Options considered:
+  1. Real llm in CI: download or cache the GGUF. Cons: 2.1 GB of the 10 GB repository
+     cache, minutes per run, CPU-dependent latency, and answers a test cannot predict.
+  2. Mock in the browser (`page.route('/api/ask')`). Cons: skips the web proxy's stream
+     handling and the api's whole pipeline, i.e. most of what the test is for.
+  3. A separate fake server written for e2e. Cons: a second copy of llama-server's wire
+     format to keep in sync with the one the api's Jest suite already uses.
+  4. The Jest fake (`apps/api/test/fake-llama.ts`) as a container: same routes, SSE
+     framing, bearer-key check and final-chunk timings; answers picked by markers in the
+     question (`fake-llm:unsupported`, `:abstain`, `:xss`, `:invalid`, `:truncated`,
+     `:slow`, `:error`), wired by `docker-compose.fake-llm.yml` with `LLM_URL` pointing
+     at it.
+- Decision: option 4. `apps/api/test/fake-llm/{server.ts,Dockerfile}` (compiled with
+  tsc in the build stage, runtime has no node_modules, non-root, read-only,
+  `cap_drop: ALL`, backend network only). A contract spec
+  (`test/fake-llm/server.e2e-spec.ts`) parses the real `buildLlamaRequest` output, so a
+  prompt-layout change breaks Jest, not Playwright. The key is a dummy value in the
+  workflow env (`FAKE_LLM_KEY`), not a secret. The override raises `ASK_LIMIT_PER_MIN`
+  to 30 because the whole Playwright run is one client IP; the 429 paths stay covered
+  by `ask.e2e-spec.ts`. Playwright runs `tests/ask*.spec.ts` only in its `ask` project
+  (`E2E_FAKE_LLM=1`).
+- Also decided here: the `images` job builds and Trivy-scans the llm image with the same
+  policy as the other images (fixable HIGH/CRITICAL fail), without the model, plus a smoke
+  step (binary loads, entrypoint exits 64 without a key and with `LLAMA_ARG_*`, no GGUF,
+  curl or wget in the image). Dependabot watches `apps/llm` for the Ubuntu base only;
+  llama.cpp re-pins stay manual (advisory check of ADR-040).
+- Why: the most of the real path for the least CI time, with one wire-format fake.
+- Consequences: CI never checks the real model; that stays the dev-machine checks of
+  ADR-028 and the golden prompt test (SC-15), re-run at every llama.cpp re-pin. When the
+  api starts using another llama-server route or field, update `fake-llama.ts` (both
+  suites see it).
+- Revisit when: GitHub's free runners can run the model in a minute or less, or the
+  wire format of a new llama.cpp pin differs from the fake's (check at the re-pin).

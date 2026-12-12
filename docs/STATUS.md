@@ -72,9 +72,30 @@
    and a rebuilt `rag-eval-lab-m4/web:dev` image); screenshots `e2e/screenshots/ask-*.png`.
    Not built (needs api first): stored gen200 answers when the budget is reached
    (DOS-13 (4)); the UI shows the "budget used up" text until then.
-3. Then **devops** (CI: llm image build + Trivy scan, fake-llm e2e through web; the compose
-   check step is already in ci.yml), **test-engineer**, **e2e-tester** (Playwright "ask and
-   see citations"), **reviewer**. Ask Hamza before pushing.
+3. **devops: done (2026-12-12), local commits, not pushed** (ADR-046, lessons.md):
+   - `images` job builds the llm image (no GGUF), non-root check, smoke step (binary loads,
+     entrypoint exits 64 without a key and with `LLAMA_ARG_*`, no gguf/curl/wget), Trivy
+     with the same policy (fixable HIGH/CRITICAL fail). Local: 298 MB disk / 80.1 MB
+     content, Trivy 0 HIGH/CRITICAL (fixable or not). Dependabot now covers `apps/llm`
+     (Ubuntu base only; llama.cpp re-pins stay manual) and the fake-llm Dockerfile.
+   - fake llm for e2e: `apps/api/test/fake-llm/` (the Jest `fake-llama.ts` as a
+     container, answers picked by `fake-llm:<case>` markers, see `server.ts`),
+     `docker-compose.fake-llm.yml` (CI sets `COMPOSE_FILE` and a dummy `FAKE_LLM_KEY`),
+     Playwright project `ask` (`E2E_FAKE_LLM=1`, runs `e2e/tests/ask*.spec.ts`), smoke
+     `e2e/tests/ask-smoke.spec.ts` (SSE event order, tokens = answer, citations in the
+     prompt, llama timings; the Ask page shows answer, citations, gold). Local throwaway
+     run (`rag-eval-lab-ci`, removed after): 34/34 Playwright incl. the 2 new tests;
+     every marker and an off-topic gate stop checked through web (lessons.md).
+   - ml-cli job reviewed: cache keyed by `pins.py` (renamed `models-bge-hhem-flan-`),
+     677 MB, verify-only 2 s locally; no remote code (own urllib downloader, safetensors
+     only, sha256 + strict unpinned-file check, `trust_remote_code=False`). Stale "same
+     key as ml-cli" comments in ci.yml/eval-gate.yml fixed.
+   - Added CI wall time: not measured on runners; expected small (e2e: fake-llm build
+     shares the api's npm ci layer, ask project about 3 s locally; images job runs in
+     parallel and adds one 314 MB pull, a ~30 s build and one Trivy scan).
+   Next: **test-engineer**, **e2e-tester** (Ask journeys on the `ask` project: citations,
+   not supported, gate stop, XSS fixtures with `fake-llm:xss`), **reviewer**. Ask Hamza
+   before pushing.
 4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify;
    re-measure the relevance gate on the served `full` corpus, ADR-044), M6 multi-hop fix,
    then harden (security audit, sre) and the writer step.

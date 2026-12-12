@@ -923,3 +923,37 @@ and settings (threads, context size, k).
 - The previous agent's wrapper had read `INTERNAL_TOKEN` from a scratch file that was
   gone; the relevance run does not need the api, so a smaller override without the
   internal route was enough.
+
+### 2026-12-12: CI for the generator without the model (llm image scan, fake llm e2e)
+- Milestone: M4 (devops), ADR-046.
+- A compose project name does not namespace image tags. `docker compose -p
+  rag-eval-lab-ci build` with the committed file would have retagged
+  `rag-eval-lab/api:dev` and the others, the tags Hamza's running stack uses (his next
+  `up` without `--build` would have started images built from someone else's working
+  tree). The throwaway run used an override that renames every image
+  (`rag-eval-lab-ci/*:dev`), plus `--env-file /dev/null` so his `.env` was not
+  interpolated either.
+- Reusing the api's Jest fake as a container hit two walls. `apps/api/.dockerignore`
+  excludes `test/`: a Dockerfile-specific ignore file
+  (`test/fake-llm/Dockerfile.dockerignore`, an allow-list) takes precedence for that one
+  build. Node 24's type stripping cannot import `./fake-llama` without the `.ts`
+  extension, and `tsc` refuses `.ts` extensions without `allowImportingTsExtensions`:
+  the build stage compiles the two files with tsc instead (the runtime has no
+  node_modules). Its first lines match the api Dockerfile, so the `npm ci` layer is
+  shared; a no-cache build took 12 s on the dev machine.
+- A stale comment is a bug in waiting: the e2e job said it shared the ml-cli job's
+  model cache "same key and path", but the HHEM change had moved ml-cli to its own key.
+  Nothing broke (each job fills its own entry), but the next person would have trusted
+  it. Both comments now say which job really shares the key.
+- llm image, measured on the dev machine: 298 MB disk / 80.1 MB content (`docker image
+  ls`); no-cache build 27 s with the upstream image already pulled (upstream: 1.24 GB
+  disk, 314 MB content to pull). Trivy 0.77.0: no HIGH or CRITICAL at all (fixable or
+  not); 1 MEDIUM fixable, 47 MEDIUM and 5 LOW unfixed, 6 UNKNOWN fixable; 45 s including
+  the DB download. Trivy only sees Ubuntu packages and a Go binary (`pebble`):
+  llama-server has no package metadata, so its CVEs stay a manual check at every re-pin.
+- The fake through web, on the throwaway stack (ci corpus, dense, k 3): every marker gave
+  its outcome (answered with citations, citations `[]`, "not in the passages", markup in
+  the answer, `invalid_output`, `truncated`, `generator_unavailable`), each in 0.8 to
+  1.0 s; an off-topic question (top-1 0.4972) stopped at the gate in 22 ms. Markers
+  appended to a ci question kept top-1 between 0.756 and 0.769, well above the gate.
+  `fake-llm:error` feeds the api's circuit breaker: three in a row open it for 30 s.
