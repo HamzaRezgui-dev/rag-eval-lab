@@ -45,8 +45,9 @@
     - stored runs and reports in `eval/reports/dev2000/gen200/`;
     - relevance gate measured and set (dense 0.60, fts 0.58, hybrid off; ADR-044 as
       amended 2026-12-12: one step of slack, first set at 0.61 / 0.59).
-  - Threat model section 13 status: done except the Playwright XSS fixtures and the "not
-    supported" rendering (frontend-dev, e2e-tester) and Trivy on the llm image (devops).
+  - Threat model section 13 status: done except the Playwright XSS fixtures (e2e-tester).
+    The "not supported" rendering is done (frontend-dev, component tests), and Trivy on the
+    llm image is done (devops, ADR-046; it has not run on GitHub yet).
     HHEM (SC-14) is done; stored gen runs carry prompt version, llama build, GGUF sha256,
     llm and api image ids, k_gen and code version (EXP-11; the llm flags are referenced as
     "docker-compose.yml at code_version", not copied).
