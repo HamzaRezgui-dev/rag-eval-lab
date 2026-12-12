@@ -865,3 +865,44 @@ and settings (threads, context size, k).
 - Lesson: measure the ceiling next to the metric. Citation recall 0.547 alone looks like
   a citing problem; next to "gold in prompt" 0.775 it is mostly a retrieval problem
   (multi-hop, M6).
+
+### 2026-12-12: the Ask UI, and what the real stream showed
+
+- Milestone: M4 (frontend-dev). Code: `apps/web/components/ask/`, `apps/web/lib/{sse,ask}.ts`.
+- Why not `EventSource`: it only does GET, and questions must stay in POST bodies
+  (PRIV-2). The page reads `fetch()`'s body with its own small parser. The test that
+  matters is the one that splits a recorded stream (with 2, 3 and 4-byte characters) at
+  every byte offset: chunk boundaries fall inside field names, inside a CRLF pair and
+  inside a UTF-8 sequence, and the events must come out the same every time.
+- Streaming and accessibility pull in opposite directions: an `aria-live` region on the
+  answer would read every token. The answer text has `aria-busy` while it streams and is
+  not live; a separate polite status region changes once per phase and announces the
+  finished answer once ("Answer: 924. Cites 2 passages.").
+- Disabling the Ask button while it has focus drops focus to `<body>`. Focus moves to
+  Cancel when an ask starts, to the answer heading when it ends, to the error when it
+  fails, and back to the question after a cancel.
+- Broke in a test: reading `globals.css` with `new URL('../../app/globals.css',
+  import.meta.url)` works in the node environment (lib tests) but throws "The URL must be
+  of scheme file" in a jsdom test file, where `import.meta.url` is not a file URL. Fixed
+  with `resolve(__dirname, ...)`.
+- Hit while taking screenshots on the real stack: the capture script asked 5 times
+  within a minute and the 5th ask got 429 `rate_limited` (4 per minute per IP,
+  ADR-042). The page showed "Too many asks" as designed, but the script was only waiting
+  for passages and timed out. Scripts against the real api must wait for "passages or
+  error", not passages alone.
+- Measured on the real llm (dev2000 throwaway stack, dense, k 3; one ask each, so
+  illustrations, not benchmarks): a dataset question answered "924" with both gold
+  passages cited, TTFT 4.01 s, prompt 316 tokens at 78.9 tok/s, generation 17 tokens at
+  12.9 tok/s, retrieval 54 ms. The first ask after `up` (which followed one warm-up search) spent
+  256 ms in retrieval, later ones 33 to 54 ms: the cold-start effect above, below the
+  2 s timeout this time. Asking the same
+  question again had the answer on screen 1.9 s after the script started instead of
+  6.6 s (page load included, TTFT not recorded): llama-server reuses the identical prompt
+  prefix, which is why the screenshot uses a question not asked before. "Tell me a joke." stopped
+  at the relevance gate (no generation). Cancel during retrieval, then a new ask: the new
+  ask was answered normally.
+- One unexplained red run: in the first full `npm test` after formatting, one of the
+  stream-error tests failed; it did not repeat in 18 later full runs. Running 6 suites in
+  parallel makes tests in several files (old and new) hit the 5 s test timeout, so a
+  slow machine is the likely cause. If it shows up in CI, capture the failure message
+  before changing the test.

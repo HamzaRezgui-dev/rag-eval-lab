@@ -57,11 +57,20 @@
    `eval/reports/dev2000/gen200/gen-dense-k3.json` in the repo. Also the cold-start
    finding: the first dense ask after `up -d` hit the api's 2 s ml timeout
    (`retrieval_unavailable`, lessons.md 2026-12-12); warm up dense or allow more time.
-2. Then **frontend-dev**: ask UI with streaming answer, citations linking to passages,
-   timing panel from llama.cpp timings, plain-text rendering (XSS-3/4), "no confident
-   answer" style; `citations: []` renders as "not supported by the shown passages" (PI-6:
-   a real injected marker answer with no citations was observed). The web proxy route
-   is done.
+2. **frontend-dev: done (2026-12-12), local commits, not pushed.** Ask tab `/ask`
+   (`apps/web/components/ask/`, `apps/web/lib/{sse,ask}.ts`): POST + own SSE parser
+   (split-at-every-byte test, XSS-3), streaming answer with cancel, citations linking to
+   the passages (unknown ids shown as such), timing panel from the done event (nulls
+   left out), "No confident answer" (low_relevance), "Not supported by the shown
+   passages" for answers without valid citations (PI-6), fixed UI text per refusal and
+   stream error code (XSS-4), the visible model/injection note, focus management and a
+   polite status region. 60 Vitest tests in `components/ask/` + contract fixtures for
+   the Ask*Event schemas; XSS fixtures as unit tests (the Playwright XSS fixtures with
+   the fake llm remain for e2e-tester). Checked on the real llm in `rag-eval-lab-m4`
+   (dev2000, web on 127.0.0.1:3100, stopped after; it now also has a `web` container
+   and a rebuilt `rag-eval-lab-m4/web:dev` image); screenshots `e2e/screenshots/ask-*.png`.
+   Not built (needs api first): stored gen200 answers when the budget is reached
+   (DOS-13 (4)); the UI shows the "budget used up" text until then.
 3. Then **devops** (CI: llm image build + Trivy scan, fake-llm e2e through web; the compose
    check step is already in ci.yml), **test-engineer**, **e2e-tester** (Playwright "ask and
    see citations"), **reviewer**. Ask Hamza before pushing.

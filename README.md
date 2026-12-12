@@ -123,6 +123,40 @@ docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /a
 docker compose --profile tools run --rm --no-deps ml-cli eval retrieval --config hybrid-rerank-n20 --subset dev2000 --sample 500
 ```
 
+## What M4 adds (Ask page): cited answers, streamed
+
+![Ask: a dataset question answered with two cited passages and llama.cpp timings](e2e/screenshots/ask-answer.png)
+
+The Ask tab (`/ask`) sends a free-text question or a picked HotpotQA question to
+`POST /api/ask` and renders its server-sent events as they arrive: the retrieved
+passages first, then a queue position if the single generation slot is busy, then the
+answer token by token.
+
+- **Citations** link to the passages in the list below the answer (they are focused and
+  highlighted on click). Only ids of passages that were actually in the prompt become
+  links; anything else shows as "unknown passage".
+- **No answer is better than an unsupported one.** An answer without valid citations
+  is shown as "Not supported by the shown passages", not as an answer; a free-text
+  question below the relevance gate (ADR-044) gets "No confident answer" with the
+  passages and no generation ([screenshot](e2e/screenshots/ask-low-relevance.png)).
+- **Timings** come from the done event: prompt and generation tokens, time and tok/s are
+  llama.cpp's own `timings` for the request; time to first token is the api's clock;
+  retrieval is ml-serve's. A stage that did not run is left out, never shown as 0.
+- **Every failure has its own plain wording**: one ask at a time per visitor (429
+  `ask_in_progress`), rate and daily limits, the daily budget, Ask not enabled (503
+  without Retry-After, e.g. no `LLM_API_KEY`), retrieval down, timeouts, a cut-off or
+  invalid model output. The UI never shows the api's message or model text in an error.
+- **Cancel** aborts the fetch; the web proxy forwards the disconnect and the api frees
+  the llama-server slot.
+- **Text only.** Model output and passages render as React text nodes (`white-space:
+  pre-wrap`): no HTML, no markdown, no autolinked URLs. Unit tests feed `<script>`,
+  `<img onerror>`, `javascript:` links, markdown and HTML entities through the answer,
+  the gold answer, passage titles and passage text and check they come out as literal
+  text.
+- **Prompt injection succeeds sometimes.** The page says so: answers come from a small
+  local model, can be wrong, and a crafted question can steer what it says, in up to 200
+  characters shown only to the person who asked (threat model section 6.3).
+
 ## What M4 adds (eval side): answer quality on gen200
 
 Measured on the dev machine (AMD Ryzen 7 7700) with the llm under the VPS limits
@@ -237,7 +271,18 @@ docker compose --profile gen up -d --build --wait   # llm-init downloads the 2.1
 
 Without `LLM_API_KEY` the llm container refuses to start and `/api/ask` answers 503.
 `LLM_CPUSET` (default `1-3`) pins llm like on the VPS. On WSL with `docker.exe`, variables
-exported in the shell reach Compose only if they are listed in `WSLENV`.
+exported in the shell reach Compose only if they are listed in `WSLENV`; otherwise Compose
+silently uses the `.env` value or the default (for `SERVE_SUBSET`: unset; with several
+corpora loaded, `/api/questions` then answers 422 `config_unavailable`):
+
+```sh
+export SERVE_SUBSET=dev2000 LLM_API_KEY=$(openssl rand -hex 24)
+export WSLENV="${WSLENV:+$WSLENV:}SERVE_SUBSET:LLM_API_KEY"   # only needed for docker.exe
+docker.exe compose --profile gen up -d --wait
+```
+
+The Linux `docker` CLI from Docker Desktop's WSL integration reads the shell
+environment directly and needs no `WSLENV`.
 
 ## Tests
 
@@ -249,7 +294,7 @@ exported in the shell reach Compose only if they are listed in `WSLENV`.
 | NestJS unit | DTO validation, client-IP keying, ml client | `make test-api` |
 | NestJS e2e | supertest, ml and db faked: validation, 413/422/429/503, forged headers | `make test-api` |
 | NestJS integration | real app and repository SQL against Postgres as `api_ro` | `make up ingest test-api-int` |
-| Web unit | proxy allowlist, traversal, forged X-Forwarded-For, CSRF checks | `make test-web` |
+| Web unit | proxy allowlist, traversal, forged X-Forwarded-For, CSRF checks; Ask: SSE parser split at every byte, every ask state on a fake stream, XSS fixtures as text | `make test-web` |
 | Playwright | headers, gold highlighting, random question, XSS fixture rendered as text | `make up ingest e2e` |
 
 CI (`.github/workflows/ci.yml`) runs the same commands, plus gitleaks, npm audit,
