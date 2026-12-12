@@ -1,6 +1,6 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (data-engineer: relevance gate re-measured with one step of slack, dense 0.60 / fts 0.58; before that HHEM own loader, gen200 eval)
+**Last updated**: 2026-12-12 (e2e-tester: Ask journeys, XSS fixtures and axe on the fake llm; before that data-engineer: relevance gate re-measured, dense 0.60 / fts 0.58)
 
 **Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend, web proxy and gen eval done, UI next)
 
@@ -45,7 +45,8 @@
     - stored runs and reports in `eval/reports/dev2000/gen200/`;
     - relevance gate measured and set (dense 0.60, fts 0.58, hybrid off; ADR-044 as
       amended 2026-12-12: one step of slack, first set at 0.61 / 0.59).
-  - Threat model section 13 status: done except the Playwright XSS fixtures (e2e-tester).
+  - Threat model section 13 status: done, including the Playwright XSS fixtures
+    (e2e-tester, `e2e/tests/ask-xss.spec.ts`).
     The "not supported" rendering is done (frontend-dev, component tests), and Trivy on the
     llm image is done (devops, ADR-046; it has not run on GitHub yet).
     HHEM (SC-14) is done; stored gen runs carry prompt version, llama build, GGUF sha256,
@@ -92,11 +93,30 @@
      only, sha256 + strict unpinned-file check, `trust_remote_code=False`). Stale "same
      key as ml-cli" comments in ci.yml/eval-gate.yml fixed.
    - Added CI wall time: not measured on runners; expected small (e2e: fake-llm build
-     shares the api's npm ci layer, ask project about 3 s locally; images job runs in
+     shares the api's npm ci layer, ask project about 3 s locally with the 2 smoke tests,
+     about 35 s with the e2e-tester journeys (22 tests, 0.3 to 2.9 s each); images job runs in
      parallel and adds one 314 MB pull, a ~30 s build and one Trivy scan).
-   Next: **test-engineer**, **e2e-tester** (Ask journeys on the `ask` project: citations,
-   not supported, gate stop, XSS fixtures with `fake-llm:xss`), **reviewer**. Ask Hamza
-   before pushing.
+   - **e2e-tester: done (2026-12-12), local commits, not pushed.** Ask journeys on the
+     `ask` project (fake llm), 20 new tests in `e2e/tests/ask-{journeys,errors,xss,a11y}.spec.ts`
+     and `e2e/tests/support/ask.ts`: dataset question (streamed in several steps,
+     citations focus and highlight their passage, llama timings, gold), free text (no
+     gold, nothing in the URL), relevance gate "No confident answer" (0 fake-llm calls,
+     checked in its logs), "Not supported" behind a disclosure, abstain; fixed UI text
+     for `invalid_output`, `truncated`, `generator_unavailable` (mid-stream, and mocked
+     503 with and without Retry-After), `ask_in_progress` (second tab); Cancel from the
+     keyboard and the next ask; XSS fixtures (`fake-llm:xss` on the real path, plus a
+     mocked stream with hostile passages, titles, gold, forged SSE frames, unknown
+     citation ids); axe in 6 Ask states, keyboard-only journey, 390 px. 429 and
+     daily_limit stay in the api Jest e2e. `docker-compose.fake-llm.yml`:
+     `ASK_LIMIT_PER_MIN` 120 and `ASK_DAILY_PER_CLIENT` 1000 (measured: 20 generations
+     and 36 asks per run, all inside one minute).
+     Throwaway `rag-eval-lab-e2e` (own image tags, removed after): `ask` project 22/22
+     in each of 4 runs (36.0 s, 34.1 s, 34.0 s, and 35.5 s from the rebuilt image with
+     the tests baked in as in CI), no flake; every ask spec file and the
+     stateful tests also pass alone; full suite (default + real-runs + ask) 54/54.
+     Mutation check: a web build that renders the answer with `dangerouslySetInnerHTML`
+     fails both XSS tests.
+   Next: **test-engineer**, **reviewer**. Ask Hamza before pushing.
 4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify;
    re-measure the relevance gate on the served `full` corpus, ADR-044), M6 multi-hop fix,
    then harden (security audit, sre) and the writer step.

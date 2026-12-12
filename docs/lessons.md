@@ -957,3 +957,29 @@ and settings (threads, context size, k).
   1.0 s; an off-topic question (top-1 0.4972) stopped at the gate in 22 ms. Markers
   appended to a ci question kept top-1 between 0.756 and 0.769, well above the gate.
   `fake-llm:error` feeds the api's circuit breaker: three in a row open it for 30 s.
+
+### 2026-12-12: finishing Ask e2e work that a cut-off session never ran
+- Milestone: M4 (e2e-tester).
+- The previous e2e-tester session stopped mid-task. It left four spec files and a
+  helper uncommitted and never run, a changed `docker-compose.fake-llm.yml`, and its
+  throwaway compose project still up (`rag-eval-lab-e2e`, with `fake-llm` exited 255 and
+  the override file gone with its scratch dir). Fix: `down -v` that project and rebuild
+  from the working tree, with a new image-renaming override. Treat the unrun specs and
+  their comments as claims to check, not results.
+- Two of those claims were off. The compose comment said "up to about 30 asks" in the
+  busiest minute, but the api logs showed 36 asks in one run, all inside one minute (20
+  generations, matching the fake's log). The helper said top-1 was 0.768 with a marker;
+  it is 0.762 for the plain question and 0.756 with `fake-llm:unsupported`. Both
+  comments now give the measured numbers. 120 per minute still leaves room for three
+  back-to-back runs.
+- The specs passed the first time (22/22), so a passing run alone showed little. Two
+  checks made it mean something. (1) Mutation: a scratch copy of web that renders the
+  answer with `dangerouslySetInnerHTML`, built under its own tag and swapped in. Both
+  XSS tests failed on the literal-text assertion (the real path showed `""` instead of
+  the markup). (2) The gate test's "the model was not run" was checked at the fake: 108
+  completions before and after the test, so 0 calls.
+- Playwright cannot shuffle test order, so independence was checked by running each
+  ask spec file alone and each stateful test alone (breaker `error`, cancel, second
+  tab, XSS real path, gate, keyboard). All pass alone. The `afterEach` probe in
+  ask-errors (wait until the api admits a new ask, using the gated question, which
+  never reaches the model) is what lets the cancel tests run in any order.
