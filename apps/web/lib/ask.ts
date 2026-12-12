@@ -59,7 +59,16 @@ export interface AskTimings {
   genTokS: number | null;
 }
 
-export type AskOutcome = 'answered' | 'low_relevance' | 'no_passages';
+export type AskOutcome = 'answered' | 'stored' | 'low_relevance' | 'no_passages';
+
+/** outcome stored: the eval run the answer was taken from (nothing generated now). */
+export interface AskStoredInfo {
+  runId: string;
+  configName: string;
+  subset: string;
+  generator: string;
+  llamaBuild: string;
+}
 
 export interface AskDoneEvent {
   outcome: AskOutcome;
@@ -69,7 +78,12 @@ export interface AskDoneEvent {
   gold?: { answer: string };
   timings: AskTimings;
   promptVersion: string;
+  stored?: AskStoredInfo;
 }
+
+/** Both outcomes that carry a model answer: generated now, or stored from an eval run. */
+export const hasModelAnswer = (d: AskDoneEvent | null | undefined): d is AskDoneEvent =>
+  d?.outcome === 'answered' || d?.outcome === 'stored';
 
 export const ASK_STREAM_ERROR_CODES = [
   'retrieval_unavailable',
@@ -132,6 +146,14 @@ const TIMING_KEYS: (keyof AskTimings)[] = [
   'genTokS',
 ];
 
+const STORED_KEYS: (keyof AskStoredInfo)[] = [
+  'runId',
+  'configName',
+  'subset',
+  'generator',
+  'llamaBuild',
+];
+
 const GUARDS: { [K in AskEvent['type']]: (d: Obj) => boolean } = {
   accepted: (d) => isStr(d.requestId) && isStr(d.config) && isNum(d.k),
   retrieval: (d) =>
@@ -140,13 +162,20 @@ const GUARDS: { [K in AskEvent['type']]: (d: Obj) => boolean } = {
   generating: (d) => isNumArray(d.passagesInPrompt) && isNumArray(d.truncated),
   token: (d) => isStr(d.delta),
   done: (d) =>
-    (d.outcome === 'answered' || d.outcome === 'low_relevance' || d.outcome === 'no_passages') &&
+    (d.outcome === 'answered' ||
+      d.outcome === 'stored' ||
+      d.outcome === 'low_relevance' ||
+      d.outcome === 'no_passages') &&
     isStr(d.answer) &&
     isNumArray(d.citations) &&
     isNumArray(d.passagesInPrompt) &&
     isObj(d.timings) &&
     TIMING_KEYS.every((k) => isNumOrNull((d.timings as Obj)[k])) &&
-    (d.gold === undefined || (isObj(d.gold) && isStr(d.gold.answer))),
+    (d.gold === undefined || (isObj(d.gold) && isStr(d.gold.answer))) &&
+    // a stored answer always says where it comes from; no other outcome has that block
+    (d.outcome === 'stored'
+      ? isObj(d.stored) && STORED_KEYS.every((k) => isStr((d.stored as Obj)[k]))
+      : d.stored === undefined),
   error: (d) =>
     isStr(d.code) && (ASK_STREAM_ERROR_CODES as readonly string[]).includes(d.code as string),
 };

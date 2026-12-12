@@ -3,6 +3,7 @@ import {
   accepted,
   answeredStream,
   doneAnswered,
+  doneStored,
   errorEvent,
   fakeSse,
   frame,
@@ -16,6 +17,7 @@ import {
   AskProtocolError,
   AskStreamEnded,
   askProblemText,
+  hasModelAnswer,
   isNotInPassages,
   problemOf,
   streamAsk,
@@ -54,6 +56,23 @@ describe('toAskEvent', () => {
     expect(toAskEvent('accepted', JSON.stringify(accepted))?.type).toBe('accepted');
     expect(toAskEvent('retrieval', JSON.stringify(retrieval))?.type).toBe('retrieval');
     expect(toAskEvent('done', JSON.stringify(doneAnswered))?.data).toEqual(doneAnswered);
+    expect(toAskEvent('done', JSON.stringify(doneStored))?.data).toEqual(doneStored);
+  });
+
+  it('a stored answer must say where it comes from; no other outcome may claim to', () => {
+    const { stored, ...noBlock } = doneStored;
+    expect(() => toAskEvent('done', JSON.stringify(noBlock))).toThrow(AskProtocolError);
+    const partial = { ...doneStored, stored: { ...stored, runId: 5 } };
+    expect(() => toAskEvent('done', JSON.stringify(partial))).toThrow(AskProtocolError);
+    const answeredWithBlock = { ...doneAnswered, stored };
+    expect(() => toAskEvent('done', JSON.stringify(answeredWithBlock))).toThrow(AskProtocolError);
+  });
+
+  it('hasModelAnswer: answered and stored carry a model answer, the others do not', () => {
+    expect(hasModelAnswer(doneAnswered)).toBe(true);
+    expect(hasModelAnswer(doneStored)).toBe(true);
+    expect(hasModelAnswer({ ...doneAnswered, outcome: 'low_relevance' })).toBe(false);
+    expect(hasModelAnswer(null)).toBe(false);
   });
 });
 

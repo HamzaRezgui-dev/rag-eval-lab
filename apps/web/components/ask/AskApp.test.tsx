@@ -10,6 +10,7 @@ import {
   doneAnswered,
   doneLowRelevance,
   doneNoPassages,
+  doneStored,
   doneUncited,
   errorEvent,
   fakeSse,
@@ -278,6 +279,45 @@ describe('AskApp: dataset questions', () => {
     await typeAndAsk(user);
     await screen.findByTestId('answer-text');
     expect(askBodies(fn)[0]).toMatchObject({ config: 'fts', k: 5 });
+  });
+});
+
+describe('AskApp: stored answer once the daily budget is used up (DOS-13 (4))', () => {
+  it('shows the stored answer with its citations, says it is stored and names the run', async () => {
+    const { user } = setup(doneStream(doneStored));
+    await typeAndAsk(user);
+    const note = await screen.findByTestId('answer-stored');
+    expect(note.textContent).toMatch(/Stored answer\..*generation budget for today/);
+    expect(note.textContent).toMatch(/model was not run now/);
+    expect(note.textContent).toContain('gen-dense-k3 (dev2000/gen200)');
+    expect(screen.getByTestId('answer-text').textContent).toBe('yes');
+    // citations resolve against the done event's passagesInPrompt (no generating event)
+    expect(screen.getAllByTestId('citation').map((c) => c.textContent)).toEqual([
+      expect.stringMatching(/^\[1\]/),
+      expect.stringMatching(/^\[2\]/),
+    ]);
+    expect(screen.getAllByTestId('in-prompt')).toHaveLength(3);
+    expect(screen.getByTestId('ask-gold').textContent).toContain('yes');
+    expect(screen.getByTestId('ask-passages').textContent).toMatch(/model was not run now/);
+    expect(screen.getByRole('status').textContent).toMatch(/Stored answer: yes\. Cites 2/);
+    expect(screen.getByTestId('answer-label')).toBeTruthy();
+  });
+
+  it('a stored answer without valid citations is not shown as an answer either', async () => {
+    const { user } = setup(doneStream({ ...doneStored, citations: [] }));
+    await typeAndAsk(user);
+    expect((await screen.findByTestId('answer-unsupported')).textContent).toMatch(
+      /Not supported by the shown passages/,
+    );
+    expect(screen.getByTestId('answer-stored')).toBeTruthy();
+    expect(screen.queryByTestId('answer-text')).toBeNull();
+  });
+
+  it('a generated answer has no stored note', async () => {
+    const { user } = setup(doneStream(doneAnswered, ['yes']));
+    await typeAndAsk(user);
+    await screen.findByTestId('answer-text');
+    expect(screen.queryByTestId('answer-stored')).toBeNull();
   });
 });
 

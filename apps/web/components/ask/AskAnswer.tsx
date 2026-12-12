@@ -1,4 +1,4 @@
-import { isNotInPassages, type AskDoneEvent } from '@/lib/ask';
+import { hasModelAnswer, isNotInPassages, type AskDoneEvent } from '@/lib/ask';
 import type { SearchResult } from '@/lib/types';
 import type { AskPhase } from './useAsk';
 
@@ -94,7 +94,7 @@ export function AskAnswer({
         <p>Retrieval found no passage for this question, so no answer was generated.</p>
       </div>
     );
-  } else if (done?.outcome === 'answered' && !supported) {
+  } else if (hasModelAnswer(done) && !supported) {
     const abstained = isNotInPassages(done.answer);
     body = (
       <div className="answer-none" data-testid="answer-unsupported">
@@ -114,7 +114,7 @@ export function AskAnswer({
         )}
       </div>
     );
-  } else if (done?.outcome === 'answered') {
+  } else if (hasModelAnswer(done)) {
     body = (
       <p className="answer-text" data-testid="answer-text">
         {done.answer}
@@ -135,6 +135,13 @@ export function AskAnswer({
       <p className="answer-label" data-testid="answer-label">
         {LABEL}
       </p>
+      {done?.outcome === 'stored' && done.stored && (
+        <p className="answer-stored" data-testid="answer-stored">
+          <strong>Stored answer.</strong> The demo has used its generation budget for today, so the
+          model was not run now. This is the answer it gave to this question in the eval run{' '}
+          <code>{done.stored.configName}</code> ({done.stored.subset}), from the same passages.
+        </p>
+      )}
       {body}
       {done && cites.length > 0 && (
         <div className="citations" data-testid="citations">

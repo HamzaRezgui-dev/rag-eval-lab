@@ -6,6 +6,7 @@ import {
   ASK_KS,
   DEFAULT_ASK_K,
   askProblemText,
+  hasModelAnswer,
   problemOf,
   type AskBody,
   type AskProblem,
@@ -54,6 +55,7 @@ function statusText(s: AskState): string {
     case 'done':
       if (s.done?.outcome === 'low_relevance') return 'No confident answer for this question.';
       if (s.done?.outcome === 'no_passages') return 'No passage found for this question.';
+      if (s.done?.outcome === 'stored') return 'Stored answer shown (generation budget used up).';
       return 'Answer ready.';
     case 'cancelled':
       return 'Stopped. Nothing more is generated for this ask.';
@@ -65,10 +67,11 @@ function statusText(s: AskState): string {
 /** One sentence for screen readers when an ask finishes, instead of per-token updates. */
 function doneAnnouncement(s: AskState): string {
   const d = s.done;
-  if (s.phase !== 'done' || !d || d.outcome !== 'answered') return '';
+  if (s.phase !== 'done' || !hasModelAnswer(d)) return '';
   const cites = resolveCitations(d.citations, s.results, s.passagesInPrompt).filter((c) => c.valid);
   if (cites.length === 0) return 'Not supported by the shown passages.';
-  return `Answer: ${d.answer}. Cites ${cites.length} passage${cites.length === 1 ? '' : 's'}.`;
+  const label = d.outcome === 'stored' ? 'Stored answer' : 'Answer';
+  return `${label}: ${d.answer}. Cites ${cites.length} passage${cites.length === 1 ? '' : 's'}.`;
 }
 
 function ProblemNotice({
@@ -346,9 +349,11 @@ export function AskApp() {
             Retrieved passages
           </h3>
           <p className="hint">
-            {state.done && state.done.outcome !== 'answered'
-              ? 'What retrieval found. The model was not run.'
-              : 'The model sees only the passages marked "in prompt", numbered as it sees them.'}{' '}
+            {state.done?.outcome === 'stored'
+              ? 'The model was not run now; the stored answer was generated from the passages marked "in prompt", numbered as it saw them.'
+              : state.done && state.done.outcome !== 'answered'
+                ? 'What retrieval found. The model was not run.'
+                : 'The model sees only the passages marked "in prompt", numbered as it sees them.'}{' '}
             Score: {scoreLabel}.
           </p>
           <ol className="results">

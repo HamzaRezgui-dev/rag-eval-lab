@@ -110,6 +110,7 @@ describe('ask SSE payload fixtures conform to the Ask*Event schemas', () => {
     ['AskDoneEvent', 'doneNoPassages', ask.doneNoPassages],
     ['AskDoneEvent', 'doneAbstained', ask.doneAbstained],
     ['AskDoneEvent', 'doneUncited', ask.doneUncited],
+    ['AskDoneEvent', 'doneStored', ask.doneStored],
     ['AskErrorEvent', 'error invalid_output', ask.errorEvent('invalid_output')],
     ['AskErrorEvent', 'error queue_timeout', ask.errorEvent('queue_timeout', 9)],
   ])('%s: %s', (schema, _name, fixture) => {

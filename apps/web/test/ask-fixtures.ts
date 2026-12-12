@@ -79,6 +79,21 @@ export const doneAbstained: AskDoneEvent = {
   citations: [],
 };
 
+/** Daily budget used up: the stored eval-run answer (DOS-13 (4)); no generation timings. */
+export const doneStored: AskDoneEvent = {
+  ...doneAnswered,
+  outcome: 'stored',
+  answer: 'yes',
+  timings: noGenTimings,
+  stored: {
+    runId: '64c592e0-2ffa-45e4-8599-6c79067747e5',
+    configName: 'gen-dense-k3',
+    subset: 'dev2000/gen200',
+    generator: 'ibm-granite/granite-4.0-micro-GGUF/granite-4.0-micro-Q4_K_M.gguf',
+    llamaBuild: 'b13119-d26407674',
+  },
+};
+
 /** A steered answer with no citations (PI-6): must not look like an answer. */
 export const doneUncited: AskDoneEvent = {
   ...doneAnswered,
