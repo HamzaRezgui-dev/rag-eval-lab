@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Any
 
 
@@ -36,6 +37,76 @@ def _row(name: str, g: dict[str, Any]) -> str:
     return "| " + " | ".join([name, *(_f(g.get(k)) for k, _ in COLUMNS)]) + " |"
 
 
+def _recall(cited: list[int], gold: list[int]) -> float:
+    return len(set(cited) & set(gold)) / len(set(gold)) if gold else 0.0
+
+
+PAIRED_METRICS = ("em", "f1", "hhem", "citation_recall", "gold_in_prompt")
+
+
+def paired(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """B vs A on the questions both runs answered (per-question values from the reports).
+    hhem: only questions where both have a score (abstentions have none)."""
+    from rag_eval_ml.eval.paired import sign_test_p
+
+    qa = {q["question_id"]: q for q in a["questions"]}
+    qb = {q["question_id"]: q for q in b["questions"]}
+    common = [i for i in qb if i in qa]
+
+    def value(q: dict[str, Any], m: str) -> float | None:
+        if m == "citation_recall":
+            return _recall(q["cited"] or [], q["gold"])
+        if m == "gold_in_prompt":
+            return _recall(q["in_prompt"] or [], q["gold"])
+        v = q.get(m)
+        return 0.0 if v is None and m in ("em", "f1") else v
+
+    out: dict[str, Any] = {"n_common": len(common), "metrics": {}}
+    for m in PAIRED_METRICS:
+        pairs = [(value(qa[i], m), value(qb[i], m)) for i in common]
+        pairs = [(x, y) for x, y in pairs if x is not None and y is not None]
+        better = sum(1 for x, y in pairs if y > x)
+        worse = sum(1 for x, y in pairs if y < x)
+        out["metrics"][m] = {
+            "n": len(pairs),
+            "a": round(sum(x for x, _ in pairs) / len(pairs), 6) if pairs else None,
+            "b": round(sum(y for _, y in pairs) / len(pairs), 6) if pairs else None,
+            "better": better,
+            "worse": worse,
+            "ties": len(pairs) - better - worse,
+            "sign_test_p": round(sign_test_p(better, worse), 4),
+        }
+    return out
+
+
+def _paired_lines(runs: list[dict[str, Any]]) -> list[str]:
+    lines: list[str] = []
+    by_config: dict[str, list[dict[str, Any]]] = {}
+    for r in runs:
+        by_config.setdefault(r["config"]["config"], []).append(r)
+    for config, rs in by_config.items():
+        rs = sorted(rs, key=lambda r: r["config"]["k_gen"])
+        for a, b in pairwise(rs):
+            p = paired(a, b)
+            ka, kb = a["config"]["k_gen"], b["config"]["k_gen"]
+            lines += [
+                "",
+                f"## {config}: k_gen {ka} vs k_gen {kb} on the same {p['n_common']} questions",
+                "",
+                f"Per question, B = k_gen {kb} vs A = k_gen {ka}; exact two-sided sign test "
+                "over the untied questions.",
+                "",
+                f"| metric | n | k_gen {ka} | k_gen {kb} | better | worse | ties | sign test p |",
+                "|---|---|---|---|---|---|---|---|",
+            ]
+            for m, v in p["metrics"].items():
+                lines.append(
+                    f"| {m} | {v['n']} | {_f(v['a'])} | {_f(v['b'])} | {v['better']} | "
+                    f"{v['worse']} | {v['ties']} | {v['sign_test_p']:g} |"
+                )
+    return lines
+
+
 def summary_md(runs: list[dict[str, Any]]) -> str:
     runs = sorted(runs, key=lambda r: (r["config"]["config"], r["config"]["k_gen"], r["subset"]))
     head = "| run | " + " | ".join(label for _, label in COLUMNS) + " |"
@@ -59,6 +130,7 @@ def summary_md(runs: list[dict[str, Any]]) -> str:
         for qtype in ("bridge", "comparison"):
             if qtype in r["metrics"]:
                 lines.append(_row(f"{r['config_name']} {qtype}", r["metrics"][qtype]))
+    lines += _paired_lines(runs)
     lines += [
         "",
         "## Timings (answered questions, p50 / p95, from llama-server's own timings)",
