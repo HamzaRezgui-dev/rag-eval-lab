@@ -1,7 +1,8 @@
-# Test strategy (ml service, through M3)
+# Test strategy (ml service through M3; generation across all apps in M4)
 
 What is tested at each level, what is deliberately not tested, and why. The api, web and
-e2e suites (M1) are described in their own folders; this file covers `apps/ml`.
+e2e suites (M1) are described in their own folders; this file covers `apps/ml`, and the
+section "M4 test pass" covers generation in every app.
 
 ## How the suites run
 
@@ -146,3 +147,50 @@ listed under the known xfails above (fixed the same day) and one test-level issu
 gate-boundary tests built baselines with a synthetic group `g`, which the gate now
 refuses (the gated groups come from code); the helper maps `g` to `overall` with steady
 bridge and comparison groups.
+
+## M4 test pass (test-engineer, 2026-12-12)
+
+M4 adds tests in every app, so this section also covers the api, web and e2e suites
+for generation. The plan's M4 test list (plan.md section 13), checked against the code:
+
+| plan item | where | level |
+|---|---|---|
+| prompt building | `apps/api/src/ask/prompt.spec.ts` (allowed keys, golden snapshot, order, schema per request), `budget.spec.ts` (token budget) | unit |
+| citation parsing, JSON validation, malformed output | `apps/api/src/ask/output.spec.ts` (streamed answer split at every byte, `parseOutput` reasons, boundaries: 200 code points, 4 distinct citations, range edge), `apps/ml/tests/unit/test_genmetrics.py` (citation precision/recall) | unit |
+| EM/F1 normalization | `test_genmetrics.py` (order of the official script, yes/no/noanswer rules, Counter overlap); once against the official `hotpot_evaluate_v1.py` on the stored gen200 answers (lessons.md) | unit, one-off check |
+| NestJS e2e with a fake llama-server | `apps/api/test/ask.e2e-spec.ts` with `fake-llama.ts` (48 tests: stream, admission, output handling, breaker, cancellation, caps, internal route, privacy) | e2e (in process, real HTTP) |
+| SSE proxy through web, no buffering | `apps/web/lib/route-ask.test.ts` (route handler, fake timers: 30 s stream event by event, 5 s headers, 125 s cap, abort forwarded); `e2e/tests/ask-smoke.spec.ts` "not compressed, not buffered" (the real `next start` server) | integration, e2e |
+| Playwright ask with citations | `e2e/tests/ask-{smoke,journeys,errors,xss,a11y}.spec.ts` on the fake-llm container | e2e |
+
+Rules for the api's ask e2e suite (it runs the api and the fake in one Node process,
+over real sockets, with real timers):
+- No fixed sleep stands in for progress. A generation that must still be running is
+  held by the fake (`hold`) until the test has seen what it waits for; an ask that must
+  not reach the slot is stopped at `/apply-template` (`holdTemplate`); the breaker's
+  open time moves with an injected test clock; "released" is read from the timing row.
+- Deadlines in `testConfig` are longer than any test (10 s), except in the test of that
+  deadline. A short default deadline turned one host stall into a failed ask
+  (lessons.md, "the api e2e flake").
+- Robustness check for timing changes: run the suite while freezing the Jest processes
+  for 0.3 to 0.9 s every 1 to 2 s (SIGSTOP/SIGCONT); CPU load alone does not show these
+  races.
+
+Deliberately not tested:
+- Real model output quality in CI: gen200 runs are recorded (`eval/reports/dev2000/gen200/`),
+  not repeated; CI uses the deterministic fake.
+- `compress: false` in `next.config.ts` on its own: a web build with `compress: true`
+  still streamed uncompressed (api sends `Cache-Control: no-transform`), so the e2e test
+  guards the behaviour, not the flag.
+- Timing values from llama.cpp: the fake's fixed numbers are checked for being passed
+  through unchanged, never real speeds.
+
+For the reviewer:
+- `parseOutput` uses `JSON.parse`, which keeps the last of duplicate keys, while
+  `AnswerStream` streams the first top-level `answer`. Output like
+  `{"answer":"a","answer":"b","citations":[]}` streams "a" and ends with done answer
+  "b". The JSON schema grammar should prevent it; no test pins either behaviour.
+- An answer of only spaces passes `parseOutput` and becomes `answered` with an empty
+  answer (trimmed after the length check). Product decision, not tested.
+- The `/internal/answer` part of ask.e2e still uses a 500 ms prompt phase to show that it
+  waits for a public ask; the assertion (`maxConcurrent` 1) holds either way, so the test
+  does not prove the waiting order.

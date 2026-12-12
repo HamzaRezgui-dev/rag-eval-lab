@@ -1,8 +1,8 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (e2e-tester: Ask journeys, XSS fixtures and axe on the fake llm; before that data-engineer: relevance gate re-measured, dense 0.60 / fts 0.58)
+**Last updated**: 2026-12-12 (test-engineer: api e2e flake found and fixed, e2e/ lint, M4 test gaps; before that e2e-tester: Ask journeys, XSS fixtures and axe on the fake llm)
 
-**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend, web proxy and gen eval done, UI next)
+**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend, web proxy, gen eval, UI, e2e and test pass done, review next)
 
 ## Done
 - **Design** (approved 2026-12-05): `docs/plan.md` (milestones M1 to M6 in section 13),
@@ -116,7 +116,25 @@
      stateful tests also pass alone; full suite (default + real-runs + ask) 54/54.
      Mutation check: a web build that renders the answer with `dangerouslySetInnerHTML`
      fails both XSS tests.
-   Next: **test-engineer**, **reviewer**. Ask Hamza before pushing.
+   - **test-engineer: done (2026-12-12), local commits, not pushed** (lessons.md, the two
+     entries of 2026-12-12 at the end; `docs/test-strategy.md` "M4 test pass"):
+     - api e2e flake: root cause found and fixed in test code (`0b0bed0`): a 400 ms llm
+       idle timeout in `testConfig` for every test, with api and fake in one event loop.
+       Reproduced only by freezing the Jest processes for 0.3 to 0.9 s (8 of 8 runs
+       failed, 11 different tests); after the fix 21 of 21 runs passed under the same
+       stalls (16 parallel, 5 `--runInBand`). Plain repeats (10) and 16-thread CPU load
+       (8) never failed, before or after. Jest source maps fixed (`9df4a68`).
+     - `e2e/`: prettier and tsc with web's pinned versions and config, in `make lint` and
+       the CI lint job (`2bd7f8b`); 15 files formatted (`b32404d`).
+     - M4 gaps filled: output validation boundaries (`294fe4d`, 4 api unit tests);
+       Playwright "not compressed, not buffered" through the real web (`5e95ccc`).
+     - Results: api 445 unit + 151 e2e, api integration 75 (throwaway db), web 468,
+       Playwright default + ask 46/46 in each of 3 runs (throwaway `rag-eval-lab-te`,
+       own image tags, removed after); node lints, tsc and actionlint clean. `make
+       test-ml` and the Docker parts of `make lint` (ruff in ml-test, the compose llm
+       check) were not run: the permission check refused my run of `make test-ml`.
+       No ml or compose file changed since `af013c5`.
+   Next: **reviewer**. Ask Hamza before pushing.
 4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify;
    re-measure the relevance gate on the served `full` corpus, ADR-044), M6 multi-hop fix,
    then harden (security audit, sre) and the writer step.
@@ -167,11 +185,16 @@
 - Local dev on WSL: `docker` is often missing in the agent shell; use `docker.exe`. Env vars
   exported in WSL do not reach `docker.exe` unless listed in `WSLENV`. Hamza put
   `SERVE_SUBSET=dev2000` in his `.env`.
-- api e2e flake, not identified: 1 run of 6 on 2026-12-12 had 3 failures (right after a
-  `docker compose down`; test names not captured), 5 runs clean, including one with all
-  16 threads busy. The ask e2e tests use short real timers (`testConfig` in
-  `test/ask-helpers.ts`); test-engineer to look for the culprit (e.g. `--runInBand`
-  repeats, logs kept on failure).
+- api e2e flake: **fixed** (`0b0bed0`, lessons.md 2026-12-12 "the api e2e flake"). The
+  original 3 failures were never seen again, so the match is by mechanism: the same
+  kind of failure was reproduced with process stalls and is gone under them. If a red
+  api e2e run shows up again, keep its log (failure locations are now correct,
+  `9df4a68`).
+- Not run by test-engineer (permission check refused `make test-ml`): `make test-ml`
+  and the Docker parts of `make lint` (ruff in ml-test, the compose llm check). No ml or
+  compose file changed in that step; run them before pushing.
+- Hamza committed `.env.example` (`1fa4e89`, "added env example missing variables");
+  agents have not read it, so the `.env.example` item below may be out of date.
 - Throwaway compose project `rag-eval-lab-m4` (images `rag-eval-lab-m4/*:dev`, volumes
   `rag-eval-lab-m4_{gguf,models,pgdata}`) is stopped but its volumes are kept: `gguf`
   holds the verified 2.1 GB GGUF; `models` holds bge, granite, gen-tokenizer, dataset,

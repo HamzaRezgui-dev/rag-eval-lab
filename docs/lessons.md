@@ -1008,3 +1008,63 @@ and settings (threads, context size, k).
 - Also fixed locally (`2241ff7`): `make lint` failed because ruff could not write
   `.ruff_cache` in the read-only ml-test container; now `--no-cache`. CI was unaffected
   (it runs ruff on the runner).
+
+### 2026-12-12: the api e2e flake: a 400 ms timeout and a shared event loop
+- Milestone: M4 (test-engineer).
+- What happened: 1 run of 6 of the api Jest e2e suite (backend-dev, the same day) had 3
+  failures right after a `docker compose down`; the test names were not captured.
+- Reproducing it: plain repeats did not. 10 runs (default workers) and 8 runs with 16 busy
+  loops on the 16 threads (load average 18) all passed. What did reproduce it was a
+  host stall: a script that freezes the Jest processes (SIGSTOP, then SIGCONT after a
+  random 0.3 to 0.9 s, every 1 to 2 s). Under it, 8 of 8 runs failed, with 1 to 5 tests
+  each (21 failures, 11 different tests, all in `ask.e2e-spec.ts`), mostly "expected
+  done, got error": a normal ask ending as `generator_unavailable`. A busy CPU still
+  gives every process a share every few milliseconds, so it did not delay a timer by
+  half a second here. A paused process or VM does. My guess for the original run, not
+  proven: the WSL VM stalled while Docker Desktop tore the stack down.
+- Root cause: `testConfig` gave every test a 400 ms llm idle timeout and a 1 s first-token
+  deadline, although only three tests are about those rules. The api and the fake
+  llama-server run in one Node process. After a stall, the fake's next ping timer and
+  the api's idle timer are both overdue and fire in the same timers phase, before the
+  api's socket has read the ping. So the idle timer wins, the ask fails as `stalled`
+  (an llm failure), and three of those in a row open the shared breaker for the next
+  tests. Smaller races sat beside it: `sleep(400)` for "the api has released the IP",
+  `sleep(50)` for "the second ask is admitted", `sleep(200)` hoping a cancelled ask had
+  not reached the slot, `sleep(900)` for the breaker's 800 ms, and a 450 ms prompt
+  phase that had to fit 3 heartbeats of 100 ms.
+- Fix (`0b0bed0`), test code only: idle and first-token deadlines default to 10 s
+  (longer than any test); the tests of those rules set their own. The fake can hold its
+  prompt phase until the test has seen what it waits for (`hold`: 3 heartbeats, a
+  `queued` event, a refusal) or never answer `/apply-template` (`holdTemplate`: a cancelled ask cannot reach the
+  slot). The breaker's open time moves with an injected test clock (the api already had
+  a `CLOCK` provider). "IP and lane released" is read from the timing row the api writes
+  right after releasing them.
+- Evidence: with the same stall script, 21 of 21 runs passed: 8 in parallel mode (stalls
+  not logged in that batch), 8 more in parallel mode and 5 with `--runInBand`, with 143
+  stalls logged over those 13 runs.
+- Found on the way (`9df4a68`): Jest's code frames pointed at blank lines.
+  `tsconfig.json` has `sourceMap: false` and `removeComments`, so ts-jest's line
+  numbers were off by the stripped comment lines. Jest now compiles with
+  `tsconfig.jest.json` (adds only `sourceMap`).
+- Lesson: a short timeout in a test config is a race with the host, not with the code.
+  Keep deadlines long except in the test of that deadline, and wait for an observable
+  event instead of a duration. To reproduce a "flake under load", freeze the process;
+  a CPU hog rarely shows it.
+
+### 2026-12-12: e2e/ had no formatter or type check
+- Milestone: M4 (test-engineer).
+- What happened: nothing linted `e2e/`; web's prettier config flagged 15 of its files (all
+  six Ask specs among them), and `tsc` was never run on it (it passed once installed).
+- Fix: `e2e/package.json` pins the same prettier 3.10.2 and typescript 6.0.3 as web;
+  `npm run lint` checks that `e2e/.prettierrc` is byte-identical to web's, then runs
+  `prettier --check`; `npm run typecheck` is `tsc --noEmit`. Both run in `make lint` and
+  in the CI lint job (`2bd7f8b`). The formatting commit (`b32404d`) only changes
+  layout: with whitespace and trailing commas removed, 14 of the 15 files are identical
+  to before, and the 15th (`real-runs.spec.ts`) differs by one pair of parentheses
+  around an arrow function's body.
+- Also checked: the new "not buffered" Playwright test (`5e95ccc`) fails against a web
+  build whose proxy buffers the body. A web build with `compress: true` still passes
+  (no `content-encoding`, several reads). The likely reason, not checked in Next's
+  source: the compression middleware skips responses with `Cache-Control: no-transform`,
+  which api sends. If so, `compress: false` is a second safeguard, and the test guards
+  the behaviour, not that flag.
