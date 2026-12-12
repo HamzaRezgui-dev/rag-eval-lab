@@ -47,7 +47,8 @@ updates:
         update-types: [minor, patch]
   # No pip entry: Dependabot does not read uv-compiled requirements*.lock files. Python
   # bumps are manual (edit apps/ml/requirements*.in, run `make lock`); pip-audit in CI is
-  # the safety net for known vulnerabilities. The Python base image is still updated below.
+  # the safety net for known vulnerabilities, and the waiver check of ADR-047 fails once
+  # a waived advisory has a fix. The Python base image is still updated below.
   # /apps/api/test/fake-llm uses the api's Node image (kept in the same group, so both move
   # together and the fake reuses the api's cached npm ci layer).
   - package-ecosystem: docker

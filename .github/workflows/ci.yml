@@ -371,7 +371,19 @@ jobs:
           /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements-dev.lock
           # ml-cli (dev/CI tool image). torch 2.x+cpu is not on PyPI, so pip-audit skips it
           # and says so; the other packages are audited.
-          /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements-cli.lock
+          # Waiver (ADR-047), this line only, review by 2027-01-12: orjson 3.13.0 (latest,
+          # no fixed release) comes in via ranx, which imports it unconditionally. ml-cli
+          # is a dev-machine/CI-only image, never deployed, and our ranx calls never reach
+          # orjson.loads/dumps. Every other audit above stays strict. The waiver check
+          # fails once a fix is published, an ID stops being reported, or the date passes.
+          cli_waived=(PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406)
+          cli_ignore=()
+          for id in "${cli_waived[@]}"; do cli_ignore+=(--ignore-vuln "$id"); done
+          /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements-cli.lock \
+            "${cli_ignore[@]}"
+          { /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements-cli.lock \
+              --format json || true; } \
+            | python ../../.github/scripts/pip-audit-waivers.py 2027-01-12 "${cli_waived[@]}"
           python -m venv /tmp/runtime
           /tmp/runtime/bin/pip install --require-hashes --no-deps -r requirements.lock
           /tmp/audit/bin/pip-licenses --python /tmp/runtime/bin/python \
