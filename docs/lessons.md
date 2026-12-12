@@ -1103,3 +1103,72 @@ and settings (threads, context size, k).
   annotation with the package's own METADATA before changing anything. A waiver needs an
   end condition in code (a fix appears, the ID goes away, a date passes); a comment alone
   is not enough. pip-audit's `--ignore-vuln` also hides the fix once it lands.
+
+### 2026-12-12: a disconnect listener attached after an await (review S1)
+- Milestone: M4 (backend-dev, after the review).
+- What happened: `/api/ask` and `/internal/answer` attached `res.on('close')` only after
+  `await admission.admit()` (questionId lookup, llm `/tokenize`). A client that left in
+  that window was never cancelled. Its ask went on to retrieval, a queue place and a
+  full generation, spent a daily-cap unit, and held the client's in-flight token
+  (the next ask from that IP got 429 `ask_in_progress`). A `'close'` event that fired
+  before the listener existed is simply gone.
+- Reproducing it first: the fake llm got a `holdTokenize` promise (admission waits
+  there), and the test sends the ask on a socket of its own (`agent: false`) so it can
+  drop it before any response byte. The hard part was knowing when the api had seen
+  the close, without a sleep. The test listens for the server's `'connection'` event,
+  keeps that server-side socket, destroys the client and waits for the server-side
+  `'close'`, and only then releases `/tokenize`. Before the fix: 1 completion request
+  reached the fake llm on both routes (test failed). After: 0 completions, 0 ml calls,
+  log status `aborted`, and the same IP is answered next with a daily cap of 1.
+  Stable in 10 of 10 repeats.
+- Fix (`3d7d40e`): the close listener goes on before admission (`clientAbort(res)`),
+  and the ask ends right after `admit()` if the signal is already aborted, releasing the
+  lane ticket and the in-flight token.
+- Lesson: in a request handler, wire cancellation before the first `await`. Test it by
+  freezing the dependency the handler awaits, not with timing.
+
+### 2026-12-12: the cold first dense ask was a cold HNSW index, not the model
+- Milestone: M4 (backend-dev), ADR-049.
+- What I expected: the embedder. It was already warmed before `/health` 200 (one
+  `embed_queries` at load). Measured embed times on a cold start were 9 to 13 ms, the
+  same as warm.
+- Getting a cold start I could repeat: restarting db and ml empties shared_buffers but
+  not the OS page cache, so my second and third "cold" runs of the same 5 questions
+  were warm (dense 20 to 23 ms). `echo 3 > drop_caches` needs a privileged container in
+  the Docker Desktop VM, which every other stack shares. GNU `dd if=FILE iflag=nocache
+  count=0` drops one file's pages (posix_fadvise DONTNEED) without privileges, even on
+  a read-only mount. Run over the files of the throwaway volume only, it gave a repeatable
+  cold state: `fincore` showed 42.4 MiB of the database files cached before the drop
+  and 0 after.
+- Numbers (throwaway copy of the m4 dev2000 database, 3 runs each, 5 fixed questions):
+  before, `/health` 200 after 0.98 to 1.02 s, then dense search 482 to 491 ms, 275 to
+  280 ms, about 55 ms, then 15 to 25 ms. After the warm-up (8 fixed dense queries
+  before readiness): warm-up 906 to 967 ms, `/health` 200 after 1.84 to 2.14 s, first
+  visitor query 5.8 to 6.2 ms dense (wall 23 to 25 ms).
+- Not reproduced: the 2,037 ms of the original run. That stack also had llm reading its
+  2.1 GB GGUF at the same moment; with only db and ml starting, the worst first query
+  here was 0.5 s. The mechanism matches (the second ask of the original run spent 338 ms
+  in retrieval; here the second spent 275 to 280 ms).
+- Lesson: before tuning a timeout, measure which stage is slow. To measure a cold
+  start, control the page cache, or later runs measure the cache you just warmed.
+
+### 2026-12-12: stored answers cannot carry chunk ids
+- Milestone: M4 (backend-dev), ADR-048.
+- The stored gen200 run cites chunk ids like 10294. They are `bigserial` values of the
+  throwaway database the run was made on (that database had the ci corpus ingested and
+  deleted first), so on a fresh deploy they would point at other paragraphs or at
+  nothing. The committed file stores each prompt passage as sha256(title, U+0000, text)
+  and maps the stored passage numbers to whatever ids the live retrieval returns. A
+  stored answer is shown only when the live top-3 has exactly those keys, in order.
+- Export: the m4 volume was only read. It was copied (`cp -a` from a `:ro` mount) into
+  a throwaway volume, Postgres ran on the copy with new throwaway role passwords, and
+  one documented query exported the 593 prompt passages. Cross-checks: 200 rows, 0
+  differences between `eval_result` and the committed report (answer, citations,
+  prompt passages).
+- Live check through the real api with `ASK_DAILY_GLOBAL=1`: 200 of 200 stored questions
+  matched and showed their stored answer, 0 generations after the first ask.
+- Side effect to know: `make test-ml` builds `rag-eval-lab/db:dev` and
+  `rag-eval-lab/migrate:dev` under the default tags (its compose project is throwaway,
+  the tags are not). After this run both tags point at new image ids. Hamza's running
+  containers were not touched, but his next `up` without `--build` uses these images
+  (built from the same `db/` tree).

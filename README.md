@@ -144,8 +144,13 @@ answer token by token.
   retrieval is ml-serve's. A stage that did not run is left out, never shown as 0.
 - **Every failure has its own plain wording**: one ask at a time per visitor (429
   `ask_in_progress`), rate and daily limits, the daily budget, Ask not enabled (503
-  without Retry-After, e.g. no `LLM_API_KEY`), retrieval down, timeouts, a cut-off or
+  `ask_disabled`, e.g. no `LLM_API_KEY`), retrieval down, timeouts, a cut-off or
   invalid model output. The UI never shows the api's message or model text in an error.
+- **When the daily generation budget is used up**, a dataset question from the gen200
+  eval run (asked with dense, k 3) shows the answer the same model gave it in that
+  stored run, labeled "Stored answer", next to the passages retrieved now. This only
+  happens when retrieval returns exactly the passages the answer was generated from;
+  nothing is generated (ADR-048). Free text gets the "budget used up" text.
 - **Cancel** aborts the fetch; the web proxy forwards the disconnect and the api frees
   the llama-server slot.
 - **Text only.** Model output and passages render as React text nodes (`white-space:

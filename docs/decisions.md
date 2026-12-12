@@ -1147,6 +1147,15 @@ All four recommendations accepted. The implementer of each item writes the ADR.
     off, after its 2026-12-12 amendment; first set at 0.61 / 0.59.)
 - Not built yet (DOS-13 (4)): when the global budget is reached, dataset questions should
   show their stored gen200 answer. That needs the stored gen run (data-engineer step).
+  (Built since: ADR-048, 2026-12-12.)
+- Amendment (2026-12-12, backend-dev, after the M4 review):
+  - The shared bucket of clients without a usable X-Client-IP gets
+    min(`UNKNOWN_CLIENT_LIMIT_PER_MIN`, `ASK_LIMIT_PER_MIN`) asks per minute on
+    `/api/ask`, 4 with the defaults. It had 10, looser than a known client (review N3).
+  - Ask not enabled on a deployment (no llm key) is 503 `ask_disabled`, no Retry-After.
+    It was 503 `generator_unavailable` without Retry-After, which web had to tell apart
+    from an outage by the missing header (review N2). web maps both, the old form as a
+    fallback for an older api.
 
 ## ADR-043: HHEM through our own loader, checked against a one-off upstream reference
 - Date: 2026-12-12
@@ -1420,3 +1429,105 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   `cli_waived` block and restore the plain ml-cli pip-audit line.
 - Revisit when: orjson publishes a fixed release, ranx drops or makes orjson optional,
   or on 2027-01-12, whichever comes first.
+
+## ADR-048: Stored gen200 answers come from a committed file, matched by passage content
+- Date: 2026-12-12
+- Status: Accepted (M4, backend-dev); implements threat model DOS-13 (4) and completes
+  ADR-042
+- Context: once the global daily budget (500 generations) is used up, dataset questions
+  should show their stored gen200 answer instead of 503 `daily_budget_reached`. The
+  stored run `64c592e0-...` (gen-dense-k3, `dev2000/gen200`) exists only in the
+  throwaway `rag-eval-lab-m4` database; the repo has its report
+  `eval/reports/dev2000/gen200/gen-dense-k3.json`. Production (M5) serves the `full`
+  corpus from a fresh database built by `ml bundle import` (ADR-022). Chunk ids are
+  `bigserial` values: the stored run's citation ids (e.g. 10294) mean nothing in any
+  other database.
+- Options considered:
+  1. Read `eval_run` / `eval_result` rows at ask time. Pros: no new file; the eval
+     store is the source of truth. Cons: a fresh deploy has no generation rows unless
+     the bundle carries them or gen200 is re-run there (20 min of llm, and the
+     internal route, which production never enables, ADR-041). The rows hold chunk
+     ids of the database the run was made on.
+  2. A committed file in the api image, built from the committed report plus the
+     prompt passages' text exported once from the run's database; passages stored as
+     content keys, not ids. Pros: works on any deploy with no DB step; reproducible
+     from committed inputs plus one documented query; reviewable (200 answers, 70 KB).
+     Cons: a second copy of the answers that must follow the report (a test checks
+     it); the api image grows by 70 KB.
+  3. Commit the full report into the api image and resolve chunk ids by
+     (title, ordinal) at startup. Cons: the report has ids, not titles. It would still
+     need the export, plus a startup query.
+- Decision: option 2. `apps/api/src/ask/stored-answers.json` is built by
+  `apps/api/scripts/build-stored-answers.mjs` (`--report`, `--chunks` from the
+  documented `psql` export, `--out`). Per question it stores the answer, the prompt
+  passages as `sha256(title + U+0000 + text)` in prompt order, and the cited passage
+  numbers. At ask time (`stored-answers.ts`, `AnswerService`):
+  - Admission: when `caps.check` says `daily_budget_reached` and the question id has
+    a stored answer for the ask's config and k (dense, 3), the ask is admitted
+    "stored-only": PI-8 text check as usual, no breaker check, no token count, no lane G
+    ticket.
+  - After live retrieval, the stored answer is used only if the top-3 retrieved
+    passages have exactly the stored content keys, in the same order. Its passage
+    numbers then map to this retrieval's chunk ids. Otherwise the stream ends with
+    `error daily_budget_reached` (with Retry-After), as before.
+  - The same applies to an ask whose budget ran out while it waited for the slot.
+  - The per-client cap (429 `daily_limit`) is unchanged. Free text, another config or
+    k, and dataset questions outside gen200 still get `daily_budget_reached`.
+  - Output: `done {outcome: "stored", answer, citations, passagesInPrompt, gold,
+    timings (retrieval only), promptVersion of the run, stored: {runId, configName,
+    subset, generator, llamaBuild}}`. It uses a new outcome, not `answered` plus a flag,
+    so a client that does not know it refuses the event and never shows a stored
+    answer as a live one. web shows a fixed note: stored answer, the model was not run
+    now, the run's name.
+- Checked live (throwaway copy of the m4 database, real api and ml, fake llm,
+  `ASK_DAILY_GLOBAL=1`): 1 free-text ask used up the budget, then all 200 stored
+  questions got `stored` (200 of 200 passage matches, 0 answer mismatches, 0 citations
+  outside the prompt), with 0 further generations (api log: 1 `answered` with
+  `reachedSlot`, 200 `stored` without). Free text, k 5, and a dev2000 question outside
+  gen200 got 503 `daily_budget_reached`.
+- Consequences: a unit test fails when the prompt version changes (re-run gen200 and
+  rebuild the file, or accept that stored answers are from an older prompt) and when the
+  file drifts from the report. On the `full` corpus the dense top-3 of some gen200
+  questions may differ from the dev2000 run (more paragraphs compete). Those questions
+  fall back to `daily_budget_reached`: a stored answer is never shown next to passages
+  it was not generated from. How many: measure on the VPS in M5.
+- Revisit when: production serves a corpus whose top-3 differs for many gen200
+  questions (then store a run made on `full`), or the prompt or generator changes.
+
+## ADR-049: ml-serve warms the HNSW index at startup, not a longer first timeout in api
+- Date: 2026-12-12
+- Status: Accepted (M4, backend-dev)
+- Context: right after `up -d`, the first dense ask in M4 returned
+  `retrieval_unavailable` after 2,037 ms (the api's 2 s `ML_TIMEOUT_MS`), with every
+  container healthy (lessons.md 2026-12-12). ml-serve already loaded and warmed the
+  embedder before `/health` turned 200. Measured on a throwaway copy of the dev2000
+  database with the OS page cache of the database files dropped
+  (`dd iflag=nocache`), 3 runs: `/health` 200 after about 1.0 s; then the first dense
+  query spent 482 to 491 ms in the HNSW search, the second 275 to 280, the third about
+  55 and the next ones 15 to 25 ms. Embedding took 9 to 13 ms each time. So the cost is
+  a cold index, not the model. The 2,037 ms run also had llm reading its 2.1 GB GGUF at
+  the same moment, which this measurement did not reproduce.
+- Options considered:
+  1. A longer ml timeout for the first ask(s) in api. Cons: the visitor still waits;
+     "first" is per api process, not per ml or db restart; a magic number.
+  2. `pg_prewarm` on the index. Pros: loads the whole index. Cons: an extension that
+     only a superuser can create (not trusted), so the db init script and existing
+     volumes change. ml_ro would need it too, and it is one more moving part for
+     about 1 s.
+  3. ml-serve runs a few fixed dense searches after the model loads and stays
+     `model_loading` (dense 503 `not_ready`, `/health` 503) until they are done.
+- Decision: option 3, `warm_up_dense` in `apps/ml/src/rag_eval_ml/api/app.py`: 8 fixed
+  generic questions (not dataset text, never logged), dense k 3, a 15 s budget. It stops
+  at the first error (no corpus, no vectors, database down): serving reports those, and
+  a warm-up never holds readiness back for longer. Logged once as `dense_warmed` with
+  counts and per-query times.
+- Measured after, same protocol, 3 runs: warm-up 906 to 967 ms (its first query 452 to
+  473 ms, its last four 15 to 28 ms); `/health` 200 after 1.84 to 2.14 s instead of
+  about 1.0 s. The first visitor query then spent 5.8 to 6.2 ms in the dense search
+  (17.6 to 19.1 ms in ml, 23 to 25 ms at the caller).
+- Consequences: dense/hybrid answer `not_ready` for about 1 s longer after a start
+  (fts is not affected). It does not help when the page cache is evicted later while
+  ml keeps running (e.g. under memory pressure on the VPS). Watch the retrieval p99
+  there (sre, M5).
+- Revisit when: the served corpus grows enough that 8 queries no longer warm it (check
+  `dense_warmed` query times on `full`), or cold retrievals show up after startup.

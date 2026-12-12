@@ -1,8 +1,8 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (devops: CI security job fixed with a time-boxed orjson waiver, ADR-047; before that test-engineer: api e2e flake found and fixed, e2e/ lint, M4 test gaps; before that e2e-tester: Ask journeys, XSS fixtures and axe on the fake llm)
+**Last updated**: 2026-12-12 (backend-dev after the M4 review: S1, S2, N1 to N4 fixed, stored gen200 answers when the budget is used up (ADR-048), ml warm-up for the cold first dense ask (ADR-049); before that devops: CI security job fixed with a time-boxed orjson waiver, ADR-047)
 
-**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend, web proxy, gen eval, UI, e2e and test pass done, review next)
+**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 built and reviewed at `6b5dd0b`; review fixes done locally, test-engineer S4 next)
 
 ## Done
 - **Design** (approved 2026-12-05): `docs/plan.md` (milestones M1 to M6 in section 13),
@@ -54,12 +54,38 @@
     "docker-compose.yml at code_version", not copied).
 
 ## Next
-1. **backend-dev** (small): DOS-13 (4), stored gen200 answers shown when the daily budget
-   is reached (ADR-042): the stored run is `64c592e0-2ffa-45e4-8599-6c79067747e5`
-   (gen-dense-k3, `dev2000/gen200`) in the throwaway DB, and
-   `eval/reports/dev2000/gen200/gen-dense-k3.json` in the repo. Also the cold-start
-   finding: the first dense ask after `up -d` hit the api's 2 s ml timeout
-   (`retrieval_unavailable`, lessons.md 2026-12-12); warm up dense or allow more time.
+0. **test-engineer**: the reviewer's S4, a stronger lane-G test for `/internal/answer`.
+   Then reviewer re-check of the post-review commits, then ask Hamza before pushing.
+1. **backend-dev after the M4 review: done (2026-12-12), local commits, not pushed**
+   (`3d7d40e`..`ef9c788` plus the docs commit; lessons.md, the three entries after
+   "orjson advisories"):
+   - S1 (`3d7d40e`): a client that left during admission was never cancelled (it got
+     retrieval, a generation, a cap unit, and kept its in-flight token). Reproduced first
+     with an e2e test (fake llm holds `/tokenize`, client drops its own socket): 1
+     completion on both routes before, 0 after. The close listener now goes on before
+     admission.
+   - S2 + N1 (`2892f6a`): whitespace-only or invisible-only answer -> `invalid_output`
+     (`answer_empty`); a repeated top-level key -> `invalid_output` (`duplicate_key`), so
+     the streamed answer is always the validated one. None of the 300 stored answers is
+     affected.
+   - N3 (`5efbb38`): the shared unknown-client bucket gets min(10, ask limit) = 4/min.
+   - N4 (`775780f`): a passage empty after sanitizing is skipped, not the end of the fill.
+   - N2 (`30d0e4b`): Ask not enabled -> 503 `ask_disabled` (no Retry-After); web maps it
+     to the same fixed text and keeps the old mapping as a fallback; openapi.json
+     regenerated.
+   - DOS-13 (4) (`46fb48b` api, `f21b99a` web; ADR-048): with the global budget used
+     up, a gen200 dataset question asked with dense, k 3 gets `done {outcome: "stored"}`
+     with the stored run's answer, if live retrieval returns exactly its prompt passages
+     (content keys, not chunk ids). Committed file `apps/api/src/ask/stored-answers.json`
+     (200 answers) built by `apps/api/scripts/build-stored-answers.mjs`. Live on a
+     throwaway copy of the m4 DB: 200 of 200 stored, 0 extra generations.
+   - Cold start (`ef9c788`; ADR-049): ml-serve runs 8 fixed dense searches before
+     `/health` 200. Cold first dense query 482 to 491 ms before, 5.8 to 6.2 ms after
+     (3 runs each, OS page cache of the DB files dropped); readiness 1.0 s -> 1.8 to 2.1 s.
+   - Results: api 470 unit + 163 e2e, web 477 Vitest, `make test-ml` 963 passed / 26
+     skipped, `make lint` clean (incl. ruff and the compose llm check). Throwaway project
+     `rag-eval-lab-bd` (own image tags, copied pgdata volume, m4 models mounted
+     read-only) removed after; m4 volumes untouched.
 2. **frontend-dev: done (2026-12-12), local commits, not pushed.** Ask tab `/ask`
    (`apps/web/components/ask/`, `apps/web/lib/{sse,ask}.ts`): POST + own SSE parser
    (split-at-every-byte test, XSS-3), streaming answer with cancel, citations linking to
@@ -72,8 +98,8 @@
    the fake llm remain for e2e-tester). Checked on the real llm in `rag-eval-lab-m4`
    (dev2000, web on 127.0.0.1:3100, stopped after; it now also has a `web` container
    and a rebuilt `rag-eval-lab-m4/web:dev` image); screenshots `e2e/screenshots/ask-*.png`.
-   Not built (needs api first): stored gen200 answers when the budget is reached
-   (DOS-13 (4)); the UI shows the "budget used up" text until then.
+   Stored gen200 answers when the budget is reached (DOS-13 (4)): built since
+   (backend-dev, ADR-048, item 1 above).
 3. **devops: done (2026-12-12), local commits, not pushed** (ADR-046, lessons.md):
    - `images` job builds the llm image (no GGUF), non-root check, smoke step (binary loads,
      entrypoint exits 64 without a key and with `LLAMA_ARG_*`, no gguf/curl/wget), Trivy
@@ -207,9 +233,22 @@
   and the Docker parts of `make lint` (ruff in ml-test, the compose llm check). No ml or
   compose file changed in that step; run them before pushing. Update 2026-12-12
   (devops): `make test-ml` ran on a throwaway project at `ac2bc17` plus the CI fix:
-  959 passed, 26 skipped. The Docker parts of `make lint` are still not run.
+  959 passed, 26 skipped. Update 2026-12-12 (backend-dev, after the review fixes):
+  `make test-ml` 963 passed, 26 skipped; full `make lint` (ruff in ml-test, the compose
+  llm check included) exit 0.
 - orjson waiver (ADR-047) expires 2027-01-12: CI goes red then, or sooner if orjson
   ships a fix.
+- Stored answers (ADR-048) were made on dev2000. On `full` (M5) some gen200 questions may
+  retrieve another top-3 and then fall back to `daily_budget_reached`: measure how many
+  on the VPS. The unit test fails when `PROMPT_VERSION` changes (re-run gen200, rebuild
+  the file).
+- The ml warm-up (ADR-049) covers startup only; cold retrievals after page-cache eviction
+  while ml runs are not covered (sre: watch retrieval p99 on the VPS).
+- `make test-ml` (2026-12-12, backend-dev) re-tagged `rag-eval-lab/db:dev` and
+  `rag-eval-lab/migrate:dev` (new image ids, built from the same `db/` tree). Hamza's
+  running containers were not touched. His next `up` without `--build` uses them.
+- Threat model: DOS-13 (4) and the review fixes are not yet ticked in
+  `docs/threat-model.md` (security agent's file).
 - Hamza committed `.env.example` (`1fa4e89`, "added env example missing variables");
   agents have not read it, so the `.env.example` item below may be out of date.
 - Throwaway compose project `rag-eval-lab-m4` (images `rag-eval-lab-m4/*:dev`, volumes
@@ -304,5 +343,9 @@ docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /a
   other dev2000 questions; at 0.61 it was 32/40 and 8/1,800), fts 0.58 (min 0.6, stops
   10/40, 2 more retrieve nothing, gates 5/1,800; same as at 0.59), hybrid off (0.015 would
   stop 0/40). Re-run: same top-1 distributions and off-topic scores as the first run.
+- **ml cold start** (2026-12-12, dev machine, throwaway copy of the dev2000 DB, OS page
+  cache of the DB files dropped, 3 runs each; ADR-049): first dense query 482 to 491 ms in
+  the HNSW search before the warm-up, 5.8 to 6.2 ms after; warm-up 906 to 967 ms;
+  `/health` 200 after 0.98 to 1.02 s before, 1.84 to 2.14 s after.
 - **Not measured yet**: anything on the VPS (incl. the ADR-028 `free -m` and VPS-TTFT
   parts, and the gate on the `full` corpus).
