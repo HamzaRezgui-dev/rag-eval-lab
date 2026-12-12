@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from rag_eval_ml.api.app import create_app
+from rag_eval_ml.api import app as app_module
+from rag_eval_ml.api.app import WARMUP_QUERIES, create_app, warm_up_dense
 from rag_eval_ml.config import Settings
 from rag_eval_ml.embedders.registry import BGE
 from rag_eval_ml.retrieval.corpus import CorpusUnavailableError, ServedCorpus
@@ -261,3 +262,65 @@ def test_model_states_show_per_config_without_double_counting():
         body = c.get("/health").json()
         assert body["status"] == "ok"
         assert body["configs"]["dense"]["state"] == body["configs"]["hybrid"]["state"] == "off"
+
+
+class SlowDense(Fake):
+    """Dense searches wait for `gate` (the warm-up holding readiness back)."""
+
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Event()
+
+    def search(self, query, k, question_id, config="fts", candidates=None):
+        if config == "dense":
+            self.gate.wait(5)
+        return super().search(query, k, question_id, config, candidates)
+
+
+def test_health_stays_503_until_the_dense_warm_up_has_run():
+    fake = SlowDense()
+    with TestClient(create_app(Settings.from_env(), fake, embedder_loader=FakeEmbedder)) as c:
+        # model loaded, warm-up running: still model_loading, dense refused, fts served
+        assert wait_for(lambda: fake.embedder is not None)
+        body = c.get("/health").json()
+        assert c.get("/health").status_code == 503 and body["problems"] == ["model_loading"]
+        d = c.post("/retrieve", json={"query": "q", "config": "dense"})
+        assert d.status_code == 503 and d.json()["code"] == "not_ready"
+        assert c.post("/retrieve", json={"query": "q", "config": "fts"}).status_code == 200
+        fake.gate.set()
+        assert wait_for(lambda: c.get("/health").status_code == 200)
+    warm = [call for call in fake.calls if call[0] == "dense"]
+    assert warm == [("dense", 3, None)] * len(WARMUP_QUERIES)
+
+
+def test_warm_up_logs_counts_and_times_never_the_queries(caplog):
+    caplog.set_level("INFO", logger="rag_eval_ml.api")
+    result = warm_up_dense(Fake())
+    assert result["event"] == "dense_warmed"
+    assert result["queries"] == len(WARMUP_QUERIES) == 8
+    assert len(result["query_ms"]) == 8
+    logged = caplog.text
+    assert '"event": "dense_warmed"' in logged
+    assert not any(q in logged for q in WARMUP_QUERIES)
+
+
+def test_warm_up_stops_at_the_first_error_and_never_blocks_readiness():
+    fake = StateFake("no_vectors")
+    result = warm_up_dense(fake)
+    assert result["event"] == "dense_warmup_skipped"
+    assert result["reason"] == "CorpusUnavailableError" and result["queries"] == 0
+    # the model still becomes ready; the corpus state is what health reports
+    c = ready_client(StateFake("no_vectors"))
+    try:
+        body = c.get("/health").json()
+        assert "model_loading" not in body.get("problems", [])
+        assert body["configs"]["dense"]["state"] == "no_vectors"
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_warm_up_stops_at_its_time_budget(monkeypatch):
+    monkeypatch.setattr(app_module, "WARMUP_BUDGET_S", -1.0)
+    result = warm_up_dense(Fake())
+    assert result["event"] == "dense_warmup_skipped" and result["reason"] == "budget"
+    assert result["queries"] == 0

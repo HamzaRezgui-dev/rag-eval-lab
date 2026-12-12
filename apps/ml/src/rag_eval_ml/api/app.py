@@ -6,8 +6,9 @@ OpenAPI routes are disabled (EXP-3). Errors are fixed {code, message} bodies; re
 input is never echoed or logged (EXP-8, PRIV-1).
 
 Startup: the pinned bge ONNX model is loaded (files sha256-checked first) and warmed up
-in a background thread, so liveness answers at once; /health stays 503 until the model
-is loaded, the database answers and a corpus can be served. dense/hybrid requests
+in a background thread, so liveness answers at once; then a few fixed dense searches warm
+the HNSW index (`warm_up_dense`). /health stays 503 until the model is loaded and warm,
+the database answers and a corpus can be served. dense/hybrid requests
 before that get 503 `not_ready`; if the load fails (the loader does not retry) they get
 422 `config_unavailable` with no Retry-After, like every other permanent state.
 """
@@ -70,6 +71,56 @@ class Retriever(Protocol):
     def set_embedder(self, embedder: Any) -> None: ...
 
 
+# Fixed warm-up searches, run once after the model has loaded and before /health reports
+# ok. Measured cold start without them (lessons.md 2026-12-12, dev2000, OS page cache of
+# the database files dropped): the first dense queries spent 482 to 491 ms, then 275 to
+# 280 ms, then about 55 ms in the HNSW search, warm 15 to 25 ms; one cold first query
+# took 2,037 ms and ran into the api's 2 s ml timeout. Generic questions, not dataset
+# text; they are never logged (only counts and times).
+WARMUP_QUERIES = (
+    "Which film was released first?",
+    "Who directed the movie and where was the director born?",
+    "What is the capital city of the country where the band was formed?",
+    "Which university did the American politician attend?",
+    "In what year was the football club founded?",
+    "What genus of plants includes the species?",
+    "Which company owns the television network?",
+    "Are both of the writers from the same country?",
+)
+WARMUP_BUDGET_S = 15.0
+
+
+def warm_up_dense(retriever: Any) -> dict[str, Any]:
+    """Runs WARMUP_QUERIES as dense k=3 searches, so the HNSW index pages the graph search
+    touches are in memory before the first visitor's ask (and its 2 s timeout in api).
+    Stops at the time budget or at the first error (no corpus, no vectors, database
+    down): serving reports those itself, a warm-up never blocks readiness for longer."""
+    t0 = time.perf_counter()
+    times: list[float] = []
+    skipped: str | None = None
+    for query in WARMUP_QUERIES:
+        if time.perf_counter() - t0 > WARMUP_BUDGET_S:
+            skipped = "budget"
+            break
+        s = time.perf_counter()
+        try:
+            retriever.search(query, 3, None, "dense")
+        except Exception as exc:  # noqa: BLE001 (serving reports the cause, not the warm-up)
+            skipped = type(exc).__name__
+            break
+        times.append(round((time.perf_counter() - s) * 1000, 1))
+    result: dict[str, Any] = {
+        "event": "dense_warmed" if skipped is None else "dense_warmup_skipped",
+        "queries": len(times),
+        "ms": round((time.perf_counter() - t0) * 1000),
+        "query_ms": times,
+    }
+    if skipped is not None:
+        result["reason"] = skipped
+    log.info(json.dumps(result))
+    return result
+
+
 def default_embedder_loader(settings: Settings) -> Callable[[], Any] | None:
     """The live query embedder: bge-small-en-v1.5 on ONNX Runtime fp32, from the
     read-only model cache (verified files only; HF_HUB_OFFLINE, telemetry off)."""
@@ -126,8 +177,6 @@ def create_app(
             state["model"] = "failed"
             log.error(json.dumps({"event": "model_load_failed", "type": type(exc).__name__}))
             return
-        state["models_loaded"] = [embedder.spec.id]
-        state["model"] = "ready"
         log.info(
             json.dumps(
                 {
@@ -138,6 +187,10 @@ def create_app(
                 }
             )
         )
+        # Still "loading" (dense/hybrid 503 not_ready, /health 503) until the index is warm.
+        warm_up_dense(state["retriever"])
+        state["models_loaded"] = [embedder.spec.id]
+        state["model"] = "ready"
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
