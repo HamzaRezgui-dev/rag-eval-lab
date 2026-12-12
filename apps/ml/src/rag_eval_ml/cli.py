@@ -1,7 +1,7 @@
 """Command line entry point: `python -m rag_eval_ml <command>` (`ml <command>` in docs).
 
 serve                                  run ml-serve (FastAPI, one uvicorn worker)
-fetch [--what dataset bge granite gen-tokenizer reranker | gen]
+fetch [--what dataset bge granite gen-tokenizer reranker hhem flan-t5-base | gen]
                                        download pinned files, verify sha256 (needs egress;
                                        no database credentials). `all` (default) excludes
                                        the generator GGUF; `gen` fetches only that (llm-init)

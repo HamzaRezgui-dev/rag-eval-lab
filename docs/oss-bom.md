@@ -141,8 +141,8 @@ from `requirements*.in`, installed with `pip install --require-hashes`).
 | ibm-granite/granite-embedding-small-english-r2 (384 dims, ModernBERT) | comparison embedder (eval only, torch, offline) | Apache-2.0 | commit `2ab6fa8ea2d674564defd37171ae19079b864b33`; safetensors sha256 `dcbfaf2e...9ebb5f` (no `.bin` pinned) | https://huggingface.co/ibm-granite/granite-embedding-small-english-r2 |
 | ibm-granite/granite-4.0-micro, `tokenizer.json` only | generator tokenizer for `chunk.n_tokens_gen` (the GGUF is pinned in M4) | Apache-2.0 | commit `56111ae135df9c53a78c99028e7bc24035a9e979`, sha256 `e2bad664...599253` | https://huggingface.co/ibm-granite/granite-4.0-micro |
 | ibm-granite/granite-embedding-reranker-english-r2 | cross-encoder reranker for `hybrid_rerank` (ml-cli only, offline; never in ml-serve or its lock, ADR-027). 149M parameters (model card), ModernBertForSequenceClassification, one logit | Apache-2.0 (verified 2026-12-06: model card `license: apache-2.0` and Hub API `cardData.license` at the pinned commit) | commit `d09d3d6971b689bf9c23839e45a470874d46e13a`; `model.safetensors` 598,436,708 B sha256 `e72c8f70...6090e6` (all five files in `pins.py`) | https://huggingface.co/ibm-granite/granite-embedding-reranker-english-r2 |
-| vectara/hallucination_evaluation_model (HHEM-2.1-Open) | faithfulness (eval only, `trust_remote_code`) | Apache-2.0 | commit, to pin; remote code reviewed | https://huggingface.co/vectara/hallucination_evaluation_model |
-| google/flan-t5-base (tokenizer/config pulled by HHEM) | dependency of HHEM | Apache-2.0 | commit, to pin | https://huggingface.co/google/flan-t5-base |
+| vectara/hallucination_evaluation_model (HHEM-2.1-Open), `model.safetensors` only | faithfulness score of generated answers (ml-cli only, offline, gen eval). Loaded by our own loader (`apps/ml/src/rag_eval_ml/hhem.py`): no remote code, the repo's `.py` files are never downloaded. 113 tensors, 109,630,082 parameters (counted from the safetensors header), flan-t5-base encoder + 2-label head | Apache-2.0 (verified 2026-12-12: card `license: apache-2.0` and Hub API `cardData.license` at the pinned commit; not gated, anonymous download works) | commit `de9a5e6ba9ba49531a022dba17e35ffeb2a6fad8`; `model.safetensors` 438,535,352 B sha256 `634de18a...d31e72` | https://huggingface.co/vectara/hallucination_evaluation_model |
+| google/flan-t5-base, `config.json` + tokenizer files only (no weights) | architecture config and tokenizer of HHEM's encoder | Apache-2.0 (verified 2026-12-12: Hub API `cardData.license` at the pinned commit) | commit `7bcac572ce56db69c1ea7c8af255c5d7c9672fc2` (`main` on 2026-12-12, also what the upstream HHEM code resolved in the parity run); five files with sha256 in `pins.py` | https://huggingface.co/google/flan-t5-base |
 
 ## Datasets
 
@@ -199,9 +199,15 @@ CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
   matplotlib report full license texts, plus a deny list of source-available terms).
 - hf-xet (Apache-2.0, native Rust extension) is in ml-serve through huggingface_hub,
   a dependency of tokenizers; our code never loads it (threat model SC-11).
-- HHEM requires `trust_remote_code=True`: pin the commit and review the code; eval only.
+- HHEM's own instructions use `trust_remote_code=True`. We do not (Hamza, 2026-12-10;
+  threat model SC-14): `rag_eval_ml.hhem` rebuilds the model from transformers' own
+  `T5EncoderModel` plus a linear head, and a committed fixture checks it against the
+  upstream path (max |diff| 1.2e-7, lessons.md 2026-12-12). The upstream remote code was
+  run exactly once, in an isolated throwaway container, to make that fixture. The card's
+  front matter lists `extra_gated_fields`, but the Hub reports `gated: false` and the
+  files download anonymously (checked 2026-12-12).
 - Granite reranker r2: 149M parameters (model card, read 2026-12-06); downloaded
-  anonymously (not gated). HHEM's parameter count is still to be read at M4.
+  anonymously (not gated). HHEM: 109.6M parameters (safetensors header, 2026-12-12).
 - Hugging Face Hub downloads must work anonymously; confirm no model above is gated at
   pin time.
 - Local dev tooling: the owner's machine uses Docker Desktop (proprietary). It is not a

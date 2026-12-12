@@ -10,7 +10,7 @@
 #   docker compose --profile tools run --rm fetch --what bge
 #
 # M2 batch path (dev machine; README "Dense retrieval and eval"):
-#   docker compose --profile tools run --rm fetch            # all pinned files, about 1.0 GB
+#   docker compose --profile tools run --rm fetch            # all pinned files, about 1.45 GB
 #   (incl. the 602 MB reranker, needed only for hybrid_rerank; serving needs --what bge)
 #   docker compose --profile tools run --rm --no-deps ml-cli ingest --subset dev2000
 #   docker compose --profile tools run --rm --no-deps ml-cli embed --embedder bge --subset dev2000
@@ -331,9 +331,10 @@ services:
 
   # Downloads the pinned dataset, models and tokenizers and verifies size and sha256
   # (threat model SC-4). Egress only: no database credentials, not on `backend`.
-  #   docker compose --profile tools run --rm fetch [--what dataset bge granite gen-tokenizer reranker]
-  # `--what all` (the default) is about 1.0 GB, 602 MB of it the reranker (offline only);
-  # a serving-only setup needs `--what bge` (268 MB).
+  #   docker compose --profile tools run --rm fetch [--what dataset bge granite gen-tokenizer reranker hhem flan-t5-base]
+  # `--what all` (the default) is about 1.45 GB, 602 MB of it the reranker and 442 MB HHEM
+  # with flan-t5-base's config and tokenizer (both offline only); a serving-only setup
+  # needs `--what bge` (268 MB).
   fetch:
     build: *ml-build
     image: rag-eval-lab/ml:dev

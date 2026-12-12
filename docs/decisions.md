@@ -1139,3 +1139,39 @@ All four recommendations accepted. The implementer of each item writes the ADR.
     passages and no generation.
 - Not built yet (DOS-13 (4)): when the global budget is reached, dataset questions should
   show their stored gen200 answer. That needs the stored gen run (data-engineer step).
+
+## ADR-043: HHEM through our own loader, checked against a one-off upstream reference
+- Date: 2026-12-12
+- Status: Accepted (M4, data-engineer); implements Hamza's answer 1 of 2026-12-10 (SC-14)
+- Context: HHEM-2.1-Open's documented use is `AutoModelForSequenceClassification(...,
+  trust_remote_code=True)`, which runs the repo's two Python files, and those load
+  `google/flan-t5-base` with no revision (an unpinned second download).
+- Options considered:
+  1. Upstream code at a pinned commit, with a pre-filled flan-t5-base cache and
+     `HF_HUB_OFFLINE=1` (SC-6). Pros: the official path. Cons: third-party code runs on
+     the dev machine and in CI at every eval and test.
+  2. Our own loader (`apps/ml/src/rag_eval_ml/hhem.py`): transformers' `T5EncoderModel`
+     built from the pinned flan-t5-base `config.json`, our own 2-label linear head on
+     token 0, HHEM's `model.safetensors` loaded with `strict=True` (prefixes
+     `t5.transformer.` / `t5.classifier.` stripped, any other tensor refused, the tied
+     input embedding filled from `shared` and checked), the pinned flan-t5-base
+     tokenizer, the upstream prompt copied verbatim, no truncation, score =
+     softmax(logits)[:, 1]. Pros: no remote code anywhere, every file pinned by sha256.
+     Cons: we own about 60 lines that must follow upstream if HHEM is re-pinned.
+  3. Drop HHEM. Cons: no faithfulness signal at all (ADR-011).
+- Decision: Option 2, with parity proven once. The upstream path ran a single time, in
+  a throwaway container (no credentials, no repo or socket mount, read-only rootfs, uid
+  65534, egress only for the two Hub downloads), on 20 fixed pairs (the 7 model-card
+  examples, 13 from the committed ci fixture, one of 1,530 tokens). Its scores are
+  committed in `apps/ml/tests/data/hhem_parity.json`; `tests/cli/test_hhem_parity.py`
+  compares our loader with them (tolerance 1e-5 absolute) in the CI ml-cli job, which now
+  also fetches `hhem` and `flan-t5-base`. Exact command: lessons.md, 2026-12-12 HHEM entry.
+- Measured (dev machine, 4 threads, 2026-12-12): our scores vs upstream, max |diff|
+  1.2e-7 one pair at a time and 3.6e-7 in batches of 8; tokenization identical on all
+  20 pairs; the 7 card examples match the scores printed on the model card to 1e-4.
+  The upstream run's unpinned flan-t5-base resolved to `7bcac572`, our pinned commit.
+- Consequences: HHEM is eval-only (ml-cli), never in ml-serve or on the VPS (plan
+  section 10). `fetch --what all` grows by 442 MB. A unit test fails if
+  `trust_remote_code=True` appears anywhere in `apps/ml/src`.
+- Revisit when: HHEM or flan-t5-base is re-pinned (regenerate the fixture the same way),
+  or transformers changes `T5EncoderModel` (the parity test will say so).

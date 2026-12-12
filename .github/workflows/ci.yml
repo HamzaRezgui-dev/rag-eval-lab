@@ -86,10 +86,12 @@ jobs:
 
   ml-cli:
     # The ml-cli venv on the runner (torch CPU, sentence-transformers, ranx): own metrics
-    # vs ranx (fixed cases, random cases, a recorded dev2000 run) and the ONNX vs
-    # sentence-transformers parity test for bge (ADR-027). Offline-friendly: the only
-    # download is the pinned bge snapshot, cached by the hash of pins.py and re-verified
-    # (size + sha256) by `ml fetch` on every run, cache hit or not.
+    # vs ranx (fixed cases, random cases, a recorded dev2000 run), the ONNX vs
+    # sentence-transformers parity test for bge (ADR-027) and the HHEM parity test (own
+    # loader vs a committed fixture; no remote code runs in CI, SC-14). Offline-friendly:
+    # the only downloads are the pinned bge, HHEM and flan-t5-base files (about 700 MB),
+    # cached by the hash of pins.py and re-verified (size + sha256) by `ml fetch` on
+    # every run, cache hit or not.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -118,14 +120,14 @@ jobs:
         run: |
           python -m pip install --require-hashes --no-deps \
             --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-cli.lock
-      - name: Restore the pinned bge snapshot
+      - name: Restore the pinned bge and HHEM snapshots
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .models
-          key: models-bge-${{ hashFiles('apps/ml/src/rag_eval_ml/pins.py') }}
-      - name: Fetch or verify the pinned bge files (size + sha256)
+          key: models-bge-hhem-${{ hashFiles('apps/ml/src/rag_eval_ml/pins.py') }}
+      - name: Fetch or verify the pinned bge and HHEM files (size + sha256)
         run: |
-          python -m rag_eval_ml fetch --what bge
+          python -m rag_eval_ml fetch --what bge hhem flan-t5-base
           du -sh "$MODELS_DIR"
       - name: pytest (unit + cli + parity)
         run: python -m pytest tests/unit tests/cli -v -s -p no:cacheprovider

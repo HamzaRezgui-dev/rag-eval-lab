@@ -773,3 +773,40 @@ and settings (threads, context size, k).
   the body to clear its timers (needed so `/api/ask` is not cut at 10 s), the second call
   failed with "ReadableStream is locked". A real fetch returns a new Response every time,
   so the mock now does too.
+
+### 2026-12-12: HHEM without remote code, and how the parity reference was made
+- Milestone: M4 (data-engineer, ADR-043)
+- What I needed: proof that our own HHEM loader computes what the upstream remote code
+  computes, without ever running that code on the dev machine or in CI.
+- How the reference was made (once; regenerate the same way at a re-pin):
+  1. Pairs: the 7 model-card examples plus 13 pairs built from the first 4 questions (by
+     id) of the committed ci fixture: premise = the gold paragraphs ("title. text",
+     blank line between), hypothesis = the gold answer, another question's answer, or
+     "question + answer"; and one premise of all 10 context paragraphs (1,530 tokens).
+  2. The upstream path ran in a throwaway container from the ml-cli image (same torch
+     2.15.0 and transformers 5.26.0 as our loader), with `apps/ml/scripts/hhem_reference.py`
+     and the pairs in a read-only mount, nothing else mounted:
+     `docker run --rm --read-only --tmpfs /tmp:size=2g --user 65534:65534 --cap-drop ALL
+     --security-opt no-new-privileges:true -e HF_HOME=/tmp/hf -e HF_HUB_OFFLINE=0
+     -e TRANSFORMERS_OFFLINE=0 -e HF_HUB_DISABLE_TELEMETRY=1 -v <in>:/in:ro -v <out>:/out
+     --entrypoint python rag-eval-lab-m4/ml-cli:dev -I /in/hhem_reference.py
+     /in/pairs.json /out/reference.json` (3 min, mostly the 439 MB download).
+  3. The scores went into `apps/ml/tests/data/hhem_parity.json` with the revisions the
+     run resolved.
+- Two slips: the first run failed with "couldn't connect to huggingface.co" because the
+  ml-cli image sets `HF_HUB_OFFLINE=1` (good default, so the reference run has to
+  override it explicitly). And my first fixture merge let a metadata key named
+  `hypothesis` overwrite the pair's hypothesis text; caught by printing the merged file,
+  fixed before the fixture was committed (the reference had been computed on the right
+  pairs, only the merge was wrong).
+- Result: our loader vs upstream, max |diff| 1.2e-7 (one pair at a time) and 3.6e-7
+  (batches of 8); the same token count on all 20 pairs; the 7 card examples within
+  1e-4 of the scores printed on the model card (e.g. 0.011062 vs 0.0110615). The
+  upstream code's unpinned `from_pretrained("google/flan-t5-base")` resolved to commit
+  `7bcac572`, which is what `pins.py` pins.
+- A surprise: batching was slower, not faster. 20 pairs took 5.3 s one at a time and
+  15.4 s in batches of up to 8 (4 threads), because the lengths vary from 30 to 1,530
+  tokens and padding costs more than batching saves. The default batch size is 1.
+- Lesson: "no remote code" does not have to mean "no comparison with the official
+  path". Run the official path once, boxed in, record its output and the versions it
+  resolved, and keep that as a test fixture.

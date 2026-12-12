@@ -62,9 +62,10 @@ How every number is kept honest:
 
 ```sh
 # one-time downloads into the `models` volume, each checked against a pinned commit SHA
-# and sha256 (no DB credentials here). `fetch` alone (= --what all) is about 1.0 GB: dataset
-# Parquet 27 MB, bge 268 MB, granite 99 MB, generator tokenizer 7 MB and, since M3, the
-# reranker 602 MB. Serving only needs `--what bge`; the batch path below needs no reranker.
+# and sha256 (no DB credentials here). `fetch` alone (= --what all) is about 1.45 GB: dataset
+# Parquet 27 MB, bge 268 MB, granite 99 MB, generator tokenizer 7 MB, since M3 the
+# reranker 602 MB and since M4 HHEM 439 MB plus flan-t5-base's config and tokenizer 3 MB.
+# Serving only needs `--what bge`; the batch path below needs no reranker and no HHEM.
 docker compose --profile tools run --rm fetch --what dataset bge granite gen-tokenizer
 export CODE_VERSION=$(git describe --always --dirty --abbrev=40) CLI_UID=$(id -u) CLI_GID=$(id -g)
 docker compose --profile tools build ml-cli

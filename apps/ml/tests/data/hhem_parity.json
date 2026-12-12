@@ -1,0 +1,212 @@
+{
+ "about": "HHEM-2.1-Open parity fixture (threat model SC-14). Reference scores from the UPSTREAM remote-code path, generated once on 2026-12-12 by apps/ml/scripts/hhem_reference.py in an isolated container (command in docs/lessons.md). tests/cli/test_hhem_parity.py compares rag_eval_ml.hhem (own loader, no remote code) with these numbers.",
+ "license": "Pairs 1-7: examples from the HHEM model card (vectara/hallucination_evaluation_model, Apache-2.0). Pairs 8-20: questions, answers and paragraphs from HotpotQA (Yang et al., 2018), CC BY-SA 4.0, paragraph text from Wikipedia, CC BY-SA; taken from data/fixtures/ci (see its ATTRIBUTION.md). Modified: gold paragraphs joined into premises.",
+ "reference": {
+  "hhem": {
+   "repo": "vectara/hallucination_evaluation_model",
+   "revision": "de9a5e6ba9ba49531a022dba17e35ffeb2a6fad8"
+  },
+  "resolved_revisions": {
+   "vectara/hallucination_evaluation_model": [
+    "de9a5e6ba9ba49531a022dba17e35ffeb2a6fad8"
+   ],
+   "google/flan-t5-base": [
+    "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2"
+   ]
+  },
+  "versions": {
+   "torch": "2.15.0+cpu",
+   "transformers": "5.26.0"
+  },
+  "threads": 4
+ },
+ "tolerance_abs": 1e-05,
+ "pairs": [
+  {
+   "premise": "The capital of France is Berlin.",
+   "hypothesis": "The capital of France is Paris.",
+   "source": "model card README example",
+   "n_tokens": 34,
+   "score_single": 0.011061504483222961,
+   "score_batched": 0.011061504483222961
+  },
+  {
+   "premise": "I am in California",
+   "hypothesis": "I am in United States.",
+   "source": "model card README example",
+   "n_tokens": 30,
+   "score_single": 0.6473637223243713,
+   "score_batched": 0.6473633646965027
+  },
+  {
+   "premise": "I am in United States",
+   "hypothesis": "I am in California.",
+   "source": "model card README example",
+   "n_tokens": 30,
+   "score_single": 0.12901723384857178,
+   "score_batched": 0.12901723384857178
+  },
+  {
+   "premise": "A person on a horse jumps over a broken down airplane.",
+   "hypothesis": "A person is outdoors, on a horse.",
+   "source": "model card README example",
+   "n_tokens": 45,
+   "score_single": 0.8969420790672302,
+   "score_batched": 0.8969420790672302
+  },
+  {
+   "premise": "A boy is jumping on skateboard in the middle of a red bridge.",
+   "hypothesis": "The boy skates down the sidewalk on a red bridge",
+   "source": "model card README example",
+   "n_tokens": 48,
+   "score_single": 0.18462450802326202,
+   "score_batched": 0.18462450802326202
+  },
+  {
+   "premise": "A man with blond-hair, and a brown shirt drinking out of a public water fountain.",
+   "hypothesis": "A blond man wearing a brown shirt is reading a book.",
+   "source": "model card README example",
+   "n_tokens": 59,
+   "score_single": 0.0050310175865888596,
+   "score_batched": 0.005031002685427666
+  },
+  {
+   "premise": "Mark Wahlberg was a fan of Manny.",
+   "hypothesis": "Manny was a fan of Mark Wahlberg.",
+   "source": "model card README example",
+   "n_tokens": 42,
+   "score_single": 0.05432363599538803,
+   "score_batched": 0.05432356521487236
+  },
+  {
+   "premise": "Kevin Bookout. Kevin Bookout (born March 16, 1983) is an American professional basketball player. Born in Stroud, Oklahoma, he played collegiately with the University of Oklahoma Sooners. While with the Sooners, Bookout scored 1,018 points and pulled in 682 rebounds. He played professionally after his senior season with the Rio Grande Valley Vipers, scoring 41 points and grabbing 41 rebounds in 9 games with the team.\n\nOklahoma Sooners men's basketball. The Oklahoma Sooners men's basketball team represents the University of Oklahoma in men's NCAA Division I basketball. The Sooners play in the Big 12 Conference.",
+   "hypothesis": "Oklahoma Sooners men's basketball",
+   "source": "ci fixture",
+   "id": "5a724a2b5542990c210a40bc",
+   "kind": "gold answer",
+   "n_tokens": 162,
+   "score_single": 0.9580225348472595,
+   "score_batched": 0.9580225348472595
+  },
+  {
+   "premise": "Kevin Bookout. Kevin Bookout (born March 16, 1983) is an American professional basketball player. Born in Stroud, Oklahoma, he played collegiately with the University of Oklahoma Sooners. While with the Sooners, Bookout scored 1,018 points and pulled in 682 rebounds. He played professionally after his senior season with the Rio Grande Valley Vipers, scoring 41 points and grabbing 41 rebounds in 9 games with the team.\n\nOklahoma Sooners men's basketball. The Oklahoma Sooners men's basketball team represents the University of Oklahoma in men's NCAA Division I basketball. The Sooners play in the Big 12 Conference.",
+   "hypothesis": "Araminta Ross",
+   "source": "ci fixture",
+   "id": "5a724a2b5542990c210a40bc",
+   "kind": "answer of another question",
+   "n_tokens": 161,
+   "score_single": 0.011326828971505165,
+   "score_batched": 0.011326850391924381
+  },
+  {
+   "premise": "Kevin Bookout. Kevin Bookout (born March 16, 1983) is an American professional basketball player. Born in Stroud, Oklahoma, he played collegiately with the University of Oklahoma Sooners. While with the Sooners, Bookout scored 1,018 points and pulled in 682 rebounds. He played professionally after his senior season with the Rio Grande Valley Vipers, scoring 41 points and grabbing 41 rebounds in 9 games with the team.\n\nOklahoma Sooners men's basketball. The Oklahoma Sooners men's basketball team represents the University of Oklahoma in men's NCAA Division I basketball. The Sooners play in the Big 12 Conference.",
+   "hypothesis": "What team plays within the Big 12 Conference and has Kevin Bookout playing for them? Oklahoma Sooners men's basketball",
+   "source": "ci fixture",
+   "id": "5a724a2b5542990c210a40bc",
+   "kind": "question + gold answer",
+   "n_tokens": 179,
+   "score_single": 0.9592984318733215,
+   "score_batched": 0.959298312664032
+  },
+  {
+   "premise": "A Woman Called Moses. A Woman Called Moses is a television miniseries based on the life of Harriet Tubman, the escaped African American slave who helped to organize the Underground Railroad, and who led dozens of African Americans from enslavement in the Southern United States to freedom in the Northern states and Canada. Narrated by Orson Welles, the production was broadcast on the NBC television network on December 11 and 12, 1978. Tubman was portrayed by Cicely Tyson.\n\nHarriet Tubman. Harriet Tubman (born Araminta Ross;  1822 March 10, 1913) was an American abolitionist, humanitarian, and an armed scout and spy for the United States Army during the American Civil War. Born into slavery, Tubman escaped and subsequently made some thirteen missions to rescue approximately seventy enslaved people, family and friends, using the network of antislavery activists and safe houses known as the Underground Railroad. She later helped abolitionist John Brown recruit men for his raid on Harpers Ferry, and in the post-war era was an active participant in the struggle for women's suffrage.",
+   "hypothesis": "Araminta Ross",
+   "source": "ci fixture",
+   "id": "5a72a3c45542994cef4bc3ac",
+   "kind": "gold answer",
+   "n_tokens": 288,
+   "score_single": 0.8246758580207825,
+   "score_batched": 0.8246758580207825
+  },
+  {
+   "premise": "A Woman Called Moses. A Woman Called Moses is a television miniseries based on the life of Harriet Tubman, the escaped African American slave who helped to organize the Underground Railroad, and who led dozens of African Americans from enslavement in the Southern United States to freedom in the Northern states and Canada. Narrated by Orson Welles, the production was broadcast on the NBC television network on December 11 and 12, 1978. Tubman was portrayed by Cicely Tyson.\n\nHarriet Tubman. Harriet Tubman (born Araminta Ross;  1822 March 10, 1913) was an American abolitionist, humanitarian, and an armed scout and spy for the United States Army during the American Civil War. Born into slavery, Tubman escaped and subsequently made some thirteen missions to rescue approximately seventy enslaved people, family and friends, using the network of antislavery activists and safe houses known as the Underground Railroad. She later helped abolitionist John Brown recruit men for his raid on Harpers Ferry, and in the post-war era was an active participant in the struggle for women's suffrage.",
+   "hypothesis": "Emad Hashim",
+   "source": "ci fixture",
+   "id": "5a72a3c45542994cef4bc3ac",
+   "kind": "answer of another question",
+   "n_tokens": 286,
+   "score_single": 0.007033561822026968,
+   "score_batched": 0.007033551577478647
+  },
+  {
+   "premise": "A Woman Called Moses. A Woman Called Moses is a television miniseries based on the life of Harriet Tubman, the escaped African American slave who helped to organize the Underground Railroad, and who led dozens of African Americans from enslavement in the Southern United States to freedom in the Northern states and Canada. Narrated by Orson Welles, the production was broadcast on the NBC television network on December 11 and 12, 1978. Tubman was portrayed by Cicely Tyson.\n\nHarriet Tubman. Harriet Tubman (born Araminta Ross;  1822 March 10, 1913) was an American abolitionist, humanitarian, and an armed scout and spy for the United States Army during the American Civil War. Born into slavery, Tubman escaped and subsequently made some thirteen missions to rescue approximately seventy enslaved people, family and friends, using the network of antislavery activists and safe houses known as the Underground Railroad. She later helped abolitionist John Brown recruit men for his raid on Harpers Ferry, and in the post-war era was an active participant in the struggle for women's suffrage.",
+   "hypothesis": "What is the birth name of the woman that \"A Woman Called Moses\" is based on? Araminta Ross",
+   "source": "ci fixture",
+   "id": "5a72a3c45542994cef4bc3ac",
+   "kind": "question + gold answer",
+   "n_tokens": 309,
+   "score_single": 0.374680757522583,
+   "score_batched": 0.3746804893016815
+  },
+  {
+   "premise": "Emad Hashim. Emad Hashim (born 10 February 1969) is an Iraqi football Goalkeeper who played for Iraq in the 1996 AFC Asian Cup & 2000 AFC Asian Cup. He also played club football with Al Shorta for 14 years.\n\n1996 AFC Asian Cup. The Asian Football Confederation's 1996 AFC Asian Cup finals were held in the United Arab Emirates between 4 and 21 December. Saudi Arabia defeated host nation U.A.E. in the final match in Abu Dhabi As the Runners-up, U.A.E. represented the AFC in the 1997 FIFA Confederations Cup because Saudi Arabia qualified automatically as host.",
+   "hypothesis": "Emad Hashim",
+   "source": "ci fixture",
+   "id": "5a7331705542991f9a20c67a",
+   "kind": "gold answer",
+   "n_tokens": 164,
+   "score_single": 0.924359142780304,
+   "score_batched": 0.924359142780304
+  },
+  {
+   "premise": "Emad Hashim. Emad Hashim (born 10 February 1969) is an Iraqi football Goalkeeper who played for Iraq in the 1996 AFC Asian Cup & 2000 AFC Asian Cup. He also played club football with Al Shorta for 14 years.\n\n1996 AFC Asian Cup. The Asian Football Confederation's 1996 AFC Asian Cup finals were held in the United Arab Emirates between 4 and 21 December. Saudi Arabia defeated host nation U.A.E. in the final match in Abu Dhabi As the Runners-up, U.A.E. represented the AFC in the 1997 FIFA Confederations Cup because Saudi Arabia qualified automatically as host.",
+   "hypothesis": "Despicable Me 3",
+   "source": "ci fixture",
+   "id": "5a7331705542991f9a20c67a",
+   "kind": "answer of another question",
+   "n_tokens": 165,
+   "score_single": 0.010008868761360645,
+   "score_batched": 0.010008864104747772
+  },
+  {
+   "premise": "Emad Hashim. Emad Hashim (born 10 February 1969) is an Iraqi football Goalkeeper who played for Iraq in the 1996 AFC Asian Cup & 2000 AFC Asian Cup. He also played club football with Al Shorta for 14 years.\n\n1996 AFC Asian Cup. The Asian Football Confederation's 1996 AFC Asian Cup finals were held in the United Arab Emirates between 4 and 21 December. Saudi Arabia defeated host nation U.A.E. in the final match in Abu Dhabi As the Runners-up, U.A.E. represented the AFC in the 1997 FIFA Confederations Cup because Saudi Arabia qualified automatically as host.",
+   "hypothesis": "Who was the Goal keeper for Iraq in the 1996 AFC Asian Cup played in the United Arab Emirates? Emad Hashim",
+   "source": "ci fixture",
+   "id": "5a7331705542991f9a20c67a",
+   "kind": "question + gold answer",
+   "n_tokens": 186,
+   "score_single": 0.9137454628944397,
+   "score_batched": 0.9137453436851501
+  },
+  {
+   "premise": "Cinco Paul and Ken Daurio. Cinco Paul and Ken Daurio are American screenwriters. They are primarily known for writing screenplays for animated films, including \"Dr. Seuss' Horton Hears a Who\", \"Despicable Me\", \"Dr. Seuss' The Lorax\", \"Despicable Me 2\", \"The Secret Life of Pets\" and \"Despicable Me 3\"\n\nDespicable Me 3. Despicable Me 3 (stylized in marketing and onscreen as Despicable M3) is a 2017 American 3D computer-animated comedy film produced by Illumination Entertainment for Universal Pictures. It is the third main installment in the \"Despicable Me\" film series and the sequel to \"Despicable Me 2\" (2013). The film is directed by Pierre Coffin and Kyle Balda, co-directed by Eric Guillon and written by Cinco Paul and Ken Daurio.",
+   "hypothesis": "Despicable Me 3",
+   "source": "ci fixture",
+   "id": "5a77d25555429949eeb29f6c",
+   "kind": "gold answer",
+   "n_tokens": 236,
+   "score_single": 0.9577521085739136,
+   "score_batched": 0.9577521085739136
+  },
+  {
+   "premise": "Cinco Paul and Ken Daurio. Cinco Paul and Ken Daurio are American screenwriters. They are primarily known for writing screenplays for animated films, including \"Dr. Seuss' Horton Hears a Who\", \"Despicable Me\", \"Dr. Seuss' The Lorax\", \"Despicable Me 2\", \"The Secret Life of Pets\" and \"Despicable Me 3\"\n\nDespicable Me 3. Despicable Me 3 (stylized in marketing and onscreen as Despicable M3) is a 2017 American 3D computer-animated comedy film produced by Illumination Entertainment for Universal Pictures. It is the third main installment in the \"Despicable Me\" film series and the sequel to \"Despicable Me 2\" (2013). The film is directed by Pierre Coffin and Kyle Balda, co-directed by Eric Guillon and written by Cinco Paul and Ken Daurio.",
+   "hypothesis": "Oklahoma Sooners men's basketball",
+   "source": "ci fixture",
+   "id": "5a77d25555429949eeb29f6c",
+   "kind": "answer of another question",
+   "n_tokens": 238,
+   "score_single": 0.009433437138795853,
+   "score_batched": 0.009433441795408726
+  },
+  {
+   "premise": "Cinco Paul and Ken Daurio. Cinco Paul and Ken Daurio are American screenwriters. They are primarily known for writing screenplays for animated films, including \"Dr. Seuss' Horton Hears a Who\", \"Despicable Me\", \"Dr. Seuss' The Lorax\", \"Despicable Me 2\", \"The Secret Life of Pets\" and \"Despicable Me 3\"\n\nDespicable Me 3. Despicable Me 3 (stylized in marketing and onscreen as Despicable M3) is a 2017 American 3D computer-animated comedy film produced by Illumination Entertainment for Universal Pictures. It is the third main installment in the \"Despicable Me\" film series and the sequel to \"Despicable Me 2\" (2013). The film is directed by Pierre Coffin and Kyle Balda, co-directed by Eric Guillon and written by Cinco Paul and Ken Daurio.",
+   "hypothesis": "Which 2017 American 3D film was written by Cinco Paul and Ken Daurio? Despicable Me 3",
+   "source": "ci fixture",
+   "id": "5a77d25555429949eeb29f6c",
+   "kind": "question + gold answer",
+   "n_tokens": 254,
+   "score_single": 0.9518108367919922,
+   "score_batched": 0.9518108367919922
+  },
+  {
+   "premise": "2015–16 Baylor Lady Bears basketball team. The 2015–16 Baylor Lady Bears basketball team will represent Baylor University in the 2015–16 NCAA Division I women's basketball season. Returning as head coach was Hall of Famer Kim Mulkey for her 15th season. The team plays its home games at the Ferrell Center in Waco, Texas and are members of the Big 12 Conference. They finish the season 33–4, 16–2 in Big 12 to win the Big 12 regular season title. They also won the Big 12 Women's Tournament to earn an automatic trip to the NCAA Women's Tournament where they defeated Idaho and Auburn in the first and second rounds, Florida State in the sweet sixteen before losing to Oregon State in the elite eight.\n\n2014–15 Baylor Lady Bears basketball team. The 2014–15 Baylor Lady Bears basketball team will represent Baylor University in the 2014–15 NCAA Division I women's basketball season. Returning as head coach is Hall of Famer Kim Mulkey for her 14th season. The team plays its home games at the Ferrell Center in Waco, Texas and were members of the Big 12 Conference. They finish the season 33–4, 16–2 in Big 12 to win the Big 12 regular season title. They also won the Big 12 Women's Tournament to earn an automatic trip to the NCAA Women's Tournament where they defeated Northwestern State in the first round, Arkansas in the second round and Iowa in the sweet sixteen before losing to Notre Dame in the elite eight.\n\nKevin Bookout. Kevin Bookout (born March 16, 1983) is an American professional basketball player. Born in Stroud, Oklahoma, he played collegiately with the University of Oklahoma Sooners. While with the Sooners, Bookout scored 1,018 points and pulled in 682 rebounds. He played professionally after his senior season with the Rio Grande Valley Vipers, scoring 41 points and grabbing 41 rebounds in 9 games with the team.\n\nTCU Diamond. TCU Diamond was a ballpark located on the campus of Texas Christian University in Fort Worth, Texas, and was the home of the TCU Horned Frogs baseball program for four decades. The ballpark hosted 1,480 TCU baseball games over 41 years; in the time the Horned Frogs posted an overall 867–605–8 home record. The Horned Frogs won Southwest Conference regular season championships in 1963 (co-champions with the Texas), 1966 (co-champions with Baylor, Texas and Texas A&M), 1967 (co-champions Texas), 1972 (co-champions with Texas), and 1994 while calling the TCU Diamond home. During the TCU Diamond era, the Horned Frogs played in the Southwest Conference (SWC) (1962–1996), Western Athletic Conference (WAC) (1997–2001), and Conference USA (CUSA) (2002). After the opening of Lupton Stadium, the Frogs would go on to achieve a decade of unprecedented success under head coach Jim Schlossnagle in CUSA (2003–2005), the Mountain West Conference (MWC) (2006–2012), and the Big 12 Conference (Big 12) (2013–). In the first 13 years after the closing of the TCU Diamond, TCU baseball won 10 CUSA, MWC and Big 12 regular season conference championships, 7 CUSA, MWC and Big 12 conference tournament championships, appeared in 11 NCAA Tournaments, won 5 NCAA Tournament Regional championships, and advanced to the program's first 3 College World Series, making the CWS semifinal round in two of those three trips.\n\nBig 12 Conference men's basketball. The Big 12 Conference is a group of 10 (originally 12) universities which compete in the NCAA Division I level. The conference was formed in 1994 but did not begin conference play until the fall of 1996. The schools that compose the Big 12 Conference, except West Virginia, were members of either the Big Eight Conference or the Southwest Conference, and have won five national titles including one titles since the inception of the Big 12 Conference.\n\nOklahoma Sooners men's basketball. The Oklahoma Sooners men's basketball team represents the University of Oklahoma in men's NCAA Division I basketball. The Sooners play in the Big 12 Conference.\n\nBig 12 Conference Softball Tournament. The Big 12 Softball Tournament (sometimes known simply as the Big 12 Championship) was the conference championship tournament in college softball for the Big 12 Conference (Big 12). Since its inception in 1996, the tournament was played at ASA Hall of Fame Stadium in Oklahoma City, Oklahoma. The winner received the conference's automatic bid to the NCAA Division I Softball Tournament. The Big 12 stopped holding a postseason conference tournament after the 2010 competition. In 2017, the Big 12 Conference stated that they would be holding a tournament starting in 2017. The tournament will still be hosted at ASA Hall of Fame Stadium in Oklahoma City.\n\n2016–17 Baylor Lady Bears basketball team. The 2016–17 Baylor Lady Bears basketball team will represent Baylor University in the 2016–17 NCAA Division I women's basketball season. Returning as head coach was Hall of Famer Kim Mulkey for her 16th season. The team plays its home games at the Ferrell Center in Waco, Texas and were members of the Big 12 Conference. They finish the season 33–4, 17–1 in Big 12 to win the Big 12 regular season title. They advanced to the championship game of the Big 12 Women's Tournament where they upset by West Virginia. They earn an at-large bid to the NCAA Women's Tournament as a No. 1 seed where they defeat Texas Southern and California in the first and second rounds, Louisville in the sweet sixteen before losing to Mississippi State in the elite eight.\n\nBig 12 Conference football. The Big 12 Conference is a conference of 10 (originally 12) universities which participate in the National Collegiate Athletic Association's Division I Football Bowl Subdivision football. The conference was formed in 1994 but did not begin conference play until the fall of 1996. The schools that compose the Big 12 Conference, except West Virginia, were members of either the Big Eight Conference or the Southwest Conference, and have won 21 national titles including 3 titles since the inception of the Big 12 Conference.\n\n2013–14 Baylor Lady Bears basketball team. The 2013–14 Baylor Lady Bears basketball team will represent Baylor University in the 2013–14 NCAA Division I women's basketball season. Returning as head coach is Hall of Famer Kim Mulkey for her 13th season. The team plays its home games at the Ferrell Center in Waco, Texas and were members of the Big 12 Conference. They finished the season with a record of 32–5 overall, 16–2 in Big 12 play to share the regular season title with West Virginia. They won the 2014 Big 12 Women's Basketball Tournament to earn a trip to the 2014 NCAA Women's Division I Basketball Tournament which they defeated Western Kentucky in first round, California in the 2nd round, Kentucky in the sweet sixteen before losing to Notre Dame in the elite eight.",
+   "hypothesis": "Oklahoma Sooners men's basketball",
+   "source": "ci fixture",
+   "id": "5a724a2b5542990c210a40bc",
+   "kind": "gold answer, premise = all 10 context paragraphs",
+   "n_tokens": 1530,
+   "score_single": 0.9863144159317017,
+   "score_batched": 0.9863144159317017
+  }
+ ]
+}
