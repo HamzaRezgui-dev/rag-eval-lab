@@ -15,8 +15,10 @@ import {
   searchFts,
   searchHybrid,
 } from '@/test/fixtures';
+import * as ask from '@/test/ask-fixtures';
 import { loadOpenApi, matchPath, okSchema, validate, validateParam } from '@/test/openapi';
 import { paths } from './api';
+import { ASK_KS, ASK_PATH, ASK_STREAM_ERROR_CODES } from './ask';
 import { CUTOFF_KS, LIVE_CONFIGS, SEARCH_KS, SUBSETS } from './params';
 import { resolveUpstream } from './proxy-rules';
 
@@ -91,6 +93,57 @@ describe('request bodies and enums', () => {
     for (const s of SUBSETS) expect(validateParam(doc, latest, s)).toEqual([]);
     const k = doc.paths['/api/runs/{id}/results'].get.parameters!.find((p) => p.name === 'k')!;
     for (const c of CUTOFF_KS) expect(validateParam(doc, k, String(c))).toEqual([]);
+  });
+});
+
+describe('ask SSE payload fixtures conform to the Ask*Event schemas', () => {
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+
+  it.each([
+    ['AskAcceptedEvent', 'accepted', ask.accepted],
+    ['AskRetrievalEvent', 'retrieval', ask.retrieval],
+    ['AskQueuedEvent', 'queued', ask.queued],
+    ['AskGeneratingEvent', 'generating', ask.generating],
+    ['AskTokenEvent', 'token', { delta: 'ye' }],
+    ['AskDoneEvent', 'doneAnswered', ask.doneAnswered],
+    ['AskDoneEvent', 'doneLowRelevance', ask.doneLowRelevance],
+    ['AskDoneEvent', 'doneNoPassages', ask.doneNoPassages],
+    ['AskDoneEvent', 'doneAbstained', ask.doneAbstained],
+    ['AskDoneEvent', 'doneUncited', ask.doneUncited],
+    ['AskErrorEvent', 'error invalid_output', ask.errorEvent('invalid_output')],
+    ['AskErrorEvent', 'error queue_timeout', ask.errorEvent('queue_timeout', 9)],
+  ])('%s: %s', (schema, _name, fixture) => {
+    // doneUncited spreads gold: undefined, which JSON drops; validate the wire form.
+    expect(validate(doc, ref(schema), JSON.parse(JSON.stringify(fixture)))).toEqual([]);
+  });
+
+  it('the UI knows exactly the documented stream error codes and timing keys', () => {
+    expect(doc.components.schemas.AskErrorEvent.properties?.code.enum).toEqual([
+      ...ASK_STREAM_ERROR_CODES,
+    ]);
+    expect(Object.keys(doc.components.schemas.AskTimingsDto.properties ?? {}).sort()).toEqual(
+      Object.keys(ask.fullTimings).sort(),
+    );
+  });
+
+  it('POST /api/ask accepts the bodies the UI sends; k options are within the bounds', () => {
+    const dto = ref('AskDto');
+    for (const config of LIVE_CONFIGS) {
+      for (const k of ASK_KS) {
+        expect(validate(doc, dto, { question: 'Who directed Alien?', config, k })).toEqual([]);
+      }
+    }
+    expect(
+      validate(doc, dto, {
+        question: 'Who directed Alien?',
+        config: 'dense',
+        k: 3,
+        questionId: QID,
+      }),
+    ).toEqual([]);
+    const op = doc.paths['/api/ask'].post;
+    expect(op).toBeDefined();
+    expect(resolveUpstream('POST', ASK_PATH, '').ok).toBe(true);
   });
 });
 
