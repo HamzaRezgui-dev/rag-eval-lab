@@ -1,5 +1,5 @@
 # migrate: one-shot dbmate run as rag_owner (ADR-015 amended). Plain SQL migrations.
-FROM amacneil/dbmate:2.38.2@sha256:fb4fe7cabfe98cf864d63ce083867f3c303a8c1a022fcd69081439425706e909
+FROM amacneil/dbmate:2.39.0@sha256:cf738768465232029c7f74bf0512f8e7d3a50e074ee59dcdc36843b5916b46a4
 # Patch OS packages, and drop the database CLI clients that dbmate only uses for schema
 # dumps (disabled below); they carry their own CVEs. dbmate itself is a static binary.
 RUN apk upgrade --no-cache \
