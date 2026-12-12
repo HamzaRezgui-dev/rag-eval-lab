@@ -557,6 +557,11 @@ Numbers marked "est." are estimates, not measurements.
   eval on `gen200` for both models gives a "model size vs EM/F1 vs latency" result either
   way; `n_tokens_gen` recomputed with the chosen generator's tokenizer.
 - Revisit when: M4 (dev, with VPS limits) and M5 (VPS) measurements are in.
+- M4 dev measurement (2026-12-12, `eval/reports/ci/llm/`): with `mem_limit 3g` (no swap),
+  `cpuset 1-3`, `-t 3 -tb 3`, k_gen 3, 1 + 40 sequential asks: peak RSS 2.343 GB (rule
+  2.9 GB: **pass**), anon memory +18.2 MiB over the 40 asks, no OOM kill. Dev TTFT p50
+  4.66 s, prompt 78.1 tok/s, generation 10.8 tok/s. The `free -m` and TTFT parts of the
+  rule are VPS measurements (M5). The default stays; status stays Proposed until M5.
 
 ## ADR-029: Ingest runs in an `ops` one-shot, not in the serving `ml` container
 - Date: 2026-12-05

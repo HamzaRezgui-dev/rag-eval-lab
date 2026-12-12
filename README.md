@@ -179,6 +179,19 @@ followed by `make up ingest` re-initializes everything with the new values.
 CPU pinning: `ml` is pinned to core 0 like on the VPS. Set `ML_CPUSET` in `.env` to any
 core list valid on your machine (for example `0-3`).
 
+Ask (M4, answer generation) runs in the `gen` profile. It needs two settings in `.env`
+that `.env.example` does not list yet; add them by hand:
+
+```sh
+SERVE_SUBSET=ci                  # the corpus ml and api serve (ci, dev2000, ...)
+LLM_API_KEY=<32+ random characters, e.g. from: openssl rand -hex 24>
+docker compose --profile gen up -d --build --wait   # llm-init downloads the 2.1 GB GGUF once
+```
+
+Without `LLM_API_KEY` the llm container refuses to start and `/api/ask` answers 503.
+`LLM_CPUSET` (default `1-3`) pins llm like on the VPS. On WSL with `docker.exe`, variables
+exported in the shell reach Compose only if they are listed in `WSLENV`.
+
 ## Tests
 
 | Layer | What | Command |

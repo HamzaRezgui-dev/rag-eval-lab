@@ -1,8 +1,8 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (handoff written at the end of the build session that ran 2026-12-05 to 2026-12-12)
+**Last updated**: 2026-12-12 (backend-dev: M4 generation path committed and measured on the dev machine)
 
-**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 in progress, partly uncommitted)
+**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend and web proxy done, gen eval and UI next)
 
 ## Done
 - **Design** (approved 2026-12-05): `docs/plan.md` (milestones M1 to M6 in section 13),
@@ -25,31 +25,39 @@
   - threat model update committed (`3dc5b27`);
   - Hamza's 4 answers recorded (`ff26d7c`, `docs/decisions.md` "Hamza's answers (2026-12-10)");
   - GGUF pin + `fetch --what gen` committed (`77f64f5`).
-  - 3 local commits not pushed yet: `3dc5b27`, `ff26d7c`, `77f64f5` (plus this handoff commit).
+  - backend-dev (2026-12-12), all local, not pushed:
+    - `llm` thin llama-server b13119 image + `llm`/`llm-init` services, compose check
+      `.github/scripts/check-compose-llm.mjs` in CI and `make lint` (ADR-040);
+    - `/api/ask` SSE and `/internal/answer` in `apps/api/src/ask/` (ADR-041, ADR-042);
+    - web proxy streams `POST /api/ask` (5 s to headers, 125 s cap, abort forwarded);
+    - real-model scripts `apps/api/scripts/{measure-ask.mjs,real-llm-check.cjs}` and the
+      dev reports in `eval/reports/ci/llm/`;
+    - ADR-028 dev part measured: **pass** (see "Measured results").
+  - Threat model section 13 status: done except HHEM (data-engineer), the Playwright XSS
+    fixtures and the "not supported" rendering (frontend-dev, e2e-tester), Trivy on the llm
+    image (devops), and gen runs storing every versioning field (data-engineer via
+    `/internal/answer`, which returns promptVersion and llamaBuild; GGUF sha256, image
+    digest and flags come from ml-cli's pins).
 
 ## Next
-1. **Resume the backend-dev** on the M4 live generation path. Its work stopped mid-way when
-   the session ended. Uncommitted, untested work is in the tree:
-   - modified: `apps/api/{eslint.config.mjs,openapi.json,src/app.module.ts,src/common/api-docs.ts,src/config.ts,src/health/health.controller.ts,src/openapi.spec.ts,src/search/ml.client.ts}`, `docker-compose.yml`
-   - new: `apps/llm/{Dockerfile,entrypoint.sh}`, `apps/api/src/ask/*` (admission, lane, breaker,
-     budget/caps, prompt, sanitize, special tokens, SSE writer, llm client, output parsing,
-     relevance gate, internal controller), `apps/api/test/{ask.e2e-spec.ts,ask-helpers.ts,fake-llama.ts}`,
-     `apps/api/scripts/gen-special-tokens.mjs`
-   - a throwaway container `rag-eval-lab-m4-llm-1` (compose project `rag-eval-lab-m4`) may still be running.
-   The brief: build the llm service + `/api/ask` SSE + web `/api/ask` proxy route to
-   satisfy `docs/threat-model.md` section 13, then measure the ADR-028 rule on the dev
-   machine (llm peak RSS with VPS limits, flat memory over 40 asks, TTFT and tok/s at
-   k_gen 3). Stop and report if ADR-028 fails before switching models.
-2. Then **data-engineer**:
+1. **data-engineer**:
    - HHEM own loader without remote code (pins incl. flan-t5-base; parity fixture);
    - gen eval on gen200 (EM, F1, HHEM, citation precision/recall, compliance) at k_gen 3 and 5;
-   - measure and set the relevance-gate threshold (no gen200 question below it).
-3. Then **frontend-dev**: ask UI with streaming answer, citations linking to passages,
+   - measure and set the relevance-gate threshold (no gen200 question below it);
+   - the generation run goes through `/internal/answer` (needs `INTERNAL_ROUTES_ENABLED=true`
+     and a 32+ char `INTERNAL_TOKEN` on the api, dev stack only; caps skipped, lane G
+     shared, ADR-041). At the measured dev speed (about 6 s per ask at k_gen 3) gen200 x 2
+     values of k_gen is roughly 45 to 60 min of generation.
+   - DOS-13 (4): stored gen200 answers shown when the daily budget is reached (ADR-042).
+2. Then **frontend-dev**: ask UI with streaming answer, citations linking to passages,
    timing panel from llama.cpp timings, plain-text rendering (XSS-3/4), "no confident
-   answer" style. Also the README note on WSLENV/SERVE_SUBSET.
-4. Then **devops** (CI: llm image Trivy scan, fake-llm e2e), **test-engineer**, **e2e-tester**
-   (Playwright "ask and see citations"), **reviewer**. Ask Hamza before pushing.
-5. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify),
+   answer" style; `citations: []` renders as "not supported by the shown passages" (PI-6:
+   a real injected marker answer with no citations was observed). The web proxy route
+   is done.
+3. Then **devops** (CI: llm image build + Trivy scan, fake-llm e2e through web; the compose
+   check step is already in ci.yml), **test-engineer**, **e2e-tester** (Playwright "ask and
+   see citations"), **reviewer**. Ask Hamza before pushing.
+4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify),
    M6 multi-hop fix, then harden (security audit, sre) and the writer step.
 
 ## Decisions made (by Hamza in conversation)
@@ -74,17 +82,34 @@
   - edits shown as VS Code diffs: use Edit/Write, not shell edits, for project files.
 
 ## Open questions
-- None waiting on Hamza right now. Upcoming: approval to push M4; deploy timing for M5.
+- For Hamza (not blocking the next agents):
+  - add `LLM_API_KEY` (32+ random characters) and `SERVE_SUBSET` to `.env.example`, and a
+    key to his own `.env` if he wants Ask in his local stack;
+  - upcoming: approval to push M4 (the local commits since `0458657`); deploy timing for M5.
+- For the security audit: ADR-041 skips the daily caps on `/internal/answer`, which differs
+  from the wording of threat model EXP-11.
 - Still unconfirmed:
   - Traefik log retention on the VPS (needed for the README privacy note);
   - whether other projects will share the VPS (ADR-028 switch rule covers it).
 
 ## Known issues
-- M4 code above is uncommitted and untested (session ended mid-work).
+- `.env.example` lacks `SERVE_SUBSET` and (new in M4) `LLM_API_KEY`; agents cannot edit it
+  (permission rule). README "Run it locally" now tells users to add both by hand. Hamza's
+  `.env` has no `LLM_API_KEY` yet, so Ask stays off in his default stack (503) until he adds
+  one. Optional api settings with defaults in `apps/api/src/config.ts` (`ASK_*`, `LLM_*`,
+  `RELEVANCE_GATE`, `INTERNAL_*`) are not passed through compose yet.
 - Local dev on WSL: `docker` is often missing in the agent shell; use `docker.exe`. Env vars
   exported in WSL do not reach `docker.exe` unless listed in `WSLENV`. Hamza put
-  `SERVE_SUBSET=dev2000` in his `.env`. Agents cannot edit `.env.example` (permission rule):
-  the README must tell users to add `SERVE_SUBSET`.
+  `SERVE_SUBSET=dev2000` in his `.env`.
+- api e2e flake, not identified: 1 run of 6 on 2026-12-12 had 3 failures (right after a
+  `docker compose down`; test names not captured), 5 runs clean, including one with all
+  16 threads busy. The ask e2e tests use short real timers (`testConfig` in
+  `test/ask-helpers.ts`); test-engineer to look for the culprit (e.g. `--runInBand`
+  repeats, logs kept on failure).
+- Throwaway compose project `rag-eval-lab-m4` (images `rag-eval-lab-m4/*:dev`, volumes
+  `rag-eval-lab-m4_{gguf,models,pgdata}`) is stopped but its volumes are kept: the `gguf`
+  volume holds the verified 2.1 GB GGUF, so the next agent need not download it again.
+  `docker volume rm` them when no longer needed.
 - Writing ml-cli reports into `eval/reports` from Hamza's default project failed with
   PermissionError (CLI_UID/CLI_GID did not reach docker.exe); use `--report-dir /tmp/eval-reports` or WSLENV.
 - Docker Desktop stops when the PC restarts or sleeps: ask Hamza to start it (agents must not).
@@ -133,4 +158,17 @@ docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /a
 - **CI on GitHub** (run 48631426672):
   - ci.yml wall time about 7 min (e2e 420 s);
   - eval gate 165 to 245 s per runner, 36/36 metrics identical on Intel Xeon 6975P-C and AMD EPYC 9V74 runners.
-- **Not measured yet**: anything for generation (llm memory, TTFT, gen200 EM/F1/HHEM); anything on the VPS.
+- **llm on the dev machine with VPS limits** (2026-12-12, `eval/reports/ci/llm/`; mem 3g no
+  swap, cpuset 1-3, `-t 3 -tb 3`, dense k_gen 3, ci corpus, 1 warm-up + 40 asks through web):
+  - ADR-028 peak RSS rule: VmHWM 2.343 GB <= 2.9 GB, **pass**;
+  - DOS-11: anon +18.2 MiB over 40 asks, no OOM kill, no restart, **pass**; cgroup
+    memory.current sat at 3 GiB from GGUF page cache (reclaimable; 2.33 GiB peak in a
+    container that did not read the file itself);
+  - TTFT p50 4.66 s (p95 7.19 s); prompt 78.1 tok/s (p50 366 uncached tokens); generation
+    10.8 tok/s (p50 17 tokens); whole ask at the client p50 6.2 s; 40/40 answered;
+  - cpuset 2,4,6 (three physical cores) instead of 1-3: no material difference;
+  - disconnect frees the slot after 3.9 to 5.5 s during prompt processing, 64 ms during
+    generation; longest allowed ask 860 prompt tokens (exact, = llama prompt_n + cache_n);
+    golden prompt byte-identical; marker ask: 0 log hits in 7 containers.
+- **Not measured yet**: gen200 EM/F1/HHEM; anything on the VPS (incl. the ADR-028 `free -m`
+  and VPS-TTFT parts).
