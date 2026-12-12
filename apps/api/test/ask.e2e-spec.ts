@@ -295,13 +295,14 @@ describe('admission (ADR-021): 429 per client, queue positions, 503 at capacity'
     }
   });
 
-  it('Ask without an llm key is disabled: 503 generator_unavailable, no Retry-After', async () => {
+  it('Ask without an llm key is disabled: 503 ask_disabled, no Retry-After (review N2)', async () => {
     const off = await makeApp(testConfig(llm, { enabled: false }));
     try {
       const r = await ask(off.base, Q);
       expect(r.status).toBe(503);
-      expect(r.json?.code).toBe('generator_unavailable');
+      expect(r.json?.code).toBe('ask_disabled');
       expect(r.headers.get('retry-after')).toBeNull();
+      expect(llm.tokenized).toHaveLength(0);
     } finally {
       await off.app.close();
     }

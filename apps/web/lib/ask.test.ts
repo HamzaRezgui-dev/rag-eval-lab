@@ -141,6 +141,7 @@ describe('askProblemText', () => {
   const codes = [
     ...ASK_STREAM_ERROR_CODES,
     'ask_in_progress',
+    'ask_disabled',
     'rate_limited',
     'busy',
     'question_too_long',
@@ -159,7 +160,15 @@ describe('askProblemText', () => {
     expect(t.detail).not.toContain('API-MESSAGE');
   });
 
-  it('503 generator_unavailable without Retry-After means Ask is not enabled', () => {
+  it('ask_disabled means Ask is not enabled, whatever the headers say', () => {
+    for (const retryAfterS of [null, 5]) {
+      const t = askProblemText({ code: 'ask_disabled', status: 503, retryAfterS });
+      expect(t.title).toBe('Ask is not enabled here');
+      expect(t.retryable).toBe(false);
+    }
+  });
+
+  it('fallback for an older api: 503 generator_unavailable without Retry-After means Ask is not enabled', () => {
     const off = askProblemText({ code: 'generator_unavailable', status: 503, retryAfterS: null });
     expect(off.title).toBe('Ask is not enabled here');
     expect(off.retryable).toBe(false);

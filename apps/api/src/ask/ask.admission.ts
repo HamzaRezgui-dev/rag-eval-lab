@@ -19,7 +19,9 @@ export type Admitted = Omit<AnswerInput, 'requestId'> & { release: () => void };
  * is a plain JSON 4xx/5xx with Retry-After where waiting helps, and costs no model work.
  *
  *   422 config_*            config not live
- *   503 generator_unavailable  Ask disabled (no llm key), or the breaker is open
+ *   503 ask_disabled        Ask is not enabled on this deployment (no llm key); no
+ *                           Retry-After: waiting does not help (review N2)
+ *   503 generator_unavailable  the breaker is open, or llm failed /tokenize
  *   429 ask_in_progress     this client already has an ask in flight
  *   429 daily_limit / 503 daily_budget_reached   (DOS-13)
  *   404/422                 unknown questionId / text differs from the dataset (PI-8)
@@ -54,7 +56,7 @@ export class AskAdmission {
     if (!this.config.ask.enabled) {
       throw new ApiError(
         HttpStatus.SERVICE_UNAVAILABLE,
-        'generator_unavailable',
+        'ask_disabled',
         'Answer generation is not enabled on this deployment.',
       );
     }

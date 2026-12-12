@@ -374,7 +374,8 @@ describe('AskApp: errors', () => {
     [429, 'rate_limited', '20', /Too many asks.*Retry in 20 s/, true],
     [429, 'daily_limit', '40000', /Daily ask limit reached.*midnight UTC/, false],
     [503, 'daily_budget_reached', '40000', /Generation budget used up.*midnight UTC/, false],
-    [503, 'generator_unavailable', undefined, /Ask is not enabled here/, false],
+    [503, 'ask_disabled', undefined, /Ask is not enabled here/, false],
+    [503, 'generator_unavailable', undefined, /Ask is not enabled here/, false], // older api
     [503, 'generator_unavailable', '5', /answer generator is unavailable.*Retry in 5 s/, true],
     [503, 'busy', '10', /generator is busy.*Retry in 10 s/, true],
     [503, 'retrieval_unavailable', '5', /Retrieval is unavailable.*Retry in 5 s/, true],

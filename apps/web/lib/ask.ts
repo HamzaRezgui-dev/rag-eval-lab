@@ -277,6 +277,12 @@ function waitText(s: number | null): string {
   return `Retry in about ${Math.ceil(s / 60)} min.`;
 }
 
+const ASK_DISABLED_TEXT: AskProblemText = {
+  title: 'Ask is not enabled here',
+  detail: 'This deployment runs without the answer generator. Search and the Eval lab still work.',
+  retryable: false,
+};
+
 export function askProblemText(p: AskProblem): AskProblemText {
   const wait = waitText(p.retryAfterS);
   switch (p.code) {
@@ -304,16 +310,12 @@ export function askProblemText(p: AskProblem): AskProblemText {
           'It resets at midnight UTC. Search and the Eval lab still work.',
         retryable: false,
       };
+    case 'ask_disabled':
+      return ASK_DISABLED_TEXT;
     case 'generator_unavailable':
-      if (p.status === 503 && p.retryAfterS === null) {
-        return {
-          title: 'Ask is not enabled here',
-          detail:
-            'This deployment runs without the answer generator. Search and the Eval lab ' +
-            'still work.',
-          retryable: false,
-        };
-      }
+      // Fallback for an api from before ask_disabled: it said generator_unavailable
+      // without Retry-After when Ask was off.
+      if (p.status === 503 && p.retryAfterS === null) return ASK_DISABLED_TEXT;
       return {
         title: 'The answer generator is unavailable',
         detail: `The local model is not responding right now. ${wait}`,

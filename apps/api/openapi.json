@@ -157,7 +157,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -286,7 +286,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -384,7 +384,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -501,7 +501,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -584,7 +584,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -674,7 +674,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -762,7 +762,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -909,7 +909,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -935,7 +935,7 @@
     },
     "/api/ask": {
       "post": {
-        "description": "Refusals come BEFORE the stream as plain JSON {code, message}: 400 invalid_request,\n404 not_found (unknown questionId), 422 config_unavailable | config_offline_only |\nquestion_too_long (> 96 generator tokens) | question_mismatch (questionId with a\ndifferent text), 429 rate_limited | ask_in_progress | daily_limit (Retry-After),\n503 busy | generator_unavailable | daily_budget_reached (Retry-After, except\ngenerator_unavailable when Ask is not enabled).\n\nAdmitted: 200 text/event-stream. Each event is `event: <name>` + one `data:` line\nof JSON; `: hb` comment lines every 10 s are heartbeats. Order:\naccepted (AskAcceptedEvent) -> retrieval (AskRetrievalEvent) -> queued*\n(AskQueuedEvent, while waiting for the single generation slot) -> generating\n(AskGeneratingEvent) -> token* (AskTokenEvent) -> done (AskDoneEvent) | error\n(AskErrorEvent). done/error is always last; the server then closes the stream.\nAn ask without generation (outcome low_relevance or no_passages) goes from retrieval\nstraight to done. Render answer and deltas as plain text only.",
+        "description": "Refusals come BEFORE the stream as plain JSON {code, message}: 400 invalid_request,\n404 not_found (unknown questionId), 422 config_unavailable | config_offline_only |\nquestion_too_long (> 96 generator tokens) | question_mismatch (questionId with a\ndifferent text), 429 rate_limited | ask_in_progress | daily_limit (Retry-After),\n503 busy | generator_unavailable | daily_budget_reached (Retry-After), 503\nask_disabled (Ask is not enabled on this deployment; no Retry-After).\n\nAdmitted: 200 text/event-stream. Each event is `event: <name>` + one `data:` line\nof JSON; `: hb` comment lines every 10 s are heartbeats. Order:\naccepted (AskAcceptedEvent) -> retrieval (AskRetrievalEvent) -> queued*\n(AskQueuedEvent, while waiting for the single generation slot) -> generating\n(AskGeneratingEvent) -> token* (AskTokenEvent) -> done (AskDoneEvent) | error\n(AskErrorEvent). done/error is always last; the server then closes the stream.\nAn ask without generation (outcome low_relevance or no_passages) goes from retrieval\nstraight to done. Render answer and deltas as plain text only.",
         "operationId": "AskController_ask",
         "parameters": [],
         "requestBody": {
@@ -1028,7 +1028,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable, daily_budget_reached; ask_disabled (Ask is not enabled on this deployment, no Retry-After).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
