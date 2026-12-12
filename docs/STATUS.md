@@ -1,6 +1,6 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (data-engineer: HHEM own loader, gen200 eval, relevance-gate thresholds)
+**Last updated**: 2026-12-12 (data-engineer: relevance gate re-measured with one step of slack, dense 0.60 / fts 0.58; before that HHEM own loader, gen200 eval)
 
 **Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 backend, web proxy and gen eval done, UI next)
 
@@ -43,7 +43,8 @@
       and `offtopic.txt`; `docker-compose.eval.yml` (the only place that enables the
       internal route);
     - stored runs and reports in `eval/reports/dev2000/gen200/`;
-    - relevance gate measured and set (dense 0.61, fts 0.59, hybrid off; ADR-044).
+    - relevance gate measured and set (dense 0.60, fts 0.58, hybrid off; ADR-044 as
+      amended 2026-12-12: one step of slack, first set at 0.61 / 0.59).
   - Threat model section 13 status: done except the Playwright XSS fixtures and the "not
     supported" rendering (frontend-dev, e2e-tester) and Trivy on the llm image (devops).
     HHEM (SC-14) is done; stored gen runs carry prompt version, llama build, GGUF sha256,
@@ -134,7 +135,9 @@
   holds the verified 2.1 GB GGUF; `models` holds bge, granite, gen-tokenizer, dataset,
   HHEM and flan-t5-base; `pgdata` now holds the **dev2000** corpus with bge vectors and
   HNSW (the ci corpus was deleted there, since HNSW needs one corpus per embedder) and
-  the two stored gen200 runs. Its api image now has the measured gate. It was run with an
+  the two stored gen200 runs. Its api image `rag-eval-lab-m4/api:dev` still has the
+  first gate (dense 0.61, fts 0.59): rebuild it before any live check of the amended
+  0.60 / 0.58 (the relevance re-run needed only db, migrate, ml and a rebuilt ml-cli). It was run with an
   override file (image names, `SERVE_SUBSET=dev2000`, internal route) that lived in the
   agent's scratch dir; `docker-compose.eval.yml` is the committed equivalent of the
   internal-route part. `docker volume rm` them when no longer needed.
@@ -213,8 +216,11 @@ docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /a
   - EM/F1 equal to the official `hotpot_evaluate_v1.py` functions on the stored answers.
 - **HHEM parity** (ADR-043): own loader vs upstream remote code (run once, isolated), 20
   pairs, max |diff| 1.2e-7 (batch 1) / 3.6e-7 (batch 8); card examples within 1e-4.
-- **Relevance gate** (ADR-044, free text, k 3, dev2000): dense 0.61 (gen200 min 0.611671,
-  margin 0.0017, stops 32/40 off-topic, gates 8/1,800 other dev2000 questions), fts 0.59
-  (min 0.6, stops 10/40, 2 more retrieve nothing), hybrid off (stops 0/40).
+- **Relevance gate** (ADR-044 amended 2026-12-12, free text, k 3, dev2000; rule: gen200
+  min rounded down to 2 significant digits, strictly below, minus one step of slack):
+  dense 0.60 (gen200 min 0.611671, margin 0.0117, stops 29/40 off-topic, gates 4/1,800
+  other dev2000 questions; at 0.61 it was 32/40 and 8/1,800), fts 0.58 (min 0.6, stops
+  10/40, 2 more retrieve nothing, gates 5/1,800; same as at 0.59), hybrid off (0.015 would
+  stop 0/40). Re-run: same top-1 distributions and off-topic scores as the first run.
 - **Not measured yet**: anything on the VPS (incl. the ADR-028 `free -m` and VPS-TTFT
   parts, and the gate on the `full` corpus).

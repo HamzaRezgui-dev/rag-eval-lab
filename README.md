@@ -182,8 +182,9 @@ the same stratified rule as the subsets (`eval/samples/gen200.txt`). Retrieval: 
   for wrong ones. It measures support by the cited passages, not correctness. It runs
   through our own loader with no remote code, checked against the upstream path to
   1.2e-7 (ADR-043).
-- **Relevance gate** for free-text asks (ADR-044): dense 0.61 and fts 0.59, the lowest
-  gen200 top-1 score rounded down. It stops 32 of 40 committed off-topic asks on dense
+- **Relevance gate** for free-text asks (ADR-044): dense 0.60 and fts 0.58, the lowest
+  gen200 top-1 score rounded down, plus one step of slack. It stops 29 of 40 committed
+  off-topic asks on dense, gates 4 of the 1,800 other dev2000 questions typed as free text,
   and gates none of the 200 gen200 questions. It is off for hybrid, whose rank-only RRF
   score stops none of them.
 

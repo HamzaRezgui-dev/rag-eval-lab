@@ -628,8 +628,9 @@ questions never fall back. Default mode **offer** (a button after the corpus ans
 threshold comes from M7.3, not from this plan.
 
 Trigger signals (all available on the live path today, no extra model call):
-- `low_relevance`: free-text top-1 below the existing gate (dense 0.61, ADR-044);
-- `low_score`: dense top-1 below a fitted `T_pre` (at or above 0.61);
+- `low_relevance`: free-text top-1 below the existing gate (dense 0.60, ADR-044 as
+  amended 2026-12-12);
+- `low_score`: dense top-1 below a fitted `T_pre` (at or above 0.60);
 - `recency_cue`: a year >= 2018 or a word from a committed list ("today", "yesterday",
   "last night", "current", "currently", "latest", "now", "this week", "this year");
 - `abstained`: the answer is "not in the passages" (measured 0.020 of gen200 at k_gen 3);

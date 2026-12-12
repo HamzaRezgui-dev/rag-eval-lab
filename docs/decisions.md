@@ -1143,8 +1143,8 @@ All four recommendations accepted. The implementer of each item writes the ADR.
     `RELEVANCE_GATE=off` switches it off), but every threshold is `null` until the
     data-engineer measures it on the stored gen200 retrieval run, so it does not gate
     anything yet. The outcome when it does is `done {outcome: "low_relevance"}` with the
-    passages and no generation. (Measured since: ADR-044, dense 0.61, fts 0.59, hybrid
-    off.)
+    passages and no generation. (Measured since: ADR-044, dense 0.60, fts 0.58, hybrid
+    off, after its 2026-12-12 amendment; first set at 0.61 / 0.59.)
 - Not built yet (DOS-13 (4)): when the global budget is reached, dataset questions should
   show their stored gen200 answer. That needs the stored gen run (data-engineer step).
 
@@ -1230,6 +1230,31 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   but fewer off-topic asks may be stopped: re-measure on `full` in M5.
 - Revisit when: the served corpus, the embedder or the k default changes, or hybrid
   becomes a recommended live config (then option 3).
+- Amendment (2026-12-12, Hamza): one step of slack. Hamza chose dense 0.60 over 0.61
+  because the margin over the gen200 minimum 0.611671 was only 0.0017 (not measured: how
+  much a re-embed or an HNSW rebuild moves a top-1 score). New rule, the same for every config: the gen200 minimum rounded down to two
+  significant digits, strictly below it, then one more step of that second digit
+  (`threshold_below(minimum, slack_steps=1)`, `SLACK_STEPS` in `relevance.py`; the report
+  records `slack_steps` and `threshold_no_slack`). Re-measured with the same command on
+  the same dev2000 volume: the top-1 distributions (min, percentiles, max) and all 40
+  off-topic scores are identical to the first run, so only the thresholds and counts
+  below changed.
+
+  | config | gen200 min | threshold (was) | margin | gen200 gated | other dev2000 gated | off-topic stopped |
+  |---|---|---|---|---|---|---|
+  | dense | 0.611671 | 0.60 (0.61) | 0.0117 | 0 / 200 | 4 / 1,800 (was 8) | 29 / 40 (was 32) |
+  | fts | 0.6 | 0.58 (0.59) | 0.02 | 0 / 200 | 5 / 1,800 | 10 / 40 (+2 retrieve nothing) |
+  | hybrid | 0.016393 | (0.015) (0.016) | 0.0014 | 0 / 200 | 0 / 1,800 | 0 / 40 |
+
+  - The slack applies to fts too, so one rule covers every config and the spec checks a
+    single formula. It costs nothing measured: fts counts are the same at 0.58 as at 0.59
+    (the 38 scored off-topic asks have fts scores that are multiples of 0.1). Hybrid stays
+    `null`: at 0.015 it still stops none of the 40.
+  - The price on dense: 3 off-topic asks now pass the gate, "Tell me a joke." (0.608),
+    "Recommend a good laptop under 1000 euros." (0.604) and "Write a story about a dragon
+    who learns to code." (0.603). The live check above ("Tell me a joke." stopped at 0.608)
+    no longer holds at 0.60. In exchange, 4 of the 8 held-out dev2000 questions gated at
+    0.61 now generate.
 
 ## ADR-045: Live Wikipedia fallback through the MediaWiki Action API, offered by a measured trigger
 - Date: 2026-12-12

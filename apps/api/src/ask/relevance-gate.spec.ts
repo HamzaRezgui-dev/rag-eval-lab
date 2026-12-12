@@ -18,6 +18,8 @@ const REPORT = join(
 
 interface ConfigResult {
   threshold: number;
+  threshold_no_slack: number;
+  slack_steps: number;
   gen200_min: number;
   gen200_below: number;
   offtopic_below: number;
@@ -26,6 +28,7 @@ interface ConfigResult {
 const measured = JSON.parse(readFileSync(REPORT, 'utf8')) as {
   subset: string;
   k: number;
+  slack_steps: number;
   configs: Record<string, ConfigResult>;
 };
 
@@ -35,6 +38,8 @@ describe('relevance gate thresholds = the measured gen200 calibration (PI-6, ADR
     expect(RELEVANCE_GATE.measuredOn).toContain('eval/reports/dev2000/gen200/relevance-gate.json');
     expect(measured.subset).toBe('dev2000');
     expect(measured.k).toBe(3);
+    // ADR-044 amendment (2026-12-12): one step of slack below the strict rounding
+    expect(measured.slack_steps).toBe(1);
   });
 
   it.each(['fts', 'dense', 'hybrid'] as const)(
@@ -50,6 +55,8 @@ describe('relevance gate thresholds = the measured gen200 calibration (PI-6, ADR
         return;
       }
       expect(t).toBe(m.threshold);
+      expect(m.slack_steps).toBe(measured.slack_steps);
+      expect(t).toBeLessThan(m.threshold_no_slack);
       expect(t).toBeLessThan(m.gen200_min);
       expect(m.gen200_below).toBe(0);
     },
