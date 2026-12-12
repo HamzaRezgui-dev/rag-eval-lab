@@ -16,6 +16,12 @@
 #   docker compose --profile tools run --rm --no-deps ml-cli embed --embedder bge --subset dev2000
 #   docker compose --profile tools run --rm --no-deps ml-cli eval retrieval --config fts --subset dev2000
 #
+# M4 generation (Ask) runs in the `gen` profile: llm-init downloads the pinned GGUF
+# (2.1 GB, sha256-checked) into the `gguf` volume, llm serves it. Needs LLM_API_KEY
+# (32+ random characters) in .env; without it the api answers Ask with 503 and llm
+# refuses to start:
+#   docker compose --profile gen up -d --build
+#
 # Limits mirror the VPS budget (plan.md section 10). Each service gets only the
 # credentials it needs (DB-5).
 
@@ -172,6 +178,10 @@ services:
       # Same variable as ml: the api lists questions and gold labels from the corpus ml
       # searches (ADR-036). Empty: exactly one ready corpus must exist, else 503.
       SERVE_SUBSET: ${SERVE_SUBSET:-}
+      # Ask (M4): llm in the `gen` profile. An empty key disables Ask (503), never an
+      # unauthenticated call (CFG-6).
+      LLM_URL: http://llm:8080
+      LLM_API_KEY: ${LLM_API_KEY:-}
       NODE_OPTIONS: --max-old-space-size=128
     mem_limit: 256m
     depends_on:
@@ -202,6 +212,98 @@ services:
         condition: service_started
     networks: [edge, backend]
     restart: unless-stopped
+    logging: *logging
+
+  # Generator (M4, ADR-040). The command is the committed list of threat model EXP-9,
+  # checked flag by flag against `--help` of the pinned build (b13119); a compose test
+  # compares it. `--load-mode none` is this build's spelling of --no-mmap (weights in
+  # anonymous memory, system-design 3.5). Never add tools, agent, MCP, router, download,
+  # media, static-path, RPC, props, slot-save, prompt-log or -v flags, and no LLAMA_ARG_*
+  # variables (the entrypoint refuses them).
+  llm:
+    build: ./apps/llm
+    image: rag-eval-lab/llm:dev
+    profiles: [gen]
+    user: "65534:65534"
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      # Env, not argv (CFG-6): argv shows in `docker inspect` and in Coolify's UI.
+      LLAMA_API_KEY: ${LLM_API_KEY:-}
+    command:
+      - -m
+      - /gguf/ibm-granite/granite-4.0-micro-GGUF/55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61/granite-4.0-micro-Q4_K_M.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -c
+      - "1536"
+      - -np
+      - "1"
+      - -t
+      - "3"
+      - -tb
+      - "3"
+      - -b
+      - "512"
+      - -ub
+      - "256"
+      - --load-mode
+      - none
+      - --cache-ram
+      - "0"
+      - -n
+      - "128"
+      - --timeout
+      - "120"
+      - --no-webui
+      - --no-slots
+      - --metrics
+      - --no-context-shift
+      - --fit
+      - "off"
+      - -fa
+      - auto
+      - --jinja
+      - --reasoning
+      - "off"
+    volumes:
+      - gguf:/gguf:ro
+    # Cores 1-3, three threads (ADR-020). No `cpus:` quota: spinning threads would burn it.
+    cpuset: "${LLM_CPUSET:-1-3}"
+    mem_limit: 3g
+    memswap_limit: 3g
+    # Default 0, not -500 (Hamza, 2026-12-10, DOS-16): at a host OOM the largest process
+    # goes first and restarts; db keeps -500.
+    oom_score_adj: 0
+    depends_on:
+      llm-init:
+        condition: service_completed_successfully
+    networks: [backend]
+    restart: unless-stopped
+    logging: *logging
+
+  # Downloads the pinned GGUF (SC-13) into its own volume and re-verifies size and sha256
+  # of an existing file at every start; llm starts only after it succeeds. Egress only,
+  # no credentials.
+  llm-init:
+    build: *ml-build
+    image: rag-eval-lab/ml:dev
+    profiles: [gen]
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      MODELS_DIR: /cache
+    entrypoint: ["python", "-m", "rag_eval_ml", "fetch"]
+    command: ["--what", "gen"]
+    volumes:
+      - gguf:/cache
+    mem_limit: 256m
+    networks: [egress]
+    restart: "no"
     logging: *logging
 
   # One-shot with write rights on corpus tables (never the serving process).
@@ -332,3 +434,5 @@ volumes:
   pgdata: {}
   # Pinned dataset, model and tokenizer files (sha256-checked on every load).
   models: {}
+  # The generator GGUF only (llm-init writes, llm reads it read-only).
+  gguf: {}

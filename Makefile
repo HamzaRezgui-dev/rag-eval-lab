@@ -70,6 +70,7 @@ lint: ## ruff, eslint, prettier, tsc
 	$(COMPOSE) --profile test run --rm --no-deps --entrypoint ruff ml-test format --check .
 	cd apps/api && npm ci && npm run lint && npm run typecheck
 	cd apps/web && npm ci && npm run lint && npm run typecheck
+	$(COMPOSE) --profile gen config --format json | node .github/scripts/check-compose-llm.mjs
 
 build: ## build all images
 	$(COMPOSE) build db migrate ml api web

@@ -266,6 +266,10 @@ jobs:
           published="$(docker compose config --format json | jq -c '[.services | to_entries[] | select(.value.ports) | .key] | sort')"
           echo "services publishing ports: $published"
           test "$published" = '["web"]'
+      - name: Generator config as committed (threat model EXP-9, SC-12, SC-13, CFG-6)
+        # Exact llama-server command, env keys, network, limits, volumes, digest pins.
+        # Config only: the 2.1 GB GGUF is not downloaded in CI.
+        run: docker compose --profile gen config --format json | node .github/scripts/check-compose-llm.mjs
       - name: Playwright (default project + real-runs; fault and screenshots stay manual)
         id: playwright
         run: docker compose --profile e2e run --name e2e-run -e E2E_EVAL_RUNS=ci e2e
