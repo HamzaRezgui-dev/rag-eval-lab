@@ -11,6 +11,7 @@ afterEach(cleanup);
 describe('Nav', () => {
   it.each([
     ['/', 'Search'],
+    ['/ask', 'Ask'],
     ['/eval', 'Eval lab'],
     ['/eval/runs/0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d', 'Eval lab'],
   ])('on %s marks %s as the current page', (path, current) => {

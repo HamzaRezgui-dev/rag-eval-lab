@@ -25,7 +25,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <p>
               Multi-hop retrieval over HotpotQA, measured with stored and reproducible eval runs.
               Open-weight models on a CPU-only box: Postgres full-text search, dense (bge-small,
-              ONNX) and hybrid (RRF) live.
+              ONNX) and hybrid (RRF) live, plus cited answers from a 3B model on llama.cpp.
             </p>
           </div>
           <Nav />
