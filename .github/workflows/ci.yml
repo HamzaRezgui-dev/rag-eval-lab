@@ -41,6 +41,7 @@ jobs:
           cache-dependency-path: |
             apps/api/package-lock.json
             apps/web/package-lock.json
+            e2e/package-lock.json
       - name: workflows - actionlint (shellcheck included)
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -no-color
       - name: ml - ruff
@@ -57,6 +58,12 @@ jobs:
           npm run typecheck
       - name: web - eslint, prettier, tsc
         working-directory: apps/web
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+      - name: e2e - prettier (web's config), tsc
+        working-directory: e2e
         run: |
           npm ci
           npm run lint

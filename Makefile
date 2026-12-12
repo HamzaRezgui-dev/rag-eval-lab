@@ -70,6 +70,7 @@ lint: ## ruff, eslint, prettier, tsc
 	$(COMPOSE) --profile test run --rm --no-deps --entrypoint ruff ml-test format --no-cache --check .
 	cd apps/api && npm ci && npm run lint && npm run typecheck
 	cd apps/web && npm ci && npm run lint && npm run typecheck
+	cd e2e && npm ci && npm run lint && npm run typecheck
 	$(COMPOSE) --profile gen config --format json | node .github/scripts/check-compose-llm.mjs
 
 build: ## build all images
