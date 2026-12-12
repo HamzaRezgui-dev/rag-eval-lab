@@ -573,7 +573,10 @@ def cmd_eval_relevance(args: argparse.Namespace) -> int:
         "subset": args.subset,
         "k": args.k,
         "rule": "threshold = gen200 minimum rounded down to 2 significant digits, strictly "
-        "below it; gated = top-1 score < threshold (apps/api/src/ask/answer.service.ts)",
+        f"below it, minus {rel.SLACK_STEPS} step(s) of the 2nd significant digit as slack "
+        "(ADR-044 amendment); gated = top-1 score < threshold "
+        "(apps/api/src/ask/answer.service.ts)",
+        "slack_steps": rel.SLACK_STEPS,
         "offtopic_file": "eval/samples/offtopic.txt",
         "configs": {},
     }
