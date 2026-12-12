@@ -1,0 +1,2854 @@
+{
+ "run_id": "d13076d4-a19e-488d-9a4e-7f65cf3f018b",
+ "config_name": "gen-dense-k5",
+ "subset": "dev2000/gen200-s100",
+ "code_version": "a15db5d7e4cd6fb8d0de527e1f6faa37f8c8644d",
+ "config": {
+  "kind": "generation",
+  "config": "dense",
+  "retrieval": {
+   "name": "dense:bge",
+   "retriever": "dense",
+   "embedder": "bge",
+   "search_mode": "hnsw",
+   "ef_search": 200,
+   "depth": 100,
+   "ks": [
+    1,
+    2,
+    5,
+    10,
+    20
+   ],
+   "store_top": 20,
+   "max_lexemes": 32
+  },
+  "retrieval_config_hash": "eabfd6a53bbbfc38fc32cb876acf65f34dbd5b41307adbba164ab7ba4daf1836",
+  "k_gen": 5,
+  "generation": {
+   "ctx": 1536,
+   "maxTokens": 128,
+   "passageBudget": 768,
+   "passageCap": 256,
+   "promptVersion": "fbca24c43c2c0fcf",
+   "seed": 1234,
+   "temperature": 0
+  },
+  "sample": "gen200/s100",
+  "sample_seed": "rag-eval-lab-v1:gen200",
+  "n_questions": 100,
+  "ids_sha256": "49874b7021d2a0687bc20fc8fa41d1ff87ab18ef5a097d37942c93c560b12b9a",
+  "hhem_premise": "cited passages in prompt order (all in prompt if none cited), full chunk text 'title. text'; variant hhem_all: every passage in the prompt",
+  "hhem_hypothesis": "the answer"
+ },
+ "model_revisions": {
+  "dataset": {
+   "hotpotqa": "1908d6afbbead072334abe2965f91bd2709910ab"
+  },
+  "generator": {
+   "hf_repo": "ibm-granite/granite-4.0-micro-GGUF",
+   "hf_revision": "55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61",
+   "artifact": "granite-4.0-micro-Q4_K_M.gguf",
+   "artifact_sha256": "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",
+   "llama_build": "b13119-d26407674",
+   "llm_image": "sha256:0077d5f6a5f6e0877c9523fed7ab928fccdabda9104d7b3ddaa255cf9a468d4f",
+   "llm_flags": "docker-compose.yml service llm at code_version (ADR-040)"
+  },
+  "api": {
+   "image": "sha256:108332107139fc8ebf2dd018e23d2ca5fbdc26c6049918a5742b156ee76e3823",
+   "prompt_version": "fbca24c43c2c0fcf"
+  },
+  "hhem": {
+   "hf_repo": "vectara/hallucination_evaluation_model",
+   "hf_revision": "de9a5e6ba9ba49531a022dba17e35ffeb2a6fad8",
+   "artifact": "model.safetensors",
+   "artifact_sha256": "634de18a38cf1e991c1acd0f7a9e0d30f7ea187fba42bb4798f862d3edd31e72",
+   "foundation": {
+    "hf_repo": "google/flan-t5-base",
+    "hf_revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2"
+   },
+   "loader": "own (rag_eval_ml.hhem), no remote code",
+   "runtime": "torch-fp32",
+   "batch_size": 1,
+   "max_batch_tokens": 8192
+  },
+  "bge-small-en-v1.5": {
+   "hf_repo": "BAAI/bge-small-en-v1.5",
+   "hf_revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+   "artifact": "onnx/model.onnx",
+   "artifact_sha256": "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35",
+   "runtime": "onnx-fp32"
+  }
+ },
+ "host": {
+  "label": "dev machine",
+  "cpu_model": "AMD Ryzen 7 7700 8-Core Processor",
+  "logical_cpus": 16,
+  "avx2": true,
+  "avx512f": true,
+  "mem_total_mb": 7462,
+  "container_mem_limit_mb": 3072,
+  "threads": 8,
+  "python": "3.12.16",
+  "kernel": "6.6.87.2-microsoft-standard-WSL2",
+  "postgres": "17.12 (Debian 17.12-1.pgdg12+1)",
+  "pgvector": "0.8.7",
+  "llm_cpuset": "1-3"
+ },
+ "metrics": {
+  "overall": {
+   "n": 100,
+   "n_answered": 100,
+   "n_invalid_output": 0,
+   "n_truncated": 0,
+   "n_infrastructure_errors": 0,
+   "compliance_rate": 1.0,
+   "em": 0.43,
+   "f1": 0.546976,
+   "em_answered": 0.43,
+   "f1_answered": 0.546976,
+   "abstention_rate": 0.01,
+   "cited_any_rate": 0.99,
+   "citation_precision": 0.844276,
+   "citation_recall": 0.575,
+   "gold_in_prompt_recall": 0.815,
+   "hhem": 0.677654,
+   "hhem_all": 0.794489,
+   "hhem_n": 99,
+   "hhem_ge_0_5_rate": 0.818182
+  },
+  "bridge": {
+   "n": 80,
+   "n_answered": 80,
+   "n_invalid_output": 0,
+   "n_truncated": 0,
+   "n_infrastructure_errors": 0,
+   "compliance_rate": 1.0,
+   "em": 0.4,
+   "f1": 0.535506,
+   "em_answered": 0.4,
+   "f1_answered": 0.535506,
+   "abstention_rate": 0.0125,
+   "cited_any_rate": 0.9875,
+   "citation_precision": 0.825949,
+   "citation_recall": 0.525,
+   "gold_in_prompt_recall": 0.7875,
+   "hhem": 0.651823,
+   "hhem_all": 0.794756,
+   "hhem_n": 79,
+   "hhem_ge_0_5_rate": 0.797468
+  },
+  "comparison": {
+   "n": 20,
+   "n_answered": 20,
+   "n_invalid_output": 0,
+   "n_truncated": 0,
+   "n_infrastructure_errors": 0,
+   "compliance_rate": 1.0,
+   "em": 0.55,
+   "f1": 0.592857,
+   "em_answered": 0.55,
+   "f1_answered": 0.592857,
+   "abstention_rate": 0.0,
+   "cited_any_rate": 1.0,
+   "citation_precision": 0.916667,
+   "citation_recall": 0.775,
+   "gold_in_prompt_recall": 0.925,
+   "hhem": 0.77969,
+   "hhem_all": 0.793434,
+   "hhem_n": 20,
+   "hhem_ge_0_5_rate": 0.9
+  },
+  "statuses": {
+   "answered": 100
+  },
+  "timings_answered": {
+   "retrievalMs": {
+    "p50": 26.4,
+    "p95": 82.1,
+    "mean": 35.5,
+    "n": 100
+   },
+   "queueMs": {
+    "p50": 0.0,
+    "p95": 0.0,
+    "mean": 0.0,
+    "n": 100
+   },
+   "ttftMs": {
+    "p50": 8356.0,
+    "p95": 10301.0,
+    "mean": 8199.8,
+    "n": 100
+   },
+   "promptTokens": {
+    "p50": 642.5,
+    "p95": 784.0,
+    "mean": 630.4,
+    "n": 100
+   },
+   "promptMs": {
+    "p50": 8345.2,
+    "p95": 10277.5,
+    "mean": 8191.9,
+    "n": 100
+   },
+   "promptTokS": {
+    "p50": 77.2,
+    "p95": 80.0,
+    "mean": 77.1,
+    "n": 100
+   },
+   "genTokens": {
+    "p50": 17.0,
+    "p95": 22.0,
+    "mean": 17.2,
+    "n": 100
+   },
+   "genTokS": {
+    "p50": 10.8,
+    "p95": 11.5,
+    "mean": 10.7,
+    "n": 100
+   }
+  },
+  "wall_ms": {
+   "p50": 9893.8,
+   "p95": 11991.1,
+   "mean": 9776.1,
+   "n": 100
+  },
+  "hhem_scored": true,
+  "scoring_s": 54.8
+ },
+ "questions": [
+  {
+   "question_id": "5ab3bd7d55429969a97a819f",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Barcelona",
+   "answer": "Barcelona",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.519776,
+   "hhem_all": 0.613161,
+   "cited": [
+    10294
+   ],
+   "in_prompt": [
+    10294,
+    19922,
+    15265,
+    15572,
+    10291
+   ],
+   "gold": [
+    10291,
+    10294
+   ],
+   "top1_score": 0.663756628744502
+  },
+  {
+   "question_id": "5a771ead55429966f1a36c7c",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Ken Howard",
+   "answer": "Ken Howard",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.006256,
+   "hhem_all": 0.599494,
+   "cited": [
+    11109
+   ],
+   "in_prompt": [
+    11103,
+    11109,
+    11108,
+    11104,
+    11106
+   ],
+   "gold": [
+    11103,
+    11108
+   ],
+   "top1_score": 0.7182868458882754
+  },
+  {
+   "question_id": "5a81db0b5542990a1d231ee2",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Martin Scorsese",
+   "answer": "Martin Scorsese",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.846843,
+   "hhem_all": 0.902473,
+   "cited": [
+    6995,
+    7002
+   ],
+   "in_prompt": [
+    6995,
+    7002,
+    16749,
+    9597,
+    16865
+   ],
+   "gold": [
+    6995,
+    7002
+   ],
+   "top1_score": 0.7260187864303589
+  },
+  {
+   "question_id": "5ae2fffe55429928c423959c",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Republican Party.",
+   "answer": "Democratic",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.057712,
+   "hhem_all": 0.602523,
+   "cited": [
+    2700
+   ],
+   "in_prompt": [
+    2702,
+    2700,
+    13756,
+    16582,
+    16590
+   ],
+   "gold": [
+    2700,
+    2702
+   ],
+   "top1_score": 0.7233167772467132
+  },
+  {
+   "question_id": "5adc7b855542994650320d1e",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Wayne County",
+   "answer": "Worcester County",
+   "em": 0.0,
+   "f1": 0.5,
+   "hhem": 0.017352,
+   "hhem_all": 0.806892,
+   "cited": [
+    4628
+   ],
+   "in_prompt": [
+    4628,
+    4625,
+    4623,
+    11574,
+    12168
+   ],
+   "gold": [
+    4622,
+    4625
+   ],
+   "top1_score": 0.8209783817503907
+  },
+  {
+   "question_id": "5a85a8655542997b5ce40011",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "924",
+   "answer": "924",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.585578,
+   "hhem_all": 0.597656,
+   "cited": [
+    4218,
+    4209
+   ],
+   "in_prompt": [
+    4218,
+    4209,
+    5395,
+    2840,
+    4213
+   ],
+   "gold": [
+    4209,
+    4218
+   ],
+   "top1_score": 0.8654592810981827
+  },
+  {
+   "question_id": "5a77b6535542995d83181274",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "little hairs",
+   "answer": "Tagliolini",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.949869,
+   "hhem_all": 0.904182,
+   "cited": [
+    12991
+   ],
+   "in_prompt": [
+    12991,
+    12989,
+    12988,
+    8616,
+    12996
+   ],
+   "gold": [
+    12990,
+    12991
+   ],
+   "top1_score": 0.7514340205698674
+  },
+  {
+   "question_id": "5a793f505542994bb9456fd1",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Leopold Lummerstorfer",
+   "answer": "Leopold Lummerstorfer",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.912898,
+   "hhem_all": 0.921742,
+   "cited": [
+    11703,
+    12913
+   ],
+   "in_prompt": [
+    11703,
+    12913,
+    16400,
+    18101,
+    12089
+   ],
+   "gold": [
+    11703,
+    12913
+   ],
+   "top1_score": 0.6973616092610841
+  },
+  {
+   "question_id": "5ab36c3f55429969a97a8146",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "theatrical architect Frank Matcham",
+   "answer": "Frank Matcham",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.660673,
+   "hhem_all": 0.896376,
+   "cited": [
+    17487
+   ],
+   "in_prompt": [
+    17487,
+    14200,
+    14386,
+    8758,
+    10939
+   ],
+   "gold": [
+    17487,
+    17493
+   ],
+   "top1_score": 0.7040883898735096
+  },
+  {
+   "question_id": "5ac3e68b5542997ea680c98b",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "\"Wheel of Fortune\"",
+   "answer": "American television personality",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.969949,
+   "hhem_all": 0.990035,
+   "cited": [
+    11762,
+    11764
+   ],
+   "in_prompt": [
+    11762,
+    11764,
+    11757,
+    4578,
+    3917
+   ],
+   "gold": [
+    11762,
+    11764
+   ],
+   "top1_score": 0.6385689973831177
+  },
+  {
+   "question_id": "5a79311755429970f5fffe67",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "1962",
+   "answer": "1975",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.006106,
+   "hhem_all": 0.017204,
+   "cited": [
+    6348
+   ],
+   "in_prompt": [
+    6348,
+    6342,
+    6343,
+    3933,
+    12449
+   ],
+   "gold": [
+    6340,
+    6348
+   ],
+   "top1_score": 0.7602178311477812
+  },
+  {
+   "question_id": "5a88a19a5542997e5c09a64b",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "moth",
+   "answer": "Datronia scutellata",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.868041,
+   "hhem_all": 0.92787,
+   "cited": [
+    9126
+   ],
+   "in_prompt": [
+    9123,
+    9129,
+    9126,
+    12504,
+    9124
+   ],
+   "gold": [
+    9123,
+    9128
+   ],
+   "top1_score": 0.704485553235678
+  },
+  {
+   "question_id": "5a82112955429926c1cdae25",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Southaven, Mississippi",
+   "answer": "Southaven",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.827432,
+   "hhem_all": 0.949013,
+   "cited": [
+    13613
+   ],
+   "in_prompt": [
+    13613,
+    12222,
+    13616,
+    9047,
+    13612
+   ],
+   "gold": [
+    9047,
+    13613
+   ],
+   "top1_score": 0.8130402565002441
+  },
+  {
+   "question_id": "5abe19895542991f661060c2",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "China",
+   "answer": "China",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.832588,
+   "hhem_all": 0.790223,
+   "cited": [
+    12223,
+    12221
+   ],
+   "in_prompt": [
+    12223,
+    12221,
+    12227,
+    10277,
+    12921
+   ],
+   "gold": [
+    12221,
+    12223
+   ],
+   "top1_score": 0.7610724795184282
+  },
+  {
+   "question_id": "5abd2cde5542993062266bb1",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "GameStop Corp.",
+   "answer": "Game Informer",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.953248,
+   "hhem_all": 0.900773,
+   "cited": [
+    12896,
+    12892
+   ],
+   "in_prompt": [
+    12892,
+    12896,
+    3025,
+    2940,
+    12893
+   ],
+   "gold": [
+    12892,
+    12896
+   ],
+   "top1_score": 0.7527032193299324
+  },
+  {
+   "question_id": "5ac4f9dc55429924173fb533",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Louisiana.",
+   "answer": "New Orleans",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.830308,
+   "hhem_all": 0.874048,
+   "cited": [
+    15299
+   ],
+   "in_prompt": [
+    15299,
+    15293,
+    15292,
+    4331,
+    15295
+   ],
+   "gold": [
+    15295,
+    15299
+   ],
+   "top1_score": 0.8228491544723511
+  },
+  {
+   "question_id": "5a8f9cdb554299458435d69c",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Donald J. Trump's private jet",
+   "answer": "Boeing 757",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.906166,
+   "hhem_all": 0.924755,
+   "cited": [
+    6275,
+    6272
+   ],
+   "in_prompt": [
+    6275,
+    6272,
+    6268,
+    6269,
+    18318
+   ],
+   "gold": [
+    6272,
+    6275
+   ],
+   "top1_score": 0.8019144655985656
+  },
+  {
+   "question_id": "5adf94e05542995534e8c7f7",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Gender and Social Issues",
+   "answer": "Gender",
+   "em": 0.0,
+   "f1": 0.4,
+   "hhem": 0.830288,
+   "hhem_all": 0.870449,
+   "cited": [
+    17005
+   ],
+   "in_prompt": [
+    17010,
+    17007,
+    17005,
+    4049,
+    17008
+   ],
+   "gold": [
+    17005,
+    17010
+   ],
+   "top1_score": 0.7550133466720634
+  },
+  {
+   "question_id": "5ae3fd595542995dadf24292",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Thriller",
+   "answer": "Thriller film",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.949888,
+   "hhem_all": 0.955388,
+   "cited": [
+    12939,
+    12934
+   ],
+   "in_prompt": [
+    12939,
+    12934,
+    6924,
+    7832,
+    17476
+   ],
+   "gold": [
+    12939,
+    12943
+   ],
+   "top1_score": 0.782315147977166
+  },
+  {
+   "question_id": "5ae27e19554299495565da8b",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Ellie Kemper",
+   "answer": "Ellie Kemper",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.893067,
+   "hhem_all": 0.866881,
+   "cited": [
+    11615
+   ],
+   "in_prompt": [
+    11613,
+    12444,
+    11615,
+    5338,
+    4915
+   ],
+   "gold": [
+    11613,
+    11615
+   ],
+   "top1_score": 0.7483178377151489
+  },
+  {
+   "question_id": "5abb207d5542992ccd8e7f1d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Geneva, Switzerland",
+   "answer": "Geneva",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.571224,
+   "hhem_all": 0.702292,
+   "cited": [
+    16174
+   ],
+   "in_prompt": [
+    16171,
+    16174,
+    16166,
+    16165,
+    16168
+   ],
+   "gold": [
+    16171,
+    16174
+   ],
+   "top1_score": 0.8526431830312734
+  },
+  {
+   "question_id": "5a8fdb955542990a98493572",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "WikiLeaks",
+   "answer": "WikiLeaks",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.050686,
+   "hhem_all": 0.944555,
+   "cited": [
+    6491
+   ],
+   "in_prompt": [
+    6491,
+    6492,
+    11627,
+    6924,
+    7098
+   ],
+   "gold": [
+    6491,
+    6492
+   ],
+   "top1_score": 0.754988812058831
+  },
+  {
+   "question_id": "5a88401c5542994846c1ce60",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "1979",
+   "answer": "1996",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.603156,
+   "hhem_all": 0.280431,
+   "cited": [
+    1783
+   ],
+   "in_prompt": [
+    12043,
+    12035,
+    7576,
+    12042,
+    1783
+   ],
+   "gold": [
+    12037,
+    12043
+   ],
+   "top1_score": 0.7788382768630981
+  },
+  {
+   "question_id": "5a8842435542994846c1ce6d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "2,627",
+   "answer": "2627",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.299913,
+   "hhem_all": 0.347481,
+   "cited": [
+    4821
+   ],
+   "in_prompt": [
+    4825,
+    4823,
+    4821,
+    4827,
+    12168
+   ],
+   "gold": [
+    4821,
+    4823
+   ],
+   "top1_score": 0.7494712545995049
+  },
+  {
+   "question_id": "5a7b4fee554299042af8f748",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Walt Disney",
+   "answer": "Hal Stalmaster",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.823141,
+   "hhem_all": 0.875329,
+   "cited": [
+    3569,
+    3566,
+    10072
+   ],
+   "in_prompt": [
+    3569,
+    3564,
+    3566,
+    10072,
+    10030
+   ],
+   "gold": [
+    3567,
+    3569
+   ],
+   "top1_score": 0.7054935273233947
+  },
+  {
+   "question_id": "5abfa9745542997ec76fd426",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "\"The Big Bang Theory\"",
+   "answer": "The Big Bang Theory",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.799157,
+   "hhem_all": 0.883679,
+   "cited": [
+    4912
+   ],
+   "in_prompt": [
+    4915,
+    4912,
+    4911,
+    10633,
+    10631
+   ],
+   "gold": [
+    4912,
+    4915
+   ],
+   "top1_score": 0.8448700560590645
+  },
+  {
+   "question_id": "5a79cd665542994bb94570bf",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Teruhiko",
+   "answer": "Teru",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.913199,
+   "hhem_all": 0.842739,
+   "cited": [
+    18829,
+    18830
+   ],
+   "in_prompt": [
+    18830,
+    18829,
+    18832,
+    18827,
+    7187
+   ],
+   "gold": [
+    18829,
+    18830
+   ],
+   "top1_score": 0.7081328071474586
+  },
+  {
+   "question_id": "5add95035542990dbb2f7e77",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "American musician",
+   "answer": "singers",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.908608,
+   "hhem_all": 0.881511,
+   "cited": [
+    11959,
+    11966
+   ],
+   "in_prompt": [
+    11959,
+    11966,
+    11967,
+    11965,
+    16100
+   ],
+   "gold": [
+    11959,
+    11966
+   ],
+   "top1_score": 0.6581329107284593
+  },
+  {
+   "question_id": "5a887771554299206df2b294",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Sergio Leone",
+   "answer": "Sergio Leone",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.921312,
+   "hhem_all": 0.900665,
+   "cited": [
+    2398,
+    2399
+   ],
+   "in_prompt": [
+    2398,
+    2399,
+    2395,
+    2401,
+    10454
+   ],
+   "gold": [
+    2398,
+    2399
+   ],
+   "top1_score": 0.719240984894067
+  },
+  {
+   "question_id": "5a7c99d555429935c91b5254",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Elia Kazan",
+   "answer": "Elia Kazan",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.861733,
+   "hhem_all": 0.920261,
+   "cited": [
+    1337
+   ],
+   "in_prompt": [
+    1334,
+    1337,
+    1339,
+    13432,
+    5917
+   ],
+   "gold": [
+    1334,
+    1337
+   ],
+   "top1_score": 0.6849168539047241
+  },
+  {
+   "question_id": "5ac3b4cc554299741d48a2eb",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "TD Bank, N.A.",
+   "answer": "TD Bank",
+   "em": 0.0,
+   "f1": 0.8,
+   "hhem": 0.67596,
+   "hhem_all": 0.695453,
+   "cited": [
+    7448
+   ],
+   "in_prompt": [
+    7448,
+    7442,
+    3481,
+    11535,
+    11537
+   ],
+   "gold": [
+    7448,
+    7450
+   ],
+   "top1_score": 0.7732015482545364
+  },
+  {
+   "question_id": "5a7793275542992a6e59df04",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Australia",
+   "answer": "England",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.416653,
+   "hhem_all": 0.330665,
+   "cited": [
+    11427
+   ],
+   "in_prompt": [
+    11427,
+    4054,
+    8050,
+    6594,
+    15927
+   ],
+   "gold": [
+    11424,
+    11427
+   ],
+   "top1_score": 0.7453815937042236
+  },
+  {
+   "question_id": "5a88e605554299206df2b39c",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "8,211 at the 2010 census",
+   "answer": "8211",
+   "em": 0.0,
+   "f1": 0.4,
+   "hhem": 0.798154,
+   "hhem_all": 0.543591,
+   "cited": [
+    1623,
+    1618
+   ],
+   "in_prompt": [
+    1623,
+    1618,
+    1625,
+    5197,
+    1455
+   ],
+   "gold": [
+    1618,
+    1623
+   ],
+   "top1_score": 0.7207138108781702
+  },
+  {
+   "question_id": "5ac281e355429963665199eb",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Things You Say When You're in Love",
+   "answer": "Solace",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.849973,
+   "hhem_all": 0.949094,
+   "cited": [
+    8965
+   ],
+   "in_prompt": [
+    19510,
+    8965,
+    4277,
+    19511,
+    8970
+   ],
+   "gold": [
+    8965,
+    8968
+   ],
+   "top1_score": 0.6545952168348407
+  },
+  {
+   "question_id": "5a8dce155542994ba4e3dd24",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Marine Corps",
+   "answer": "United States Marine Corps",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.766181,
+   "hhem_all": 0.823625,
+   "cited": [
+    12402,
+    5694
+   ],
+   "in_prompt": [
+    12397,
+    12402,
+    12401,
+    5694,
+    12396
+   ],
+   "gold": [
+    12397,
+    12404
+   ],
+   "top1_score": 0.7520011143685387
+  },
+  {
+   "question_id": "5ade02d05542997545bbbe0d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "U.S. Army",
+   "answer": "United States Senate",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.5897,
+   "hhem_all": 0.803964,
+   "cited": [
+    6909
+   ],
+   "in_prompt": [
+    6909,
+    3079,
+    5821,
+    16251,
+    8268
+   ],
+   "gold": [
+    6909,
+    6912
+   ],
+   "top1_score": 0.7066177550922499
+  },
+  {
+   "question_id": "5a7f46115542994857a766d9",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Rothschild banking dynasty",
+   "answer": "Capetian",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.005734,
+   "hhem_all": 0.868967,
+   "cited": [
+    17553
+   ],
+   "in_prompt": [
+    17553,
+    12716,
+    17549,
+    1561,
+    6517
+   ],
+   "gold": [
+    17548,
+    17553
+   ],
+   "top1_score": 0.7423263259821855
+  },
+  {
+   "question_id": "5ab7022f5542995eadef010e",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "film",
+   "answer": "film",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.955803,
+   "hhem_all": 0.935111,
+   "cited": [
+    13147,
+    13143
+   ],
+   "in_prompt": [
+    13147,
+    13143,
+    13093,
+    12401,
+    13072
+   ],
+   "gold": [
+    13143,
+    13147
+   ],
+   "top1_score": 0.6821151971817017
+  },
+  {
+   "question_id": "5ab868e755429919ba4e22e3",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Hewlett Packard Enterprise Company",
+   "answer": "Hewlett Packard Enterprise",
+   "em": 0.0,
+   "f1": 0.857143,
+   "hhem": 0.955154,
+   "hhem_all": 0.954452,
+   "cited": [
+    8205
+   ],
+   "in_prompt": [
+    8205,
+    8208,
+    8207,
+    8212,
+    8206
+   ],
+   "gold": [
+    8205,
+    8208
+   ],
+   "top1_score": 0.7636920213699341
+  },
+  {
+   "question_id": "5a84b9c95542997b5ce3ff35",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "r grandfather <a hr",
+   "answer": "King of Media",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.911752,
+   "hhem_all": 0.960875,
+   "cited": [
+    6219
+   ],
+   "in_prompt": [
+    6219,
+    18865,
+    6739,
+    1379,
+    14345
+   ],
+   "gold": [
+    6217,
+    6219
+   ],
+   "top1_score": 0.741910673919005
+  },
+  {
+   "question_id": "5a8482e55542997175ce1edc",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "no",
+   "answer": "no",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.143522,
+   "hhem_all": 0.299914,
+   "cited": [
+    14741,
+    14747
+   ],
+   "in_prompt": [
+    14747,
+    14741,
+    17521,
+    1125,
+    20223
+   ],
+   "gold": [
+    14741,
+    14747
+   ],
+   "top1_score": 0.7022560270657592
+  },
+  {
+   "question_id": "5ac3d7f8554299076e296cb0",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Delphi Lawrence",
+   "answer": "Rosalind Russell",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.030494,
+   "hhem_all": 0.924144,
+   "cited": [
+    10675
+   ],
+   "in_prompt": [
+    10675,
+    10673,
+    13720,
+    20037,
+    20033
+   ],
+   "gold": [
+    10674,
+    10675
+   ],
+   "top1_score": 0.7122253775596619
+  },
+  {
+   "question_id": "5a7e6df35542997cc2c47544",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Styal Mill",
+   "answer": "Styal Mill",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.921077,
+   "hhem_all": 0.950557,
+   "cited": [
+    7783
+   ],
+   "in_prompt": [
+    7783,
+    7779,
+    1196,
+    7778,
+    7781
+   ],
+   "gold": [
+    7779,
+    7783
+   ],
+   "top1_score": 0.6636800370407094
+  },
+  {
+   "question_id": "5ae24abc5542994d89d5b3c3",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Bury St Edmunds,",
+   "answer": "Bury St Edmunds, Suffolk, England",
+   "em": 0.0,
+   "f1": 0.75,
+   "hhem": 0.006129,
+   "hhem_all": 0.956562,
+   "cited": [
+    1716
+   ],
+   "in_prompt": [
+    1716,
+    6721,
+    1487,
+    1486,
+    1720
+   ],
+   "gold": [
+    1716,
+    1720
+   ],
+   "top1_score": 0.7194129991881265
+  },
+  {
+   "question_id": "5a886886554299206df2b258",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "international football competition",
+   "answer": "FIFA Women's World Cup",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.875023,
+   "hhem_all": 0.970217,
+   "cited": [
+    5996
+   ],
+   "in_prompt": [
+    6001,
+    5996,
+    5995,
+    8598,
+    5994
+   ],
+   "gold": [
+    5996,
+    6001
+   ],
+   "top1_score": 0.8372804217433191
+  },
+  {
+   "question_id": "5a81967a55429926c1cdad44",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Thrushcross Grange",
+   "answer": "Wuthering Heights",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.874531,
+   "hhem_all": 0.883075,
+   "cited": [
+    4703
+   ],
+   "in_prompt": [
+    4703,
+    4706,
+    4705,
+    4709,
+    16488
+   ],
+   "gold": [
+    4703,
+    4707
+   ],
+   "top1_score": 0.6798014843404738
+  },
+  {
+   "question_id": "5ae22f4e5542996483e6492f",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Betty Cohen",
+   "answer": "Betty Cohen",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.659442,
+   "hhem_all": 0.926861,
+   "cited": [
+    5497
+   ],
+   "in_prompt": [
+    5499,
+    5497,
+    12448,
+    15662,
+    7953
+   ],
+   "gold": [
+    5497,
+    5499
+   ],
+   "top1_score": 0.7920139803861429
+  },
+  {
+   "question_id": "5a7c4a6455429907fabeef53",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Pittsburgh",
+   "answer": "Pittsburgh",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.643451,
+   "hhem_all": 0.58,
+   "cited": [
+    11824,
+    11819
+   ],
+   "in_prompt": [
+    11824,
+    11819,
+    10921,
+    9533,
+    11815
+   ],
+   "gold": [
+    11819,
+    11824
+   ],
+   "top1_score": 0.7755070462520705
+  },
+  {
+   "question_id": "5ae213de5542997283cd23b9",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "no",
+   "answer": "France",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.632251,
+   "hhem_all": 0.173737,
+   "cited": [
+    9981
+   ],
+   "in_prompt": [
+    9981,
+    1274,
+    16489,
+    16488,
+    3747
+   ],
+   "gold": [
+    9977,
+    9981
+   ],
+   "top1_score": 0.6710515022277832
+  },
+  {
+   "question_id": "5a7587705542992db9473674",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Ana",
+   "answer": "Keoni",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.606739,
+   "hhem_all": 0.785084,
+   "cited": [
+    9494
+   ],
+   "in_prompt": [
+    9487,
+    9494,
+    9488,
+    9493,
+    9491
+   ],
+   "gold": [
+    9485,
+    9492
+   ],
+   "top1_score": 0.7831746806606474
+  },
+  {
+   "question_id": "5a8e0d04554299068b959e3a",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "London",
+   "answer": "England",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.707843,
+   "hhem_all": 0.558949,
+   "cited": [
+    14645,
+    14638
+   ],
+   "in_prompt": [
+    14645,
+    14644,
+    14638,
+    14643,
+    14641
+   ],
+   "gold": [
+    14638,
+    14645
+   ],
+   "top1_score": 0.7962792278445029
+  },
+  {
+   "question_id": "5ac29f58554299657fa28fe4",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "1982",
+   "answer": "1982",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.896844,
+   "hhem_all": 0.595148,
+   "cited": [
+    4977
+   ],
+   "in_prompt": [
+    4974,
+    11347,
+    18987,
+    4977,
+    10435
+   ],
+   "gold": [
+    4974,
+    4977
+   ],
+   "top1_score": 0.8496196359622711
+  },
+  {
+   "question_id": "5a7e694a5542997cc2c4753d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Son Ye-jin",
+   "answer": "Son Ye-jin",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.869271,
+   "hhem_all": 0.705139,
+   "cited": [
+    19513
+   ],
+   "in_prompt": [
+    19516,
+    19510,
+    19511,
+    19513,
+    20210
+   ],
+   "gold": [
+    19513,
+    19516
+   ],
+   "top1_score": 0.8006479025273279
+  },
+  {
+   "question_id": "5abfa18f5542990832d3a176",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Topeka",
+   "answer": "Topeka",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.522377,
+   "hhem_all": 0.874121,
+   "cited": [
+    5804
+   ],
+   "in_prompt": [
+    5801,
+    5804,
+    13946,
+    3192,
+    12168
+   ],
+   "gold": [
+    5801,
+    5804
+   ],
+   "top1_score": 0.7949993847310364
+  },
+  {
+   "question_id": "5a79f04d5542996c55b2dca7",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "University of California, Berkeley",
+   "answer": "University of California, Berkeley",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.936161,
+   "hhem_all": 0.951518,
+   "cited": [
+    7866,
+    14699
+   ],
+   "in_prompt": [
+    7866,
+    14699,
+    14698,
+    2084,
+    14702
+   ],
+   "gold": [
+    7866,
+    14699
+   ],
+   "top1_score": 0.7347384253300188
+  },
+  {
+   "question_id": "5ae1b8075542997283cd2262",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Marvin John Heemeyer",
+   "answer": "Marvin Heemeyer",
+   "em": 0.0,
+   "f1": 0.8,
+   "hhem": 0.867606,
+   "hhem_all": 0.894168,
+   "cited": [
+    16080
+   ],
+   "in_prompt": [
+    16080,
+    16078,
+    16071,
+    1561
+   ],
+   "gold": [
+    16077,
+    16080
+   ],
+   "top1_score": 0.7655617594718933
+  },
+  {
+   "question_id": "5a78d06355429974737f78b4",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "YouTube",
+   "answer": "YouTube",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.94258,
+   "hhem_all": 0.925459,
+   "cited": [
+    13901
+   ],
+   "in_prompt": [
+    13904,
+    13901,
+    19867,
+    13898,
+    16042
+   ],
+   "gold": [
+    13901,
+    13904
+   ],
+   "top1_score": 0.7330298642227017
+  },
+  {
+   "question_id": "5a7296815542991f9a20c515",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Samantha Cristoforetti",
+   "answer": "Samantha Cristoforetti",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.954725,
+   "hhem_all": 0.965594,
+   "cited": [
+    8332,
+    8337
+   ],
+   "in_prompt": [
+    8332,
+    8337,
+    8335,
+    16186,
+    16997
+   ],
+   "gold": [
+    8332,
+    8335
+   ],
+   "top1_score": 0.722149133682251
+  },
+  {
+   "question_id": "5a80b322554299485f5986c8",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "278th episode",
+   "answer": "Put It Down",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.869875,
+   "hhem_all": 0.89789,
+   "cited": [
+    12565,
+    12569
+   ],
+   "in_prompt": [
+    12568,
+    12565,
+    16377,
+    12569,
+    16379
+   ],
+   "gold": [
+    12565,
+    12568
+   ],
+   "top1_score": 0.8804542351039804
+  },
+  {
+   "question_id": "5ac156d05542994ab5c67ce9",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "yes",
+   "answer": "Walt Disney Pictures",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.200204,
+   "hhem_all": 0.918249,
+   "cited": [
+    5894
+   ],
+   "in_prompt": [
+    5896,
+    5894,
+    7158,
+    5901,
+    5893
+   ],
+   "gold": [
+    5894,
+    5896
+   ],
+   "top1_score": 0.7390326261520386
+  },
+  {
+   "question_id": "5ae4e2ca55429908b63264aa",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "David May",
+   "answer": "David May",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.614224,
+   "hhem_all": 0.810186,
+   "cited": [
+    15660
+   ],
+   "in_prompt": [
+    15664,
+    15657,
+    15660,
+    8050,
+    3481
+   ],
+   "gold": [
+    15660,
+    15664
+   ],
+   "top1_score": 0.7325157582028892
+  },
+  {
+   "question_id": "5a73073d55429901807daf69",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Lerotholi Polytechnic Football Club",
+   "answer": "Matlama FC",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.95577,
+   "hhem_all": 0.967088,
+   "cited": [
+    14798,
+    14800,
+    14797,
+    14791
+   ],
+   "in_prompt": [
+    14795,
+    14798,
+    14800,
+    14797,
+    14791
+   ],
+   "gold": [
+    14791,
+    14792
+   ],
+   "top1_score": 0.7579598571086028
+  },
+  {
+   "question_id": "5a8e68b15542995085b3742d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "around 8000 BC",
+   "answer": "not in the passages",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": null,
+   "hhem_all": null,
+   "cited": [],
+   "in_prompt": [
+    10652,
+    10651,
+    10658,
+    10650,
+    10657
+   ],
+   "gold": [
+    10649,
+    10652
+   ],
+   "top1_score": 0.7886027223704637
+  },
+  {
+   "question_id": "5ae1b1aa5542997283cd223f",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Los Angeles Lakers",
+   "answer": "Los Angeles Lakers",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.674704,
+   "hhem_all": 0.756573,
+   "cited": [
+    4331
+   ],
+   "in_prompt": [
+    17755,
+    4331,
+    4327,
+    17758,
+    1502
+   ],
+   "gold": [
+    17755,
+    17756
+   ],
+   "top1_score": 0.7942725656709844
+  },
+  {
+   "question_id": "5ab9405c554299743d22ea7c",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Annapolis, Maryland",
+   "answer": "Williamsburg",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.039377,
+   "hhem_all": 0.743867,
+   "cited": [
+    19618
+   ],
+   "in_prompt": [
+    19618,
+    19623,
+    19624,
+    13674,
+    19627
+   ],
+   "gold": [
+    19618,
+    19621
+   ],
+   "top1_score": 0.8269010329456093
+  },
+  {
+   "question_id": "5ac27afa5542990b17b153b5",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Satchmo",
+   "answer": "Cass",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.920351,
+   "hhem_all": 0.934601,
+   "cited": [
+    3808
+   ],
+   "in_prompt": [
+    3808,
+    18949,
+    10423,
+    14339
+   ],
+   "gold": [
+    3800,
+    3808
+   ],
+   "top1_score": 0.7334206541431353
+  },
+  {
+   "question_id": "5ac0d9a35542992a796ded90",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "no",
+   "answer": "yes",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.726935,
+   "hhem_all": 0.683838,
+   "cited": [
+    9411,
+    9409
+   ],
+   "in_prompt": [
+    9411,
+    9409,
+    16119,
+    9406,
+    16828
+   ],
+   "gold": [
+    9409,
+    9411
+   ],
+   "top1_score": 0.6786185886122527
+  },
+  {
+   "question_id": "5adfd56655429925eb1afaac",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "David Patrick Griffin",
+   "answer": "Dave Lee Travis",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.023942,
+   "hhem_all": 0.897766,
+   "cited": [
+    14562
+   ],
+   "in_prompt": [
+    9521,
+    14562,
+    9517,
+    9522
+   ],
+   "gold": [
+    9516,
+    9521
+   ],
+   "top1_score": 0.7661519507260307
+  },
+  {
+   "question_id": "5a79db655542994bb94570f4",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "December 12, 1967",
+   "answer": "1967",
+   "em": 0.0,
+   "f1": 0.5,
+   "hhem": 0.871279,
+   "hhem_all": 0.61342,
+   "cited": [
+    18937
+   ],
+   "in_prompt": [
+    18938,
+    18937,
+    17219,
+    10200,
+    6602
+   ],
+   "gold": [
+    18937,
+    18938
+   ],
+   "top1_score": 0.7867188815260299
+  },
+  {
+   "question_id": "5a7b4bc35542992d025e67e0",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "England",
+   "answer": "England",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.840357,
+   "hhem_all": 0.574401,
+   "cited": [
+    10596,
+    10592
+   ],
+   "in_prompt": [
+    10596,
+    10592,
+    10591,
+    1977,
+    3279
+   ],
+   "gold": [
+    10596,
+    10599
+   ],
+   "top1_score": 0.6917010545730591
+  },
+  {
+   "question_id": "5ae713af554299572ea546bb",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Soviet Union",
+   "answer": "Lake Placid, New York",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.689778,
+   "hhem_all": 0.888972,
+   "cited": [
+    5834
+   ],
+   "in_prompt": [
+    5833,
+    5834,
+    6328,
+    10933,
+    6090
+   ],
+   "gold": [
+    5833,
+    5834
+   ],
+   "top1_score": 0.8586904322320495
+  },
+  {
+   "question_id": "5ae202f2554299234fd0438d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "The Weeknd",
+   "answer": "The Weeknd",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.250304,
+   "hhem_all": 0.846752,
+   "cited": [
+    8040
+   ],
+   "in_prompt": [
+    8040,
+    8043,
+    9393,
+    8036,
+    13640
+   ],
+   "gold": [
+    8040,
+    8043
+   ],
+   "top1_score": 0.7009086817773786
+  },
+  {
+   "question_id": "5a8b4a5f55429949d91db531",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "IK Start",
+   "answer": "Start",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.510803,
+   "hhem_all": 0.688463,
+   "cited": [
+    4639,
+    4638
+   ],
+   "in_prompt": [
+    4639,
+    4638,
+    4634,
+    4637,
+    4640
+   ],
+   "gold": [
+    4638,
+    4639
+   ],
+   "top1_score": 0.7266631992653846
+  },
+  {
+   "question_id": "5ab29c24554299449642c932",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "yes",
+   "answer": "yes",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.552349,
+   "hhem_all": 0.695328,
+   "cited": [
+    2317,
+    2319
+   ],
+   "in_prompt": [
+    2319,
+    2317,
+    19281,
+    2864,
+    2323
+   ],
+   "gold": [
+    2317,
+    2319
+   ],
+   "top1_score": 0.7674226026190892
+  },
+  {
+   "question_id": "5a7724715542994aec3b71fd",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Daphnis et Chlo\u00e9",
+   "answer": "Petrushka",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.683786,
+   "hhem_all": 0.915041,
+   "cited": [
+    15410
+   ],
+   "in_prompt": [
+    15410,
+    3797,
+    3798,
+    7209,
+    7211
+   ],
+   "gold": [
+    15409,
+    15410
+   ],
+   "top1_score": 0.7521125526495323
+  },
+  {
+   "question_id": "5abd2eab5542992ac4f38210",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Erinsborough",
+   "answer": "Erinsborough",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.019039,
+   "hhem_all": 0.462443,
+   "cited": [
+    5948
+   ],
+   "in_prompt": [
+    5948,
+    5941,
+    19785,
+    5950,
+    5943
+   ],
+   "gold": [
+    5943,
+    5948
+   ],
+   "top1_score": 0.7053209753430183
+  },
+  {
+   "question_id": "5a84ed765542994c784dda8b",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "rhyme",
+   "answer": "pun",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.863096,
+   "hhem_all": 0.852598,
+   "cited": [
+    2558,
+    2561
+   ],
+   "in_prompt": [
+    2562,
+    2558,
+    2561,
+    3614,
+    2555
+   ],
+   "gold": [
+    2558,
+    2562
+   ],
+   "top1_score": 0.7870048411485662
+  },
+  {
+   "question_id": "5a9042825542990a984935d6",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "the designated hitter rule",
+   "answer": "designated hitter rule",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.948384,
+   "hhem_all": 0.912726,
+   "cited": [
+    5577,
+    5576
+   ],
+   "in_prompt": [
+    5577,
+    5576,
+    5581,
+    5583
+   ],
+   "gold": [
+    5576,
+    5577
+   ],
+   "top1_score": 0.7706104516983087
+  },
+  {
+   "question_id": "5a79be0e5542994f819ef084",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "March 13, 2013",
+   "answer": "March 13, 2013",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.768545,
+   "hhem_all": 0.806576,
+   "cited": [
+    1187
+   ],
+   "in_prompt": [
+    1187,
+    1190,
+    1185,
+    1184,
+    1186
+   ],
+   "gold": [
+    1187,
+    1190
+   ],
+   "top1_score": 0.7914147848734145
+  },
+  {
+   "question_id": "5a83938c5542993344746049",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "June 2, 2008",
+   "answer": "June 2, 2008",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.878726,
+   "hhem_all": 0.786799,
+   "cited": [
+    9857,
+    9859
+   ],
+   "in_prompt": [
+    9857,
+    9859,
+    9853,
+    9861
+   ],
+   "gold": [
+    9857,
+    9859
+   ],
+   "top1_score": 0.7517565636779939
+  },
+  {
+   "question_id": "5ac4392e5542997ea680ca32",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "yes",
+   "answer": "yes",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.718709,
+   "hhem_all": 0.698047,
+   "cited": [
+    8759,
+    8765
+   ],
+   "in_prompt": [
+    8759,
+    8765,
+    16470,
+    8221,
+    14339
+   ],
+   "gold": [
+    8759,
+    8765
+   ],
+   "top1_score": 0.7208154631147078
+  },
+  {
+   "question_id": "5ae6a5d15542991bbc97615d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "24800 mi",
+   "answer": "24800",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.938026,
+   "hhem_all": 0.895023,
+   "cited": [
+    19638
+   ],
+   "in_prompt": [
+    19645,
+    19638,
+    12507,
+    13242,
+    4265
+   ],
+   "gold": [
+    19638,
+    19645
+   ],
+   "top1_score": 0.7538480309338564
+  },
+  {
+   "question_id": "5ac31bbd554299741d48a1f9",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Scarface",
+   "answer": "Scarface",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.589385,
+   "hhem_all": 0.856307,
+   "cited": [
+    16917,
+    16919
+   ],
+   "in_prompt": [
+    16917,
+    16919,
+    18648,
+    6455,
+    16912
+   ],
+   "gold": [
+    16917,
+    16919
+   ],
+   "top1_score": 0.8316980204942201
+  },
+  {
+   "question_id": "5a78bd515542990784727749",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Cartoon Network",
+   "answer": "Adult Swim",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.681178,
+   "hhem_all": 0.903983,
+   "cited": [
+    2651
+   ],
+   "in_prompt": [
+    2651,
+    1668,
+    1671,
+    7029,
+    12444
+   ],
+   "gold": [
+    2650,
+    2651
+   ],
+   "top1_score": 0.6294048649427386
+  },
+  {
+   "question_id": "5ade84d7554299728e26c72b",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "no",
+   "answer": "yes",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.882745,
+   "hhem_all": 0.589787,
+   "cited": [
+    15742,
+    15737
+   ],
+   "in_prompt": [
+    15744,
+    15742,
+    19894,
+    15737,
+    15736
+   ],
+   "gold": [
+    15742,
+    15744
+   ],
+   "top1_score": 0.729488627345049
+  },
+  {
+   "question_id": "5a8ba07d5542996e8ac88985",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Salzburg Festival",
+   "answer": "Salzburg Festival",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.681658,
+   "hhem_all": 0.822539,
+   "cited": [
+    18786
+   ],
+   "in_prompt": [
+    18786,
+    5459,
+    18780,
+    12092,
+    5834
+   ],
+   "gold": [
+    18780,
+    18783
+   ],
+   "top1_score": 0.6173967675027344
+  },
+  {
+   "question_id": "5ade99ad554299728e26c75d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "two or three acts",
+   "answer": "two or three",
+   "em": 0.0,
+   "f1": 0.857143,
+   "hhem": 0.310144,
+   "hhem_all": 0.856843,
+   "cited": [
+    10402
+   ],
+   "in_prompt": [
+    10402,
+    10410,
+    10411,
+    10404,
+    19282
+   ],
+   "gold": [
+    10402,
+    10410
+   ],
+   "top1_score": 0.7898795133900947
+  },
+  {
+   "question_id": "5a8c616f5542995e66a475de",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Steeles Avenue",
+   "answer": "Steeles Avenue",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.811393,
+   "hhem_all": 0.784882,
+   "cited": [
+    8978,
+    8974
+   ],
+   "in_prompt": [
+    8974,
+    8978,
+    8977,
+    8980,
+    8975
+   ],
+   "gold": [
+    8974,
+    8978
+   ],
+   "top1_score": 0.7738861345750655
+  },
+  {
+   "question_id": "5ae1cf785542997f29b3c12a",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Marvel Comics",
+   "answer": "Marvel",
+   "em": 0.0,
+   "f1": 0.666667,
+   "hhem": 0.865238,
+   "hhem_all": 0.6917,
+   "cited": [
+    5609
+   ],
+   "in_prompt": [
+    7464,
+    1038,
+    5609,
+    8401
+   ],
+   "gold": [
+    7461,
+    7464
+   ],
+   "top1_score": 0.7678262314589354
+  },
+  {
+   "question_id": "5adf62d05542992d7e9f932d",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "\"Walk Like an Egyptian\"",
+   "answer": "LeAnn Rimes",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.824949,
+   "hhem_all": 0.849609,
+   "cited": [
+    17900
+   ],
+   "in_prompt": [
+    12332,
+    1787,
+    17900,
+    18949,
+    10685
+   ],
+   "gold": [
+    9949,
+    9951
+   ],
+   "top1_score": 0.6407613945234241
+  },
+  {
+   "question_id": "5ae7f1e65542994a481bbe4a",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "summer of 1950",
+   "answer": "1950",
+   "em": 0.0,
+   "f1": 0.5,
+   "hhem": 0.680488,
+   "hhem_all": 0.834365,
+   "cited": [
+    8202
+   ],
+   "in_prompt": [
+    8202,
+    8203,
+    8197,
+    8204
+   ],
+   "gold": [
+    8202,
+    8204
+   ],
+   "top1_score": 0.7647257762820454
+  },
+  {
+   "question_id": "5a8843cd5542994846c1ce75",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Buffalo",
+   "answer": "Mwabvi river",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.672233,
+   "hhem_all": 0.890298,
+   "cited": [
+    15443
+   ],
+   "in_prompt": [
+    15443,
+    15444,
+    15439,
+    15260
+   ],
+   "gold": [
+    15443,
+    15444
+   ],
+   "top1_score": 0.7864678863743609
+  },
+  {
+   "question_id": "5a8077ca5542992bc0c4a729",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Scotland",
+   "answer": "Scotland",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.285831,
+   "hhem_all": 0.734933,
+   "cited": [
+    15733
+   ],
+   "in_prompt": [
+    15733,
+    15725,
+    15728,
+    15727,
+    3096
+   ],
+   "gold": [
+    15731,
+    15733
+   ],
+   "top1_score": 0.7127552669723574
+  },
+  {
+   "question_id": "5a90503755429916514e7470",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Painter in Miniatures",
+   "answer": "Painter in Miniatures",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.774206,
+   "hhem_all": 0.965025,
+   "cited": [
+    20060
+   ],
+   "in_prompt": [
+    20060,
+    11776,
+    6739,
+    5093,
+    11912
+   ],
+   "gold": [
+    20053,
+    20060
+   ],
+   "top1_score": 0.7309380013309718
+  },
+  {
+   "question_id": "5a7e22ed5542995ed0d166a7",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Bernard Malamud",
+   "answer": "Bernard Malamud",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.881055,
+   "hhem_all": 0.970489,
+   "cited": [
+    8630,
+    8631
+   ],
+   "in_prompt": [
+    8631,
+    8630,
+    8635,
+    8629,
+    8636
+   ],
+   "gold": [
+    8630,
+    8631
+   ],
+   "top1_score": 0.7173966933848457
+  },
+  {
+   "question_id": "5a81dacc55429926c1cdada0",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "William Shakespeare",
+   "answer": "William Shakespeare",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.812952,
+   "hhem_all": 0.814713,
+   "cited": [
+    15384,
+    15385
+   ],
+   "in_prompt": [
+    15384,
+    15385,
+    12077,
+    8775,
+    14200
+   ],
+   "gold": [
+    15384,
+    15385
+   ],
+   "top1_score": 0.7677265176854606
+  },
+  {
+   "question_id": "5a8b515e55429971feec46bb",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Red Dead Redemption",
+   "answer": "Red Dead Redemption",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.850903,
+   "hhem_all": 0.843598,
+   "cited": [
+    17441
+   ],
+   "in_prompt": [
+    17445,
+    17441,
+    17442,
+    17446,
+    17439
+   ],
+   "gold": [
+    17441,
+    17446
+   ],
+   "top1_score": 0.7278454249043463
+  },
+  {
+   "question_id": "5a775f8a5542994aec3b72ba",
+   "type": "bridge",
+   "status": "answered",
+   "gold_answer": "Taylor Swift",
+   "answer": "Taylor Swift",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.89707,
+   "hhem_all": 0.887333,
+   "cited": [
+    4739,
+    4736
+   ],
+   "in_prompt": [
+    4739,
+    4736,
+    16513,
+    1188,
+    5990
+   ],
+   "gold": [
+    4736,
+    4739
+   ],
+   "top1_score": 0.679476003615618
+  },
+  {
+   "question_id": "5ae0b4c15542993d6555ec21",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "band",
+   "answer": "The Ready Set",
+   "em": 0.0,
+   "f1": 0.0,
+   "hhem": 0.888962,
+   "hhem_all": 0.8646,
+   "cited": [
+    11561
+   ],
+   "in_prompt": [
+    11560,
+    11567,
+    11561,
+    12573
+   ],
+   "gold": [
+    11559,
+    11561
+   ],
+   "top1_score": 0.611670576830473
+  },
+  {
+   "question_id": "5ade45c75542992fa25da720",
+   "type": "comparison",
+   "status": "answered",
+   "gold_answer": "Stanford University",
+   "answer": "Stanford University",
+   "em": 1.0,
+   "f1": 1.0,
+   "hhem": 0.947539,
+   "hhem_all": 0.970655,
+   "cited": [
+    4662
+   ],
+   "in_prompt": [
+    4668,
+    4662,
+    13559,
+    14699,
+    4666
+   ],
+   "gold": [
+    4662,
+    4668
+   ],
+   "top1_score": 0.7460324319581741
+  }
+ ]
+}
