@@ -42,10 +42,18 @@ services:
     environment:
       LLM_URL: http://fake-llm:8080
       LLM_API_KEY: ${FAKE_LLM_KEY:?export FAKE_LLM_KEY (dummy, 32+ characters)}
-      # The whole Playwright run is one client IP; the default 4 asks per minute would
-      # turn the Ask journeys into 429s. The 429 path itself is covered by the api's Jest
-      # e2e suite (ask.e2e-spec.ts).
-      ASK_LIMIT_PER_MIN: "30"
+      # The whole Playwright run is one client IP. Measured 2026-12-12 (api and fake-llm
+      # logs): one run of the `ask` project (22 tests, about 35 s) makes 20 generations
+      # and 36 asks, all inside one minute (the gated asks and the probes of the cancel
+      # and ask_in_progress journeys count; the probe count varies with timing). The
+      # defaults (4 per minute, 20 generations per client per UTC day, in memory) would
+      # turn later journeys into 429s, and a second run on the same stack would fail on
+      # daily_limit. The global cap stays at its default (500 per UTC day, in memory):
+      # about 25 runs of the project per api start. The 429 rate_limited and daily_limit
+      # paths themselves are covered by the api's Jest e2e suite (ask.e2e-spec.ts,
+      # app.e2e-spec.ts).
+      ASK_LIMIT_PER_MIN: "120"
+      ASK_DAILY_PER_CLIENT: "1000"
     depends_on:
       fake-llm:
         condition: service_healthy
