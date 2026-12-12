@@ -39,7 +39,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -129,7 +129,7 @@
             }
           },
           "422": {
-            "description": "Permanent until an operator acts, no Retry-After: config_unavailable (search: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only).",
+            "description": "No Retry-After: config_unavailable (search/ask: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only), question_too_long and question_mismatch (ask only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -139,7 +139,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -157,7 +157,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -258,7 +258,7 @@
             }
           },
           "422": {
-            "description": "Permanent until an operator acts, no Retry-After: config_unavailable (search: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only).",
+            "description": "No Retry-After: config_unavailable (search/ask: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only), question_too_long and question_mismatch (ask only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -268,7 +268,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -286,7 +286,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -356,7 +356,7 @@
             }
           },
           "422": {
-            "description": "Permanent until an operator acts, no Retry-After: config_unavailable (search: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only).",
+            "description": "No Retry-After: config_unavailable (search/ask: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only), question_too_long and question_mismatch (ask only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -366,7 +366,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -384,7 +384,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -483,7 +483,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -501,7 +501,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -566,7 +566,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -584,7 +584,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -656,7 +656,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -674,7 +674,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -744,7 +744,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -762,7 +762,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -891,7 +891,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (per client, Retry-After set).",
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -909,7 +909,7 @@
             }
           },
           "503": {
-            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable.",
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -930,6 +930,125 @@
         "summary": "Failure explorer: per-question results with gold ranks and the ranked list.",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/ask": {
+      "post": {
+        "description": "Refusals come BEFORE the stream as plain JSON {code, message}: 400 invalid_request,\n404 not_found (unknown questionId), 422 config_unavailable | config_offline_only |\nquestion_too_long (> 96 generator tokens) | question_mismatch (questionId with a\ndifferent text), 429 rate_limited | ask_in_progress | daily_limit (Retry-After),\n503 busy | generator_unavailable | daily_budget_reached (Retry-After, except\ngenerator_unavailable when Ask is not enabled).\n\nAdmitted: 200 text/event-stream. Each event is `event: <name>` + one `data:` line\nof JSON; `: hb` comment lines every 10 s are heartbeats. Order:\naccepted (AskAcceptedEvent) -> retrieval (AskRetrievalEvent) -> queued*\n(AskQueuedEvent, while waiting for the single generation slot) -> generating\n(AskGeneratingEvent) -> token* (AskTokenEvent) -> done (AskDoneEvent) | error\n(AskErrorEvent). done/error is always last; the server then closes the stream.\nAn ask without generation (outcome low_relevance or no_passages) goes from retrieval\nstraight to done. Render answer and deltas as plain text only.",
+        "operationId": "AskController_ask",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-sent events; payload schemas Ask*Event (see the description).",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: validation failed (unknown fields, bad enum, out-of-range number, malformed id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "payload_too_large: body over 16 KB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type: body is not application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No Retry-After: config_unavailable (search/ask: config not served; questions: several ready corpora and SERVE_SUBSET unset), config_offline_only, query_too_long (search only), question_too_long and question_mismatch (ask only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Retry-After set: rate_limited (per client); ask only: ask_in_progress (one ask in flight per client), daily_limit (per-client generations per UTC day).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Transient, Retry-After set: busy, retrieval_unavailable, corpus_unavailable (no ready corpus yet), db_timeout, db_unavailable; ask only: generator_unavailable (no Retry-After when Ask is not enabled), daily_budget_reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Answer a question from retrieved passages, streamed as server-sent events.",
+        "tags": [
+          "ask"
         ]
       }
     }
@@ -980,8 +1099,12 @@
           "llm": {
             "type": "string",
             "enum": [
+              "ok",
+              "degraded",
+              "down",
               "not_configured"
-            ]
+            ],
+            "description": "degraded: llm answers /health but its circuit breaker is open. not_configured: Ask is not enabled on this deployment. Nothing else about llm is relayed (DOS-12(4))."
           }
         },
         "required": [
@@ -2007,6 +2130,308 @@
           "total",
           "summary",
           "license"
+        ]
+      },
+      "AskAcceptedEvent": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "config": {
+            "type": "string",
+            "enum": [
+              "fts",
+              "dense",
+              "hybrid",
+              "hybrid_rerank",
+              "dense:granite"
+            ]
+          },
+          "k": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "requestId",
+          "config",
+          "k"
+        ]
+      },
+      "AskRetrievalEvent": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            }
+          },
+          "timingsMs": {
+            "description": "Milliseconds, measured in ml-serve.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SearchTimings"
+              }
+            ]
+          },
+          "license": {
+            "$ref": "#/components/schemas/LicenseDto"
+          }
+        },
+        "required": [
+          "results",
+          "timingsMs",
+          "license"
+        ]
+      },
+      "AskQueuedEvent": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1 = next in line."
+          },
+          "etaS": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Estimated seconds to the slot."
+          }
+        },
+        "required": [
+          "position",
+          "etaS"
+        ]
+      },
+      "AskGeneratingEvent": {
+        "type": "object",
+        "properties": {
+          "passagesInPrompt": {
+            "description": "Chunk ids in the prompt, in prompt order. A retrieved passage missing here did not fit the 768-token passage budget.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "truncated": {
+            "description": "Chunk ids cut at a sentence boundary.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "passagesInPrompt",
+          "truncated"
+        ]
+      },
+      "AskTokenEvent": {
+        "type": "object",
+        "properties": {
+          "delta": {
+            "type": "string",
+            "description": "Next piece of the answer, plain text."
+          }
+        },
+        "required": [
+          "delta"
+        ]
+      },
+      "AskGold": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ]
+      },
+      "AskTimingsDto": {
+        "type": "object",
+        "properties": {
+          "retrievalMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "ml-serve total."
+          },
+          "queueMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "Wait for the generation slot."
+          },
+          "ttftMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "api wall clock: request sent to llama-server -> first generated token."
+          },
+          "promptTokens": {
+            "type": "integer",
+            "nullable": true,
+            "description": "llama.cpp timings.prompt_n (tokens processed, prefix reuse excluded)."
+          },
+          "promptMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "llama.cpp timings.prompt_ms."
+          },
+          "promptTokS": {
+            "type": "number",
+            "nullable": true,
+            "description": "llama.cpp timings.prompt_per_second."
+          },
+          "genTokens": {
+            "type": "integer",
+            "nullable": true,
+            "description": "llama.cpp timings.predicted_n."
+          },
+          "genMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "llama.cpp timings.predicted_ms."
+          },
+          "genTokS": {
+            "type": "number",
+            "nullable": true,
+            "description": "llama.cpp timings.predicted_per_second."
+          }
+        },
+        "required": [
+          "retrievalMs",
+          "queueMs",
+          "ttftMs",
+          "promptTokens",
+          "promptMs",
+          "promptTokS",
+          "genTokens",
+          "genMs",
+          "genTokS"
+        ]
+      },
+      "AskDoneEvent": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "low_relevance",
+              "no_passages"
+            ],
+            "description": "answered: the model ran. low_relevance: free text under the relevance gate, no generation (\"no confident answer\"). no_passages: nothing to answer from."
+          },
+          "answer": {
+            "type": "string",
+            "description": "Plain text. \"not in the passages\" with citations [] means the model found no support. Empty unless outcome is answered."
+          },
+          "citations": {
+            "description": "Chunk ids from the retrieval event, at most 4, only passages in the prompt.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "passagesInPrompt": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "gold": {
+            "description": "Dataset questions only.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AskGold"
+              }
+            ]
+          },
+          "timings": {
+            "$ref": "#/components/schemas/AskTimingsDto"
+          },
+          "promptVersion": {
+            "type": "string",
+            "description": "Hash of the prompt template and decoding settings."
+          }
+        },
+        "required": [
+          "outcome",
+          "answer",
+          "citations",
+          "passagesInPrompt",
+          "timings",
+          "promptVersion"
+        ]
+      },
+      "AskErrorEvent": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "retrieval_unavailable",
+              "generator_unavailable",
+              "queue_timeout",
+              "timeout",
+              "truncated",
+              "invalid_output",
+              "daily_limit",
+              "daily_budget_reached"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "Fixed text per code; show the UI's own text instead."
+          },
+          "retryAfterS": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "AskDto": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300,
+            "description": "Same rules as /api/search (normalized, 3..300 code points, <= 600 UTF-8 bytes), plus at most 96 generator tokens after prompt sanitization (422 question_too_long). With questionId it must equal the dataset text of that question (422 question_mismatch): the prompt always uses the dataset text."
+          },
+          "config": {
+            "type": "string",
+            "enum": [
+              "fts",
+              "dense",
+              "hybrid",
+              "hybrid_rerank",
+              "dense:granite"
+            ],
+            "description": "A live retrieval config (as /api/search)."
+          },
+          "k": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 3,
+            "description": "Passages retrieved for the prompt (k_gen, ADR-026)."
+          },
+          "questionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{24}$",
+            "description": "HotpotQA question id: gold flags in retrieval, gold answer in done."
+          }
+        },
+        "required": [
+          "question",
+          "config"
         ]
       }
     }

@@ -37,6 +37,7 @@ describe('OpenAPI document', () => {
         'GET /health',
         'GET /health/live',
         'POST /api/search',
+        'POST /api/ask',
         'GET /api/questions',
         'GET /api/questions/{id}',
         'GET /api/runs',
@@ -63,6 +64,39 @@ describe('OpenAPI document', () => {
         }
       }
     }
+  });
+
+  it('documents the ask stream payloads and never the internal route (EXP-7)', () => {
+    const schemas = Object.keys(doc.components?.schemas ?? {});
+    for (const name of [
+      'AskAcceptedEvent',
+      'AskRetrievalEvent',
+      'AskQueuedEvent',
+      'AskGeneratingEvent',
+      'AskTokenEvent',
+      'AskDoneEvent',
+      'AskErrorEvent',
+    ]) {
+      expect(schemas).toContain(name);
+    }
+    expect(Object.keys(doc.paths).filter((p) => p.startsWith('/internal'))).toEqual([]);
+    const ask = doc.paths['/api/ask'].post as { responses: Record<string, { content: object }> };
+    expect(Object.keys(ask.responses['200'].content)).toEqual(['text/event-stream']);
+    const timings = (doc.components?.schemas?.AskTimingsDto as { properties: object }).properties;
+    // PRIV-5: no cached-token count in the public timings
+    expect(Object.keys(timings).sort()).toEqual(
+      [
+        'retrievalMs',
+        'queueMs',
+        'ttftMs',
+        'promptTokens',
+        'promptMs',
+        'promptTokS',
+        'genTokens',
+        'genMs',
+        'genTokS',
+      ].sort(),
+    );
   });
 
   it('states the pagination and cutoff bounds (DOS-7)', () => {

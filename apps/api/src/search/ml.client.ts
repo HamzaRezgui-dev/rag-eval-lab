@@ -81,8 +81,13 @@ export class MlClient {
     @Inject(FETCH) private readonly fetchFn: FetchFn,
   ) {}
 
-  /** POST /retrieve with a 2 s deadline; one retry on connection refused only. */
-  async retrieve(req: RetrieveRequest, requestId: string): Promise<SearchResponse> {
+  /** POST /retrieve with a 2 s deadline; one retry on connection refused only. `signal`
+   * (an ask's client-abort / deadline signal) aborts the call too (DOS-17). */
+  async retrieve(
+    req: RetrieveRequest,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<SearchResponse> {
     const deadline = Date.now() + this.config.mlTimeoutMs;
     let attempt = 0;
     for (;;) {
@@ -93,11 +98,14 @@ export class MlClient {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-request-id': requestId },
           body: JSON.stringify(req),
-          signal: AbortSignal.timeout(Math.max(remaining, 1)),
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(remaining, 1))])
+            : AbortSignal.timeout(Math.max(remaining, 1)),
         });
         return await this.handle(res);
       } catch (err) {
         if (err instanceof ApiError) throw err;
+        if (signal?.aborted) throw err;
         if (attempt === 1 && isConnRefused(err) && deadline - Date.now() > 100) continue;
         throw new ApiError(
           HttpStatus.SERVICE_UNAVAILABLE,

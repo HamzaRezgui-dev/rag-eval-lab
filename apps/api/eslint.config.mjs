@@ -11,6 +11,8 @@ export default tseslint.config(
       'eslint.config.mjs',
       'test/jest-e2e.config.js',
       'test/jest-int.config.js',
+      // one-off generator, run by hand at a tokenizer re-pin (plain Node, no types)
+      'scripts/**',
     ],
   },
   eslint.configs.recommended,

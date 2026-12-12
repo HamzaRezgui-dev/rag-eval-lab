@@ -16,6 +16,14 @@ import { RunsController } from './runs/runs.controller';
 import { RunsRepository } from './runs/runs.repository';
 import { FETCH, MlClient } from './search/ml.client';
 import { SearchController } from './search/search.controller';
+import { AnswerService } from './ask/answer.service';
+import { AskAdmission } from './ask/ask.admission';
+import { AskController } from './ask/ask.controller';
+import { AskState } from './ask/ask.state';
+import { CLOCK, systemClock } from './ask/clock';
+import { InternalController, InternalGuard } from './ask/internal.controller';
+import { LLM_FETCH, LlmClient } from './ask/llm.client';
+import { RequestTimingRepository } from './ask/request-timing.repository';
 
 @Module({
   imports: [
@@ -33,11 +41,26 @@ import { SearchController } from './search/search.controller';
     }),
     DbModule,
   ],
-  controllers: [HealthController, SearchController, QuestionsController, RunsController],
+  controllers: [
+    HealthController,
+    SearchController,
+    QuestionsController,
+    RunsController,
+    AskController,
+    InternalController,
+  ],
   providers: [
     { provide: APP_CONFIG, useValue: config },
     { provide: FETCH, useValue: globalThis.fetch.bind(globalThis) },
     MlClient,
+    { provide: LLM_FETCH, useValue: globalThis.fetch.bind(globalThis) },
+    { provide: CLOCK, useValue: systemClock },
+    LlmClient,
+    AskState,
+    AnswerService,
+    AskAdmission,
+    InternalGuard,
+    RequestTimingRepository,
     ServedCorpus,
     QuestionsRepository,
     RunsRepository,

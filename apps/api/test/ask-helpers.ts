@@ -1,0 +1,257 @@
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { AddressInfo } from 'node:net';
+import { AppModule } from '../src/app.module';
+import { APP_CONFIG, type AppConfig, loadConfig } from '../src/config';
+import { configureApp } from '../src/configure-app';
+import { PG_POOL } from '../src/db/db.module';
+import { QuestionsRepository } from '../src/questions/questions.repository';
+import { FETCH, type FetchFn } from '../src/search/ml.client';
+import { FAKE_KEY, type FakeLlama } from './fake-llama';
+
+export const QID = '5a8b57f25542995d1e6f1371';
+export const DATASET_TEXT = 'Were Scott Derrickson and Ed Wood of the same nationality?';
+
+/** ml-serve stand-in: three passages; titles and texts can carry privacy markers. */
+export function mlResults(marker = '') {
+  return {
+    config: 'dense',
+    k: 3,
+    results: [
+      {
+        chunkId: 70,
+        rank: 1,
+        score: 0.81,
+        title: `Ridley Scott${marker}`,
+        text: 'Sir Ridley Scott is an English film director. He was born in 1937.',
+        sentences: ['Sir Ridley Scott is an English film director.', ' He was born in 1937.'],
+      },
+      {
+        chunkId: 31,
+        rank: 2,
+        score: 0.77,
+        title: 'Alien (film)',
+        text: 'Alien is a 1979 science fiction horror film directed by Ridley Scott.',
+        sentences: ['Alien is a 1979 science fiction horror film directed by Ridley Scott.'],
+      },
+      {
+        chunkId: 12,
+        rank: 3,
+        score: 0.52,
+        title: 'Prometheus',
+        text: 'Prometheus is a 2012 film.',
+        sentences: ['Prometheus is a 2012 film.'],
+      },
+    ],
+    timingsMs: { embed: 12.1, dense: 3.3, total: 17.5 },
+    license: { spdx: 'CC-BY-SA-4.0', attribution: 'HotpotQA ...' },
+  };
+}
+
+export interface Harness {
+  app: NestExpressApplication;
+  base: string;
+  mlCalls: { body: Record<string, unknown> }[];
+  setMl: (mode: 'ok' | 'down' | 'empty', marker?: string) => void;
+  timingRows: unknown[][];
+}
+
+export function testConfig(llm: FakeLlama, over: Partial<AppConfig['ask']> = {}): AppConfig {
+  const base = loadConfig({ LIVE_CONFIGS: 'fts,dense,hybrid', LLM_API_KEY: FAKE_KEY });
+  return {
+    ...base,
+    ask: {
+      ...base.ask,
+      llmUrl: llm.url,
+      heartbeatMs: 100,
+      askDeadlineMs: 6_000,
+      maxWaitMs: 4_000,
+      initialJobMs: 500,
+      llmIdleTimeoutMs: 400,
+      firstTokenMinMs: 1_000,
+      ppFloorTokS: 100_000,
+      firstTokenMarginMs: 0,
+      breakerOpenMs: 800,
+      llmDrainMs: 2_000,
+      ...over,
+    },
+  };
+}
+
+export async function makeApp(
+  config: AppConfig,
+  opts: { logger?: boolean } = {},
+): Promise<Harness> {
+  const mlCalls: { body: Record<string, unknown> }[] = [];
+  let mode: 'ok' | 'down' | 'empty' = 'ok';
+  let marker = '';
+  const fakeFetch: FetchFn = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith('/health')) {
+      return Promise.resolve(new Response('{"status":"ok"}', { status: 200 }));
+    }
+    mlCalls.push({ body: JSON.parse(init?.body as string) as Record<string, unknown> });
+    if (mode === 'down') {
+      return Promise.reject(
+        Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }),
+      );
+    }
+    const body = mlResults(marker);
+    if (mode === 'empty') body.results = [];
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+  };
+  const timingRows: unknown[][] = [];
+  const fakePool = {
+    query: (sql: string, params: unknown[]) => {
+      if (sql.includes('request_timing')) timingRows.push([sql, params]);
+      return Promise.resolve({ rows: [{ '?column?': 1 }] });
+    },
+    end: () => Promise.resolve(),
+    on: () => undefined,
+  };
+  const fakeRepo = {
+    list: () => Promise.resolve({ items: [], page: 1, total: 0 }),
+    byId: (id: string) =>
+      Promise.resolve(
+        id === QID ? { id, text: DATASET_TEXT, type: 'comparison', answer: 'yes', gold: [] } : null,
+      ),
+  };
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue(config)
+    .overrideProvider(FETCH)
+    .useValue(fakeFetch)
+    .overrideProvider(PG_POOL)
+    .useValue(fakePool)
+    .overrideProvider(QuestionsRepository)
+    .useValue(fakeRepo)
+    .compile();
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
+    bodyParser: false,
+    logger: opts.logger ? undefined : false,
+    bufferLogs: opts.logger,
+  });
+  configureApp(app);
+  await app.listen(0, '127.0.0.1');
+  const port = (app.getHttpServer().address() as AddressInfo).port;
+  return {
+    app,
+    base: `http://127.0.0.1:${port}`,
+    mlCalls,
+    setMl: (m, mk = '') => {
+      mode = m;
+      marker = mk;
+    },
+    timingRows,
+  };
+}
+
+export interface SseEvent {
+  event: string;
+  data: Record<string, unknown>;
+  at: number;
+}
+
+export interface AskReply {
+  status: number;
+  headers: Headers;
+  json?: Record<string, unknown>;
+  events: SseEvent[];
+  heartbeats: number;
+  raw: string;
+  /** ms from request start until the server closed the stream (EOF). */
+  closedAfterMs: number;
+}
+
+let ipSeq = 0;
+export const freshIp = () => `203.0.113.${(++ipSeq % 250) + 1}`;
+
+/**
+ * POSTs /api/ask and reads the stream like a browser (split on blank lines, JSON.parse
+ * the data). `stopAfter` aborts the request once an event of that name arrived.
+ */
+export async function ask(
+  base: string,
+  body: unknown,
+  opts: { ip?: string; stopAfter?: string; path?: string; headers?: Record<string, string> } = {},
+): Promise<AskReply> {
+  const t0 = Date.now();
+  const ctrl = new AbortController();
+  const res = await fetch(`${base}${opts.path ?? '/api/ask'}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-client-ip': opts.ip ?? freshIp(),
+      ...opts.headers,
+    },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+    signal: ctrl.signal,
+  });
+  const reply: AskReply = {
+    status: res.status,
+    headers: res.headers,
+    events: [],
+    heartbeats: 0,
+    raw: '',
+    closedAfterMs: 0,
+  };
+  if (!(res.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
+    reply.json = (await res.json()) as Record<string, unknown>;
+    reply.closedAfterMs = Date.now() - t0;
+    return reply;
+  }
+  const decoder = new TextDecoder();
+  let buf = '';
+  try {
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      const text = decoder.decode(chunk, { stream: true });
+      reply.raw += text;
+      buf += text;
+      let idx: number;
+      while ((idx = buf.search(/\r\n\r\n|\n\n|\r\r/)) >= 0) {
+        const block = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        if (block.startsWith(':')) {
+          reply.heartbeats += 1;
+          continue;
+        }
+        const lines = block.split(/\r\n|\r|\n/);
+        const event =
+          lines
+            .find((l) => l.startsWith('event:'))
+            ?.slice(6)
+            .trim() ?? 'message';
+        const data = lines
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).trim())
+          .join('\n');
+        reply.events.push({
+          event,
+          data: JSON.parse(data) as Record<string, unknown>,
+          at: Date.now() - t0,
+        });
+        if (opts.stopAfter === event) {
+          ctrl.abort();
+          reply.closedAfterMs = Date.now() - t0;
+          return reply;
+        }
+      }
+    }
+  } catch (err) {
+    if (!ctrl.signal.aborted) throw err;
+  }
+  reply.closedAfterMs = Date.now() - t0;
+  return reply;
+}
+
+export const names = (r: AskReply) => r.events.map((e) => e.event);
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Waits until `cond` holds (polling), failing after `ms`. */
+export async function until(cond: () => boolean, ms = 3_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('condition not met in time');
+    await sleep(10);
+  }
+}

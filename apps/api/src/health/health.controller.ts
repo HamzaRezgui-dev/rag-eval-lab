@@ -7,6 +7,10 @@ import { ApiErrors } from '../common/api-docs';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { PG_POOL } from '../db/db.module';
 import { FETCH, type FetchFn } from '../search/ml.client';
+import { AskState } from '../ask/ask.state';
+import { LlmClient } from '../ask/llm.client';
+
+export type LlmState = 'ok' | 'degraded' | 'down' | 'not_configured';
 
 async function within<T>(ms: number, p: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -48,8 +52,13 @@ class HealthDeps {
   })
   ml: MlState;
 
-  @ApiProperty({ enum: ['not_configured'] })
-  llm: string;
+  @ApiProperty({
+    enum: ['ok', 'degraded', 'down', 'not_configured'],
+    description:
+      'degraded: llm answers /health but its circuit breaker is open. not_configured: Ask ' +
+      'is not enabled on this deployment. Nothing else about llm is relayed (DOS-12(4)).',
+  })
+  llm: LlmState;
 }
 
 export class HealthBody {
@@ -72,6 +81,8 @@ export class HealthController {
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(FETCH) private readonly fetchFn: FetchFn,
+    private readonly llm: LlmClient,
+    private readonly askState: AskState,
   ) {}
 
   /** Liveness: no dependencies, never throttled (Docker HEALTHCHECK uses it). */
@@ -101,7 +112,14 @@ export class HealthController {
         mlStateOf,
       ),
     ).catch((): MlState => 'down');
+    const llm: LlmState = !this.config.ask.enabled
+      ? 'not_configured'
+      : (await this.llm.health())
+        ? this.askState.breaker.state() === 'closed'
+          ? 'ok'
+          : 'degraded'
+        : 'down';
     res.status(db === 'ok' ? 200 : 503);
-    return { status: db === 'ok' ? 'ok' : 'degraded', deps: { db, ml, llm: 'not_configured' } };
+    return { status: db === 'ok' ? 'ok' : 'degraded', deps: { db, ml, llm } };
   }
 }
