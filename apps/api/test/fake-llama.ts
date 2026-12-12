@@ -31,6 +31,13 @@ export interface Script {
   fault?: 'http500' | 'reset' | 'error' | 'no_final' | 'hang';
   cancelDelayMs: number;
   healthy: boolean;
+  /** The prompt phase also lasts until this settles (pings go on meanwhile), so a test
+   * can keep a generation in the slot until it has seen what it waits for, instead of
+   * racing a fixed promptMs against wall-clock time. */
+  hold?: Promise<void>;
+  /** /apply-template never answers; the request ends only when the caller aborts it
+   * (an ask that is still counting its prompt, i.e. before the slot). */
+  holdTemplate?: boolean;
 }
 
 export const DEFAULT_SCRIPT: Script = {
@@ -115,6 +122,7 @@ export class FakeLlama {
       return json(200, { tokens: Array.from({ length: fakeTokens(content) }, (_, i) => i) });
     }
     if (req.url === '/apply-template') {
+      if (this.script.holdTemplate) return; // answered never; ends when the caller aborts
       const msgs = body.messages as { role: string; content: string }[];
       const prompt =
         msgs
@@ -161,8 +169,12 @@ export class FakeLlama {
 
     send(chunk({ prompt_progress: { total: 100, cache: 0, processed: 0, time_ms: 0 } }));
     const started = Date.now();
-    while (Date.now() - started < s.promptMs && !gone) {
-      const step = s.pingMs > 0 ? Math.min(s.pingMs, s.promptMs) : s.promptMs;
+    let held = s.hold === undefined;
+    void s.hold?.then(() => (held = true));
+    while ((Date.now() - started < s.promptMs || !held) && !gone) {
+      // Silent phases wake every 50 ms too (sending nothing), so a cancelled request
+      // leaves no long timer behind.
+      const step = Math.max(1, Math.min(s.pingMs > 0 ? s.pingMs : 50, s.promptMs));
       await sleep(step);
       if (s.pingMs > 0) send(':\n\n');
     }

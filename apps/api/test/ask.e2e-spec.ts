@@ -6,18 +6,28 @@ import { FakeLlama } from './fake-llama';
 import {
   DATASET_TEXT,
   type Harness,
+  NEVER,
   QID,
   ask,
+  deferred,
   freshIp,
   makeApp,
   names,
   sleep,
+  testClock,
   testConfig,
   until,
 } from './ask-helpers';
 
 // The real application over HTTP; ml-serve and the database are faked at their client
 // boundary, llama-server by a deterministic fake HTTP server (test/fake-llama.ts).
+//
+// No test races a fixed sleep against the code under test: a generation that must still
+// be running is held by the fake (`hold`) until the test has seen what it waits for, the
+// breaker's open time is moved with a test clock, and "the lane and IP are free" is read
+// from the timing row the api writes right after it released them. The api and the fake
+// share one event loop, so a fixed sleep is not a measure of progress (lessons.md
+// 2026-12-12, "the api e2e flake").
 const llm = new FakeLlama();
 let h: Harness;
 
@@ -115,8 +125,15 @@ describe('POST /api/ask: the happy path', () => {
   });
 
   it('sends heartbeats while the prompt is processed', async () => {
-    llm.reset({ promptMs: 450 });
-    const r = await ask(h.base, Q);
+    // The fake stays in its prompt phase until the client has counted 3 heartbeats
+    // (100 ms apart): without them this ask never finishes and the test times out.
+    const prompt = deferred();
+    llm.reset({ hold: prompt.promise });
+    const r = await ask(h.base, Q, {
+      onProgress: (p) => {
+        if (p.heartbeats >= 3) prompt.resolve();
+      },
+    });
     expect(r.heartbeats).toBeGreaterThanOrEqual(3);
     expect(names(r).at(-1)).toBe('done');
   });
@@ -184,11 +201,13 @@ describe('validation and refusals before the stream', () => {
 
 describe('admission (ADR-021): 429 per client, queue positions, 503 at capacity', () => {
   it('a second ask from the same IP while one is in flight -> 429 ask_in_progress', async () => {
-    llm.reset({ promptMs: 600 });
+    const prompt = deferred();
+    llm.reset({ hold: prompt.promise });
     const ip = freshIp();
     const first = ask(h.base, Q, { ip });
     await until(() => llm.processing === 1);
     const second = await ask(h.base, Q, { ip });
+    prompt.resolve();
     expect(second.status).toBe(429);
     expect(second.json?.code).toBe('ask_in_progress');
     expect(second.headers.get('retry-after')).toBe('5');
@@ -196,10 +215,17 @@ describe('admission (ADR-021): 429 per client, queue positions, 503 at capacity'
   });
 
   it('a concurrent ask from another IP is queued with its position, then answered', async () => {
-    llm.reset({ promptMs: 500 });
+    // a keeps the slot until b has been told its queue position
+    const prompt = deferred();
+    llm.reset({ hold: prompt.promise });
     const a = ask(h.base, Q);
     await until(() => llm.processing === 1);
-    const b = await ask(h.base, Q);
+    const b = await ask(h.base, Q, {
+      onProgress: (p) => {
+        if (p.events.some((e) => e.event === 'queued')) prompt.resolve();
+      },
+    });
+    prompt.resolve();
     const queued = b.events.filter((e) => e.event === 'queued');
     expect(queued[0].data).toEqual({ position: 1, etaS: expect.any(Number) });
     expect(names(b).at(-1)).toBe('done');
@@ -210,12 +236,15 @@ describe('admission (ADR-021): 429 per client, queue positions, 503 at capacity'
   it('beyond capacity -> 503 busy with Retry-After, before any stream', async () => {
     const small = await makeApp(testConfig(llm, { queueMax: 1, initialJobMs: 100 }));
     try {
-      llm.reset({ promptMs: 700 });
+      const prompt = deferred();
+      llm.reset({ hold: prompt.promise });
       const a = ask(small.base, Q);
       await until(() => llm.processing === 1);
-      const b = ask(small.base, Q, {});
-      await sleep(50);
+      const b = ask(small.base, Q);
+      // b holds the one queue place once it retrieves (retrieval runs after admission)
+      await until(() => small.mlCalls.length === 2);
       const c = await ask(small.base, Q);
+      prompt.resolve();
       expect(c.status).toBe(503);
       expect(c.json?.code).toBe('busy');
       expect(Number(c.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
@@ -228,10 +257,13 @@ describe('admission (ADR-021): 429 per client, queue positions, 503 at capacity'
   it('a queued ask past the wait limit gets error queue_timeout in the stream', async () => {
     const quick = await makeApp(testConfig(llm, { maxWaitMs: 300, initialJobMs: 1 }));
     try {
-      llm.reset({ promptMs: 900 });
+      // a keeps the slot until b has given up waiting
+      const prompt = deferred();
+      llm.reset({ hold: prompt.promise });
       const a = ask(quick.base, Q);
       await until(() => llm.processing === 1);
       const b = await ask(quick.base, Q);
+      prompt.resolve();
       expect(names(b)).toContain('queued');
       expect(b.events.at(-1)).toMatchObject({ event: 'error', data: { code: 'queue_timeout' } });
       await a;
@@ -345,7 +377,8 @@ describe('circuit breaker (DOS-12)', () => {
   });
 
   it('3 llm 500s open it: the next ask is refused before the stream; it recovers', async () => {
-    const own = await makeApp(testConfig(llm));
+    const clock = testClock();
+    const own = await makeApp(testConfig(llm, { breakerOpenMs: 60_000 }), { clock });
     try {
       llm.reset({ fault: 'http500' });
       for (let i = 0; i < 3; i++) {
@@ -357,7 +390,9 @@ describe('circuit breaker (DOS-12)', () => {
       expect(refused.json?.code).toBe('generator_unavailable');
       expect(Number(refused.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
       llm.reset();
-      await sleep(900); // breakerOpenMs 800 -> half-open probe /health -> closed
+      clock.advance(59_000);
+      expect((await ask(own.base, Q)).status).toBe(503); // still open 1 s before the end
+      clock.advance(1_000); // open time over -> half-open: probe /health -> closed
       expect(names(await ask(own.base, Q)).at(-1)).toBe('done');
       const health = (await fetch(`${own.base}/health`).then((r) => r.json())) as {
         deps: { llm: string };
@@ -371,7 +406,7 @@ describe('circuit breaker (DOS-12)', () => {
   it('a stall WITH pings past the first-token deadline is our timeout and never counts', async () => {
     const own = await makeApp(testConfig(llm, { firstTokenMinMs: 300 }));
     try {
-      llm.reset({ promptMs: 700, pingMs: 50 });
+      llm.reset({ hold: NEVER, pingMs: 50 }); // pings until api gives up
       for (let i = 0; i < 3; i++) {
         const r = await ask(own.base, Q);
         expect(r.events.at(-1)).toMatchObject({ data: { code: 'timeout' } });
@@ -384,9 +419,9 @@ describe('circuit breaker (DOS-12)', () => {
   });
 
   it('a silent stall (no pings) is an llm failure and counts', async () => {
-    const own = await makeApp(testConfig(llm, { llmIdleTimeoutMs: 200 }));
+    const own = await makeApp(testConfig(llm, { llmIdleTimeoutMs: 200, breakerOpenMs: 60_000 }));
     try {
-      llm.reset({ promptMs: 600, pingMs: 0 });
+      llm.reset({ hold: NEVER, pingMs: 0 }); // silent until api gives up
       for (let i = 0; i < 3; i++) {
         const r = await ask(own.base, Q);
         expect(r.events.at(-1)).toMatchObject({ data: { code: 'generator_unavailable' } });
@@ -411,13 +446,16 @@ describe('circuit breaker (DOS-12)', () => {
 
 describe('cancellation (DOS-3, DOS-14, DOS-17)', () => {
   it('a client that leaves mid-generation: llm is cancelled, lane and IP are freed', async () => {
-    llm.reset({ promptMs: 1500 });
+    llm.reset({ hold: NEVER });
     const ip = freshIp();
+    const rows = h.timingRows.length;
     await ask(h.base, Q, { ip, stopAfter: 'generating' });
     await until(() => llm.cancelled === 1);
     await until(() => llm.processing === 0);
+    // api polls requests_processing (every 250 ms) before it releases lane and IP, then
+    // writes the ask's timing row
+    await until(() => h.timingRows.length === rows + 1);
     llm.reset();
-    await sleep(400); // api polls requests_processing every 250 ms before releasing
     const again = await ask(h.base, Q, { ip });
     expect(names(again).at(-1)).toBe('done');
   });
@@ -462,7 +500,7 @@ describe('cancellation (DOS-3, DOS-14, DOS-17)', () => {
   it('the 120 s deadline (6 s here) ends a stuck ask with error timeout; the IP is free again', async () => {
     const own = await makeApp(testConfig(llm, { askDeadlineMs: 700, firstTokenMinMs: 10_000 }));
     try {
-      llm.reset({ promptMs: 5_000, pingMs: 50 });
+      llm.reset({ hold: NEVER, pingMs: 50 });
       const ip = freshIp();
       const r = await ask(own.base, Q, { ip });
       expect(r.events.at(-1)).toMatchObject({ event: 'error', data: { code: 'timeout' } });
@@ -496,9 +534,14 @@ describe('daily caps (DOS-13)', () => {
   it('global cap -> 503 daily_budget_reached; asks that never reached the slot do not count', async () => {
     const own = await makeApp(testConfig(llm, { dailyPerClient: 20, dailyGlobal: 1 }));
     try {
-      llm.reset({ promptMs: 2_000 });
-      await ask(own.base, Q, { stopAfter: 'retrieval' }); // cancelled before the slot
-      await sleep(200);
+      // The first ask cannot get past counting its prompt (the fake never answers
+      // /apply-template), so the client's abort always lands before the slot.
+      llm.reset({ holdTemplate: true });
+      await ask(own.base, Q, { stopAfter: 'retrieval' });
+      // api has finished with it: its timing row (the INSERT; the first record of a day
+      // also sends the 30-day purge)
+      await until(() => own.timingRows.some(([sql]) => String(sql).startsWith('INSERT')));
+      expect(llm.completions).toHaveLength(0);
       llm.reset();
       expect(names(await ask(own.base, Q)).at(-1)).toBe('done');
       const r = await ask(own.base, Q);
@@ -602,7 +645,7 @@ describe('privacy of ask logs and timing rows (PRIV-1, PRIV-4)', () => {
     const bad = await ask(h.base, { question: 'Who directed MARKERq2 Alien?', config: 'dense' });
     expect(bad.events.at(-1)).toMatchObject({ data: { code: 'invalid_output' } });
     // 3. the client leaves during generation
-    llm.reset({ promptMs: 600, output: '{"answer": "MARKERa3", "citations": []}' });
+    llm.reset({ hold: NEVER, output: '{"answer": "MARKERa3", "citations": []}' });
     await ask(
       h.base,
       { question: 'Who directed MARKERq3 Alien?', config: 'dense' },

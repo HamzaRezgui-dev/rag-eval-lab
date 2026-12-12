@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { AddressInfo } from 'node:net';
 import { AppModule } from '../src/app.module';
+import { CLOCK, type Clock, systemClock } from '../src/ask/clock';
 import { APP_CONFIG, type AppConfig, loadConfig } from '../src/config';
 import { configureApp } from '../src/configure-app';
 import { PG_POOL } from '../src/db/db.module';
@@ -59,6 +60,14 @@ export interface Harness {
   timingRows: unknown[][];
 }
 
+/**
+ * Short timers where a test waits for them; the two llm deadlines (idle stream, first
+ * token) stay longer than any test (Jest's 5 s), so only the tests of those rules, which
+ * set their own, can trip them. The api and the fake share one event loop: with a 400 ms
+ * idle timeout, one 0.5 s host stall (GC, a busy WSL VM after `docker compose down`)
+ * fired the api's idle timer before it had read the fake's pending ping, and a normal
+ * ask became generator_unavailable (lessons.md 2026-12-12, "the api e2e flake").
+ */
 export function testConfig(llm: FakeLlama, over: Partial<AppConfig['ask']> = {}): AppConfig {
   const base = loadConfig({ LIVE_CONFIGS: 'fts,dense,hybrid', LLM_API_KEY: FAKE_KEY });
   return {
@@ -70,8 +79,8 @@ export function testConfig(llm: FakeLlama, over: Partial<AppConfig['ask']> = {})
       askDeadlineMs: 6_000,
       maxWaitMs: 4_000,
       initialJobMs: 500,
-      llmIdleTimeoutMs: 400,
-      firstTokenMinMs: 1_000,
+      llmIdleTimeoutMs: 10_000,
+      firstTokenMinMs: 10_000,
       ppFloorTokS: 100_000,
       firstTokenMarginMs: 0,
       breakerOpenMs: 800,
@@ -81,9 +90,25 @@ export function testConfig(llm: FakeLlama, over: Partial<AppConfig['ask']> = {})
   };
 }
 
+/** A clock the test moves forward by hand (breaker open time, lane, caps); real time
+ * keeps running underneath, so timers and sockets behave as usual. */
+export interface TestClock extends Clock {
+  advance(ms: number): void;
+}
+
+export function testClock(): TestClock {
+  let offset = 0;
+  return {
+    now: () => Date.now() + offset,
+    advance: (ms) => {
+      offset += ms;
+    },
+  };
+}
+
 export async function makeApp(
   config: AppConfig,
-  opts: { logger?: boolean } = {},
+  opts: { logger?: boolean; clock?: Clock } = {},
 ): Promise<Harness> {
   const mlCalls: { body: Record<string, unknown> }[] = [];
   let mode: MlMode = 'ok';
@@ -129,6 +154,8 @@ export async function makeApp(
     .useValue(fakePool)
     .overrideProvider(QuestionsRepository)
     .useValue(fakeRepo)
+    .overrideProvider(CLOCK)
+    .useValue(opts.clock ?? systemClock)
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({
     bodyParser: false,
@@ -172,12 +199,19 @@ export const freshIp = () => `203.0.113.${(++ipSeq % 250) + 1}`;
 
 /**
  * POSTs /api/ask and reads the stream like a browser (split on blank lines, JSON.parse
- * the data). `stopAfter` aborts the request once an event of that name arrived.
+ * the data). `stopAfter` aborts the request once an event of that name arrived;
+ * `onProgress` sees the reply after every event or heartbeat (to release a `hold`).
  */
 export async function ask(
   base: string,
   body: unknown,
-  opts: { ip?: string; stopAfter?: string; path?: string; headers?: Record<string, string> } = {},
+  opts: {
+    ip?: string;
+    stopAfter?: string;
+    path?: string;
+    headers?: Record<string, string>;
+    onProgress?: (reply: AskReply) => void;
+  } = {},
 ): Promise<AskReply> {
   const t0 = Date.now();
   const ctrl = new AbortController();
@@ -217,6 +251,7 @@ export async function ask(
         buf = buf.slice(idx + 2);
         if (block.startsWith(':')) {
           reply.heartbeats += 1;
+          opts.onProgress?.(reply);
           continue;
         }
         const lines = block.split(/\r\n|\r|\n/);
@@ -234,6 +269,7 @@ export async function ask(
           data: JSON.parse(data) as Record<string, unknown>,
           at: Date.now() - t0,
         });
+        opts.onProgress?.(reply);
         if (opts.stopAfter === event) {
           ctrl.abort();
           reply.closedAfterMs = Date.now() - t0;
@@ -249,6 +285,16 @@ export async function ask(
 }
 
 export const names = (r: AskReply) => r.events.map((e) => e.event);
+
+/** For `hold`: a prompt phase that ends only when api cancels the request. */
+export const NEVER = new Promise<void>(() => undefined);
+
+/** A promise with its resolve, for FakeLlama's `hold`. */
+export function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+}
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Waits until `cond` holds (polling), failing after `ms`. */
