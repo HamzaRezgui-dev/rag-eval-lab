@@ -425,8 +425,10 @@ jobs:
           set -e
           echo "exit codes: no key $no_key, LLAMA_ARG_* $llama_arg (64 expected)"
           test "$no_key" = 64 && test "$llama_arg" = 64
-          found=$(docker run --rm --network none --entrypoint bash "$img" -c \
-            'find / -xdev \( -name "*.gguf" -o -name curl -o -name wget \) 2>/dev/null')
+          # As root: the image user (nobody) cannot read every directory, find then exits 1
+          # and set -e fails the step, and the unread directories would go unchecked.
+          found=$(docker run --rm --network none --user 0 --entrypoint bash "$img" -c \
+            'find / -xdev \( -name "*.gguf" -o -name curl -o -name wget \)')
           echo "gguf/curl/wget in the image: ${found:-none}"
           test -z "$found"
       - name: Trivy image scan (fixable high and critical)

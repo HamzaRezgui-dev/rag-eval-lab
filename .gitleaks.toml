@@ -1,4 +1,4 @@
-# gitleaks config: the default rules, plus one narrow allowlist.
+# gitleaks config: the default rules, plus two narrow allowlists.
 # Eval reports carry `run_key`, a sha256 (64 hex chars) of the run's config, code version
 # and data hashes (apps/ml/src/rag_eval_ml/eval/runner.py). It is not a secret, but the
 # generic-api-key rule matches "key" followed by a high-entropy value. Only that exact
@@ -14,3 +14,14 @@ paths = ['''^eval/reports/''']
 condition = "AND"
 regexTarget = "line"
 regexes = ['''run_key\W{0,4}[:=|]\W{0,4}[0-9a-f]{64}\b''']
+
+# The generated special-tokens file pins the public generator tokenizer by its sha256
+# (scripts/gen-special-tokens.mjs, PI-5). Not a secret; same rule, same exact shape,
+# only in that one file.
+[[allowlists]]
+description = "tokenizer sha256 pin in the generated special-tokens file"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/src/ask/special-tokens\.ts$''']
+condition = "AND"
+regexTarget = "line"
+regexes = ['''export const TOKENIZER_SHA256 = '[0-9a-f]{64}';''']
