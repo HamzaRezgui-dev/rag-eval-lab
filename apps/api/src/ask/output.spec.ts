@@ -87,6 +87,45 @@ describe('parseOutput: malformed model output is invalid_output (PI-3, PI-7)', (
     expect(parseOutput('{"answer":"x","citations":[1,2,3,4,5]}', 5)).toMatchObject({ ok: false });
   });
 
+  it('JSON that is not an object (null, a string, a number) -> shape', () => {
+    for (const content of ['null', '"x"', '5', 'true']) {
+      expect(parseOutput(content, 3)).toEqual({ ok: false, reason: 'shape' });
+    }
+  });
+
+  it('the 200-character limit counts code points, like the schema maxLength', () => {
+    const ok = (answer: string) => parseOutput(JSON.stringify({ answer, citations: [] }), 3);
+    expect(ok('a'.repeat(200))).toMatchObject({ ok: true });
+    // 200 emoji are 400 UTF-16 units: still 200 characters
+    expect(ok(cp(0x1f600).repeat(200))).toMatchObject({ ok: true });
+    expect(ok(cp(0x1f600).repeat(201))).toEqual({ ok: false, reason: 'answer_length' });
+  });
+
+  it('exactly 4 distinct citations is the maximum; duplicates do not count', () => {
+    expect(parseOutput('{"answer":"x","citations":[1,2,3,4]}', 5)).toEqual({
+      ok: true,
+      answer: 'x',
+      citations: [1, 2, 3, 4],
+    });
+    expect(parseOutput('{"answer":"x","citations":[4,4,3,3,2,2,1,1]}', 4)).toEqual({
+      ok: true,
+      answer: 'x',
+      citations: [4, 3, 2, 1],
+    });
+    // with 2 passages in the prompt the cap is 2 (min(4, nInPrompt)); 3 is out of range
+    expect(parseOutput('{"answer":"x","citations":[1,2,3]}', 2)).toEqual({
+      ok: false,
+      reason: 'citation_range',
+    });
+  });
+
+  it('a citation equal to the number of passages is in range', () => {
+    expect(parseOutput('{"answer":"x","citations":[3]}', 3)).toMatchObject({
+      ok: true,
+      citations: [3],
+    });
+  });
+
   it('strips invisible characters from the final answer', () => {
     expect(parseOutput(`{"answer":"a${cp(0x202e)}b","citations":[]}`, 1)).toMatchObject({
       answer: 'ab',
