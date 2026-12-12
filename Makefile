@@ -66,8 +66,8 @@ e2e: ## Playwright against the running stack (run `make up ingest` first)
 	$(COMPOSE) --profile e2e run --rm --build e2e
 
 lint: ## ruff, eslint, prettier, tsc
-	$(COMPOSE) --profile test run --rm --build --no-deps --entrypoint ruff ml-test check .
-	$(COMPOSE) --profile test run --rm --no-deps --entrypoint ruff ml-test format --check .
+	$(COMPOSE) --profile test run --rm --build --no-deps --entrypoint ruff ml-test check --no-cache .
+	$(COMPOSE) --profile test run --rm --no-deps --entrypoint ruff ml-test format --no-cache --check .
 	cd apps/api && npm ci && npm run lint && npm run typecheck
 	cd apps/web && npm ci && npm run lint && npm run typecheck
 	$(COMPOSE) --profile gen config --format json | node .github/scripts/check-compose-llm.mjs
