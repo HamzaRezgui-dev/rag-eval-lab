@@ -66,6 +66,57 @@ test('an ask streams through web -> api -> fake llm: events in order, valid cita
   expect(done.timings.genTokens).toBe(19);
 });
 
+test('web passes the stream through as it comes: not compressed, not buffered', async ({
+  page,
+  request,
+}) => {
+  const q = await request.get(`/api/questions/${QID}`);
+  const { text } = (await q.json()) as { text: string };
+  const body = JSON.stringify({ question: text, config: 'dense', k: 3, questionId: QID });
+
+  // A client that offers gzip and br still gets an uncompressed stream (compress: false
+  // in next.config.ts; Next's gzip would hold chunks back).
+  const offered = await request.post('/api/ask', {
+    headers: { 'content-type': 'application/json', 'accept-encoding': 'gzip, deflate, br' },
+    data: body,
+  });
+  expect(offered.status()).toBe(200);
+  expect(offered.headers()['content-encoding']).toBeUndefined();
+  expect(offered.headers()['cache-control']).toBe('no-cache, no-transform');
+  await offered.body();
+
+  // The browser's own reader, timing each chunk. The fake llm sends its JSON output in
+  // 16 pieces 40 ms apart (apps/api/test/fake-llm/server.ts); the first answer text is
+  // in one of the first 4 pieces (`{"answer": "` is 12 characters) and done follows the
+  // last piece, so when nothing between api and the browser buffers, done arrives at
+  // least 12 x 40 = 480 ms after the first token. A buffered body comes in one piece.
+  // Slowness anywhere only widens the gap.
+  await page.goto('/ask');
+  const chunks = await page.evaluate(async (payload) => {
+    const res = await fetch('/api/ask', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payload,
+    });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    const out: { at: number; text: string }[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return out;
+      out.push({ at: performance.now(), text: decoder.decode(value, { stream: true }) });
+    }
+  }, body);
+  const firstToken = chunks.find((c) => c.text.includes('event: token'));
+  const done = chunks.find((c) => c.text.includes('event: done'));
+  expect(firstToken, 'a token event arrived').toBeDefined();
+  expect(done, 'the done event arrived').toBeDefined();
+  expect(chunks.length, 'the body arrived in several reads').toBeGreaterThan(3);
+  expect(done!.at - firstToken!.at, 'ms between the first token and done').toBeGreaterThanOrEqual(
+    300,
+  );
+});
+
 test('the Ask page shows the streamed answer and its cited passages', async ({ page }) => {
   await page.goto(`/ask?qid=${QID}`);
   await expect(page.getByTestId('ask-picked')).toContainText(QID);
