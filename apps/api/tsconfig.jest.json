@@ -1,0 +1,7 @@
+{
+  "//": "Jest only (ts-jest): source maps, so a failure points at the right line. With tsconfig.json's sourceMap false and removeComments, stack traces and code frames were off by the stripped comment lines.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "sourceMap": true
+  }
+}
