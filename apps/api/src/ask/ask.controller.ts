@@ -26,6 +26,18 @@ import { SseWriter } from './sse';
 
 const limits = runtimeConfig;
 
+/** Asks per minute for one throttler bucket. Clients without a usable X-Client-IP share
+ * one bucket (DOS-1), which must never be looser than a known client's own limit: the
+ * stricter of the two (review N3; with the defaults 4, not 10). */
+export function askLimitPerMin(
+  unknownClient: boolean,
+  l: Pick<AppConfig, 'unknownClientLimitPerMin'> & { ask: Pick<AppConfig['ask'], 'limitPerMin'> },
+): number {
+  return unknownClient
+    ? Math.min(l.unknownClientLimitPerMin, l.ask.limitPerMin)
+    : l.ask.limitPerMin;
+}
+
 /** Logs one privacy-safe line per ask (PRIV-4): ids, hashed client, config, k, status,
  * timings, counts. Never question text, answer text, raw output or chunk ids. */
 export function askLogLine(
@@ -85,8 +97,7 @@ export class AskController {
   @Throttle({
     default: {
       ttl: 60_000,
-      limit: (ctx) =>
-        isUnknownClient(ctx) ? limits.unknownClientLimitPerMin : limits.ask.limitPerMin,
+      limit: (ctx) => askLimitPerMin(isUnknownClient(ctx), limits),
     },
   })
   async ask(@Body() dto: AskDto, @Req() req: Request, @Res() res: Response): Promise<void> {

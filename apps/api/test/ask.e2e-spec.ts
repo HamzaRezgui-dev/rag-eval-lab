@@ -273,6 +273,28 @@ describe('admission (ADR-021): 429 per client, queue positions, 503 at capacity'
     }
   });
 
+  it('clients without X-Client-IP get the ask limit (4/min), not the looser 10/min (review N3)', async () => {
+    const own = await makeApp(testConfig(llm));
+    try {
+      // Invalid bodies: the throttler runs before validation, so each one counts and none
+      // reaches admission or the model.
+      const statuses: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const res = await fetch(`${own.base}/api/ask`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        });
+        await res.body?.cancel();
+        statuses.push(res.status);
+      }
+      expect(statuses).toEqual([400, 400, 400, 400, 429]);
+      expect(llm.tokenized).toHaveLength(0);
+    } finally {
+      await own.app.close();
+    }
+  });
+
   it('Ask without an llm key is disabled: 503 generator_unavailable, no Retry-After', async () => {
     const off = await makeApp(testConfig(llm, { enabled: false }));
     try {
