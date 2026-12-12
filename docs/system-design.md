@@ -949,3 +949,167 @@ Open questions for Hamza (only those that cannot be defaulted):
   and `free -m` under load; `vmstat` (steal, swap traffic); search latency per config;
   ask TTFT at k_gen 3 and 5 with and without a parallel search load; bundle import time
   and restore drill. Final ADR-028 decision.
+- M7 (dev, then VPS): Wikipedia call latency p50/p95 and error rate (live, dated);
+  fallback prompt tokens, TTFT and wall time at the 512-token web budget; wiki-egress
+  memory; trigger false-trigger rate on the served `full` corpus.
+
+---
+
+## 15. M7: live Wikipedia fallback (design delta, architect 2026-12-12)
+
+Decision: ADR-045 (Proposed). Milestone and acceptance criteria: plan.md section 13, M7.
+Nothing in this section is measured; measured inputs are cited with their source.
+
+### 15.1 Scope
+- In: free-text asks; en.wikipedia.org only; one search request per fallback ask; offer
+  mode (button) first; replayable eval.
+- Out: any other host or search engine; following links from Wikipedia; storing
+  Wikipedia text in Postgres; dataset questions; an LLM query rewrite (it would cost a
+  generation, est. seconds at the measured 10.8 tok/s).
+
+### 15.2 Flow and SSE events (offer mode)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as api
+  participant M as ml-serve
+  participant X as wiki-egress (nginx)
+  participant WP as en.wikipedia.org
+  participant L as llm
+  B->>A: POST /api/ask {question, config} (corpus ask, unchanged path)
+  A-->>B: accepted, retrieval, queued, token..., done {answer, citations, fallback {eligible, reasons}}
+  Note over B: eligible: UI shows "Search live Wikipedia" + privacy note
+  B->>A: POST /api/ask {question, config, source: "wikipedia"} (after the click)
+  A->>A: admission (rate, in flight, daily caps, wiki caps)
+  A-->>B: accepted {source: wikipedia}
+  A->>M: POST /retrieve (top-1 corpus passage, only if the ablation keeps it)
+  A-->>B: web_search {state: searching}
+  A->>X: GET /w/api.php (fixed params, 3 s deadline)
+  X->>WP: HTTPS, fixed User-Agent, no client headers
+  WP-->>X: JSON (search + intro extracts + revision ids)
+  X-->>A: JSON (size-capped)
+  alt timeout, 5xx, 429, breaker open, malformed
+    A-->>B: web_search {state: unavailable, code}, done {outcome: web_unavailable}
+  else zero pages
+    A-->>B: web_search {state: none}, done {outcome: web_no_results}
+  else pages
+    A-->>B: web_search {state: found, n, ms}, web_passages [{ref W1.., title, url, revid}]
+    A->>L: lane G, same prompt builder and schema, web budget 512
+    A-->>B: token..., done {outcome: answered, citations, attribution}
+  end
+```
+
+- Owner: **api**. It already owns prompt building, the sanitizer, the token budget,
+  admission and generation (ADR-001), and the eval reaches it through `/internal/answer`,
+  so one implementation is measured and served. ml-serve stays retrieval-only.
+- The web fetch runs before lane G, like retrieval, so the generation slot is never held
+  while waiting for Wikipedia.
+- New event names (`web_search`, `web_passages`) go through the single JSON SSE writer
+  (XSS-3); unknown events are ignored by old clients.
+- `done.fallback` appears only on free-text corpus asks; dataset questions never get it.
+- Auto mode (only if M7.3 and Hamza approve): pre-generation reasons (`low_relevance`,
+  `low_score`, `recency_cue`) go straight to the web path in the same stream (one
+  generation); post-generation reasons (`abstained`, `no_citations`) would need a second
+  generation and count twice. Not built in M7 unless approved.
+
+### 15.3 Network: why a separate egress proxy
+
+| Option | Pros | Cons |
+|---|---|---|
+| A. `api` joins the `egress` network, base URL fixed in code | no new container | `api` holds the db and llm credentials and today has no route to the internet; a compromised `api` could reach any host |
+| **B. `wiki-egress`: nginx reverse proxy on `backend` + `egress`, upstream fixed in a committed config** (proposed) | `api` stays on the internal network; the only reachable outside host is en.wikipedia.org, enforced outside the app; User-Agent and header stripping in one file | one more small container (est. 32 MB limit, 0.25 CPU) and an image to pin and scan |
+| C. Forward proxy with an allowlist (e.g. Squid, GPL-2.0) | standard egress pattern | more config, CONNECT tunnels, heavier than needed for one host |
+
+nginx rules for B (to verify against the pinned nginx at build): unprivileged image pinned
+by digest, read-only rootfs, `cap_drop: ALL`; one `location = /w/api.php`, GET only, and
+`action=query` required, everything else 403; `proxy_pass https://en.wikipedia.org` with
+`proxy_ssl_verify on`, `proxy_ssl_server_name on`, the system CA bundle; `resolver
+127.0.0.11 ipv6=off` (the VPS has no IPv6); `proxy_set_header` for `User-Agent` and
+`Accept-Encoding: gzip`, and every client header cleared (`X-Forwarded-*`, `X-Client-IP`,
+`Cookie`); no redirects followed (`proxy_redirect off`; a 3xx is a failure in `api`);
+`access_log off` and `error_log stderr crit`, because the query string holds the
+question (PRIV-1). No `traefik.*` labels, no ports, no domain.
+
+### 15.4 The Wikipedia request
+
+One GET per fallback ask (parameter names to verify against the live API docs at build):
+`action=query&format=json&formatversion=2&generator=search&gsrsearch=<sanitized
+question>&gsrnamespace=0&gsrlimit=3&prop=extracts|info&exintro=1&explaintext=1&exlimit=3&inprop=url&redirects=1`.
+- `api` builds the query string from constants plus the sanitized question (the EXP-10
+  pattern: no client field reaches the request).
+- Parsing: strict schema; pages ordered by the search index; titles <= 256 characters;
+  extracts plain text, NFKC, then the existing sanitizer (special tokens, header
+  pattern, bidi and zero-width characters); response body read up to 256 KB, then abort.
+- Passages: the first 2 non-empty extracts, each cut at a sentence boundary to at most
+  256 generator tokens and together to the 512-token web budget, counted with
+  `/tokenize` through the existing `fitPassages` (exact, ADR-026, DOS-15).
+- Links shown to the user are built by `api` as
+  `https://en.wikipedia.org/w/index.php?title=<encoded title>&oldid=<revid>`, never taken
+  from the response, so a link can only point to the fixed host.
+- The first query version is the raw sanitized question. If M7.3 measures a low "gold
+  answer in an extract" rate, the next candidate is a fixed keyword query (question words
+  removed), measured the same way.
+
+### 15.5 Budget and timeouts
+
+| Item | Value | Basis |
+|---|---|---|
+| Web passage budget | 512 generator tokens, max 2 extracts | k_gen 5 prompts measured p50 642 prompt tokens, TTFT p50 8.4 s (dev, VPS limits); a 512 web budget gives a prompt of about that size (est.) |
+| Corpus top-1 in a fallback prompt | only if the M7.3 ablation keeps it, and only within the same 512 | adds up to 256 tokens otherwise (est. +3 s at 78 tok/s) |
+| api to wiki-egress | connect 0.5 s, whole response 3 s | target; measured in M7.2 (dev) and M7.6 (VPS) |
+| nginx to Wikipedia | connect 2 s, read 3 s | inside the api deadline |
+| Retries | none | one search per ask; the user can retry |
+| Whole ask | 120 s, unchanged | |
+| Lane G | unchanged (1 slot, queue 3, 45 s) | the web fetch is outside it |
+
+VPS rule (M7.6): if fallback TTFT p50 on the VPS exceeds 15 s (ADR-028 target), lower the
+web budget to one extract and re-measure.
+
+### 15.6 Caps, cache, breaker, failure modes
+- Serial requests to Wikipedia (one in flight, global), as Wikimedia's API etiquette asks;
+  a waiting fallback gives up after 2 s with `web_busy`.
+- Caps in memory (ADR-018): per-minute global, per-IP daily and global daily fallback
+  caps, values from M7.0 and Hamza; a fallback ask also counts against the existing
+  generation caps (per-IP 20/day, global 500/day) when it reaches the slot.
+- Cache: in-memory LRU in `api`, key sha256(normalized question + query version), value
+  = parsed extracts and revision ids, max 200 entries, TTL 6 h (choices, not
+  measurements). Not Valkey (one api instance, ADR-018), not Postgres (it would persist
+  topic data from free-text questions, against "question text is not stored").
+- Breaker (same small class as the llm one): open 60 s after 3 consecutive failures
+  (connect error, timeout, 5xx, malformed body); a 429 or 503 with Retry-After opens it
+  for that long, at most 10 min. Breaker state never affects corpus asks.
+- Wikipedia down: corpus asks are unchanged; the offer still shows; the fallback ends
+  with `web_unavailable` within about 3 s and costs no generation.
+
+### 15.7 Record and replay (eval and CI)
+- `WIKI_MODE=live|record|replay|off`. `record` and `replay` only start with
+  `INTERNAL_ROUTES_ENABLED=true` (eval compose); prod refuses them at startup.
+- Cassette key = sha256 of the canonical request (path + sorted parameters + query
+  version). Value = status, body, recording date. Files in
+  `eval/cassettes/wiki/<set>/` with an `ATTRIBUTION.md` (CC BY-SA 4.0, Wikipedia
+  contributors, recording date). Questions in cassettes are eval questions, never
+  visitors'.
+- Replay miss = error `cassette_miss`, never a live call. CI uses replay and a fake wiki
+  server only.
+- Stored fallback runs record the cassette set sha256, query version, trigger rule
+  version and web budget next to the existing EXP-11 fields.
+
+### 15.8 Privacy and attribution
+- What leaves the server: the sanitized question text, to the Wikimedia Foundation,
+  from the VPS IP. The visitor's IP and headers are not forwarded. In offer mode only
+  after the click. README and the UI note say so.
+- Logs: `api` logs `wiki_search {status, ms, n_pages, cache_hit}` only; never titles,
+  extracts or the question (PRIV-4 extended). `request_timing` gets `wiki_ms` and
+  `outcome`, no text.
+- Attribution under every web passage: title, revision permalink, "Wikipedia
+  contributors", "CC BY-SA 4.0" with a license link, and "excerpt, shortened" (the text is
+  cut). The answer block says "generated from live Wikipedia excerpts".
+
+### 15.9 Verify list for M7 (record results in `lessons.md`)
+- W1: Wikimedia User-Agent policy and any rate limits for anonymous API clients, as of
+  the build date.
+- W2: the parameters in 15.4 (TextExtracts with `generator=search`, `exlimit`, ordering
+  field, `lastrevid` in `prop=info`).
+- W3: nginx behavior in 15.3 at the pinned version (TLS verification with a variable
+  upstream, `ipv6=off`, what `error_log crit` can print).

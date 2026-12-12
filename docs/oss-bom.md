@@ -157,6 +157,15 @@ Attribution text (UI footer, fixture folder, any data dump): "Questions and para
 from HotpotQA (Yang et al., 2018), licensed CC BY-SA 4.0; paragraph text from Wikipedia,
 CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
 
+## Planned for M7 (ADR-045; not built, verify every row at implementation)
+
+| Component | Use | License | Pin | Source |
+|---|---|---|---|---|
+| nginx (unprivileged image) | `wiki-egress` reverse proxy, fixed upstream en.wikipedia.org | BSD-2-Clause (nginx); image Dockerfiles Apache-2.0 | image digest to pin at implementation | https://nginx.org, https://github.com/nginxinc/docker-nginx-unprivileged |
+| MediaWiki Action API, en.wikipedia.org | live search and intro extracts for the fallback; no key, no account | service (MediaWiki software GPL-2.0-or-later); content CC BY-SA 4.0 | n/a; Wikimedia User-Agent and rate-limit policy to verify at build | https://www.mediawiki.org/wiki/API:Main_page |
+| Wikipedia text in recorded cassettes (`eval/cassettes/wiki/`) | replayable eval and CI | CC BY-SA 4.0, attribution file next to the cassettes | recording date and revision ids in each file | https://en.wikipedia.org |
+| Wikidata facts (only if Hamza picks this source for `ooc-recent`) | post-2017 question set, queried once on the dev machine | CC0 1.0 | query text, date and QIDs committed with the set | https://query.wikidata.org |
+
 ## CI, quality and security tooling
 
 | Tool | License | Version | Source |

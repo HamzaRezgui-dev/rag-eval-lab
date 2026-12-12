@@ -1230,3 +1230,75 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   but fewer off-topic asks may be stopped: re-measure on `full` in M5.
 - Revisit when: the served corpus, the embedder or the k default changes, or hybrid
   becomes a recommended live config (then option 3).
+
+## ADR-045: Live Wikipedia fallback through the MediaWiki Action API, offered by a measured trigger
+- Date: 2026-12-12
+- Status: Proposed (architect; M7 in plan.md, design delta in system-design.md section 15).
+  Needs the threat model update (M7.0) and Hamza's answers to plan.md section 17, M7 questions.
+- Context: the corpus is HotpotQA's frozen 2017 Wikipedia paragraphs. Free-text questions
+  about anything newer, or outside those paragraphs, get a wrong or empty answer. We
+  cannot detect "the model or the corpus does not know"; we can only measure retrieval and
+  answer signals. These signals are weak on their own: the dense top-1 cosine of the
+  off-topic ask "Who won the football match last night?" was 0.745, above the gen200
+  p25 (0.717) and close to its p50 (0.752) (`relevance-gate.json`), and the model answered
+  "Manchester United". Any extra web text costs prompt time: 78 tok/s prompt and
+  10.8 tok/s generation on the dev machine with VPS limits; TTFT p50 4.7 s at k_gen 3 and
+  8.4 s at k_gen 5 (642 prompt tokens p50), against the ADR-028 VPS target p50 <= 15 s.
+- Options considered:
+  1. **MediaWiki Action API of en.wikipedia.org** (`/w/api.php`, one `generator=search`
+     query returning the intro extracts of the top pages; no key, no account; content
+     CC BY-SA 4.0). Pros: free and keyless, the same source the corpus came from, so
+     answers stay comparable; one fixed host, so no SSRF surface; revision ids give stable
+     permalinks for citations and attribution. Cons: the visitor's question leaves the
+     server (to the Wikimedia Foundation); anyone can edit Wikipedia, so text is untrusted
+     (indirect prompt injection, vandalism); Wikipedia's search ranks raw questions
+     poorly in some cases (measured in M7.3, not assumed); a new runtime dependency on a
+     third party (optional: the stack must work without it).
+  2. **Self-hosted SearXNG** (AGPL-3.0) as a meta search engine. Pros: open source, many
+     sources. Cons: it scrapes Google, Bing and others, whose terms forbid automated
+     queries; from a datacenter IP it gets CAPTCHAs and blocks, so it is unreliable and
+     not clearly allowed; one more container on a box with no spare RAM. Stretch only, if
+     ever, and limited to engines with an official free API (e.g. Wikipedia itself).
+  3. **Brave Search API, Tavily, SerpAPI, Bing or Google APIs.** Rejected outright: paid
+     tiers or an account, key or card required. Not allowed (CLAUDE.md, `oss-only`).
+  4. **A local copy of all of English Wikipedia** (dump plus local index). Pros: no
+     egress, no privacy issue, deterministic. Cons: the compressed articles dump is tens
+     of GB and an embedded index far larger (est.), against 63 GB free disk and ~5.5 GB
+     RAM for the whole stack, with a re-import for every refresh; it also stays frozen,
+     which defeats the purpose.
+  5. **Do nothing**: keep "no confident answer". Pros: zero risk. Cons: no answer for
+     post-2017 questions; loses a corrective-RAG result worth showing.
+- Decision: Option 1, with these rules:
+  - Trigger: an explainable rule over signals the live path already has (dense top-1
+    score vs a threshold, a committed recency-cue list, the model's "not in the passages"
+    abstention, empty citations after validation). HHEM is not used live (ADR-043). Every
+    threshold is fitted on a calibration split and reported on a held-out split
+    (plan.md M7.3); none is chosen by hand.
+  - Mode: **offer** (default proposal): the trigger only shows a "Search live Wikipedia"
+    button with a privacy note; the question goes to Wikipedia after that click. **auto**
+    (search without a click) only if the M7.3 results meet the false-trigger target and
+    Hamza approves it. Free-text asks only; dataset questions never fall back.
+  - The fallback ask is a new `/api/ask` with `source: "wikipedia"`: it counts as a
+    generation (per-IP 20/day, global 500/day) plus its own caps. Passage budget for web
+    text 512 generator tokens (at most 2 extracts of at most 256 tokens), counted with
+    the existing `/tokenize` budget code, so a fallback prompt is about the size of a
+    measured k_gen 5 prompt.
+  - Egress through a dedicated, fixed-config proxy container (`wiki-egress`, nginx);
+    `api` stays on the internal `backend` network (system-design 15.3).
+  - Eval and CI use recorded responses (cassettes) only; a cassette miss is an error,
+    never a live call.
+- Why: it is the only option that is free, keyless, allowed by the source's terms and
+  small enough for the VPS. The opt-in click keeps the privacy story simple (nothing
+  leaves the server without the visitor's action) and makes a wrong trigger cheap (an
+  unneeded button, not a wasted generation or a changed answer).
+- Consequences: `api` gets a `WikiSource` interface (live, record, replay) and a breaker;
+  a 32 MB (est.) proxy container joins the stack; the UI must show CC BY-SA attribution and
+  a "live Wikipedia, not the evaluated corpus" label; the README gets a privacy note; the
+  threat model gets an M7 section before any code. Live answers drift as Wikipedia
+  changes, so the stored eval describes the cassettes' recording date, not today.
+  `WIKI_FALLBACK=off` is the default, so `docker compose up` still works with no
+  internet (oss-only rule).
+- Revisit when: the M7.3 calibration shows the trigger cannot meet the false-trigger
+  target (then offer the button only after "not in the passages" or below the gate), or
+  Wikimedia's API policy for anonymous clients changes (to verify at build: current
+  User-Agent and rate-limit rules).

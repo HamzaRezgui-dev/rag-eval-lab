@@ -68,6 +68,11 @@
 4. After M4: M5 deploy (Hamza adds the 2 GB swapfile first, deploys himself on Coolify;
    re-measure the relevance gate on the served `full` corpus, ADR-044), M6 multi-hop fix,
    then harden (security audit, sre) and the writer step.
+5. After M6: **M7 live Wikipedia fallback** (approved by Hamza as a milestone; designed
+   2026-12-12, not started): `docs/plan.md` section 13 M7 (sub-steps M7.0 to M7.6),
+   ADR-045 (Proposed), `docs/system-design.md` section 15. First step is the security
+   agent's threat model update (M7.0) and Hamza's answers to plan.md section 17 "M7
+   questions".
 
 ## Decisions made (by Hamza in conversation)
 - Variant A (HotpotQA), project folder `projects/rag-eval-lab/` (2026-12-05).

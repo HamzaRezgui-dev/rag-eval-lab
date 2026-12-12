@@ -617,6 +617,134 @@ Acceptance criteria:
   and case study, including the negative result if neither helps.
 Tests: unit tests for query rewriting, regression gate extended to the new config.
 
+### M7: Live Wikipedia fallback when the corpus lacks the answer (security first; data-engineer; backend-dev; devops; frontend-dev; e2e-tester; sre; Hamza deploys)
+Starts after M5 (deployed and measured on the VPS) and M6. Decision record: ADR-045
+(Proposed); design delta: `system-design.md` section 15. Corrective-RAG pattern: when
+measured signals say the corpus probably lacks the answer, the visitor can send the
+question to the MediaWiki Action API of en.wikipedia.org (no key, CC BY-SA 4.0) and get
+an answer cited to live, permalinked Wikipedia revisions. Free-text asks only; dataset
+questions never fall back. Default mode **offer** (a button after the corpus answer);
+**auto** only if M7.3 earns it and Hamza approves. Nothing below is measured yet; every
+threshold comes from M7.3, not from this plan.
+
+Trigger signals (all available on the live path today, no extra model call):
+- `low_relevance`: free-text top-1 below the existing gate (dense 0.61, ADR-044);
+- `low_score`: dense top-1 below a fitted `T_pre` (at or above 0.61);
+- `recency_cue`: a year >= 2018 or a word from a committed list ("today", "yesterday",
+  "last night", "current", "currently", "latest", "now", "this week", "this year");
+- `abstained`: the answer is "not in the passages" (measured 0.020 of gen200 at k_gen 3);
+- `no_citations`: `citations` empty after validation.
+Candidates measured and kept only if they help on the calibration split: the top-1 minus
+top-2 dense score gap, and an fts top-1 threshold. HHEM is not a live signal (ADR-043).
+
+- **M7.0 Threat model update and Hamza's answers (security; before any code).**
+  Add a threat-model section "M7 additions" and extend section 13's checklist with:
+  the new egress path and its fixed host (SSRF), indirect prompt injection through edited
+  Wikipedia text, vandalism shown under the site's name, the question leaving the server
+  (third-party disclosure, logs in the egress proxy), Wikipedia slowness or 429s holding
+  asks, CC BY-SA attribution, the proxy image supply chain, and the record/replay mode
+  that must never run in production. Hamza answers section 17 "M7" questions.
+  Acceptance: the section and its "Proven by" column exist; open M7 questions answered
+  or defaulted in writing.
+- **M7.1 Datasets and baseline signals, no Wikipedia calls (data-engineer).**
+  Three committed question sets, each built by a script from pinned inputs, never typed
+  in by an agent:
+  - `gen200` ("corpus has it", calibration) and `gen200b` (a seeded 200 of the other
+    1,800 dev2000 questions; "corpus has it", held out);
+  - `ooc-masked` ("corpus lacks it", simulated): a seeded 200 from the 5,405 HotpotQA
+    validation questions outside dev2000 whose two gold titles are both absent from the
+    dev2000 corpus (checked by script; overlap count reported), split 100 calibration /
+    100 held out. Real dataset-style questions with gold answers, evaluated against the
+    dev2000 corpus that does not contain their support;
+  - `ooc-recent` ("corpus lacks it", real post-2017): source per Hamza's answer (default
+    proposal: template questions from Wikidata facts dated 2018-01-01 or later, CC0,
+    queried once on the dev machine, each row with QID, revision, query date and gold
+    answer plus aliases; Hamza reviews a printed sample and may drop rows but not edit
+    answers). Target about 100, all held out;
+  - plus the existing 40 off-topic asks (`eval/samples/offtopic.txt`).
+  Run retrieval (all sets) and a first-pass generation without fallback (`gen200b`,
+  `ooc-masked`, `ooc-recent`, off-topic; gen200's stored run `64c592e0` is reused) through
+  `/internal/answer`. Report per set: score distributions, abstention and empty-citation
+  rates, EM/F1 without fallback.
+  Acceptance: `eval/reports/dev2000/m7/signals.md` and JSON; the sets' build scripts
+  rerun to identical files; no network call other than the one-time Wikidata query.
+- **M7.2 Egress proxy, Wikipedia client and the fallback flow, internal only
+  (backend-dev; devops for compose and CI).**
+  `wiki-egress` (nginx, pinned digest) on `backend` + `egress`, fixed upstream
+  `https://en.wikipedia.org`, only `GET /w/api.php`, fixed User-Agent (project name,
+  version, public repo URL; no personal data), no forwarded client headers, access log
+  off. `api` stays on `backend` only. In `api`: `WikiSource` with `live`, `record`,
+  `replay` modes (`WIKI_MODE`; `record`/`replay` refused unless `INTERNAL_ROUTES_ENABLED`);
+  one fixed query (system-design 15.4); strict response parsing, size cap, timeouts,
+  breaker, global serial queue and caps, in-memory LRU; sanitizer (PI-5, PI-7, XSS-4) on
+  every extract; passage budget 512 via `fitPassages`; `source: "wikipedia"` accepted on
+  `/internal/answer` only. `WIKI_FALLBACK=off` by default.
+  Acceptance: compose check (api networks == [backend]; wiki-egress config byte-equal to
+  the committed file); e2e with a fake wiki server for found / no results / 429 / slow /
+  oversized / malformed / injected text; marker test with zero hits in all container logs
+  including wiki-egress; one manual live call on the dev machine shows the User-Agent
+  and timing (recorded in `lessons.md`).
+- **M7.3 Cassettes, fallback eval and trigger calibration (data-engineer).**
+  Record Wikipedia responses once per set through `docker-compose.eval.yml` with
+  `WIKI_MODE=record` (dev machine, dated, `ATTRIBUTION.md` next to the cassettes in
+  `eval/cassettes/wiki/`), then replay only. Run the fallback on every question of every
+  set (replayed), so each trigger rule can be scored offline without re-running.
+  Fit the rule on the calibration splits (gen200, ooc-masked calibration): maximize
+  recall on "corpus lacks it" subject to the false-trigger target on gen200; then report
+  once on the held-out splits (gen200b, ooc-masked held out, ooc-recent) with Wilson 95 %
+  intervals. Ablation: each signal alone, and with/without the top-1 corpus passage in
+  the fallback prompt.
+  Metrics: trigger rate per set; false trigger on "corpus has it" split two ways (corpus
+  answer was right, EM 1, vs wrong); EM/F1 with vs without fallback on ooc sets and on
+  triggered gen200b questions (paired sign test); "gold answer string in a fetched extract"
+  rate (the web retrieval ceiling); citation share to `W` passages; HHEM against cited
+  passages (offline); prompt tokens, TTFT and extra wall time per fallback; Wikipedia call
+  latency from the recording run (labelled live, dev machine, date).
+  Acceptance: replaying a stored fallback run twice gives identical prompts (sha256) and
+  identical metrics; `eval/reports/dev2000/m7/summary.md` with every number above; ADR-045
+  amended with the fitted rule; the offer/auto recommendation backed by the held-out
+  numbers.
+- **M7.4 Public path (backend-dev).**
+  `done.fallback {eligible, reasons[]}` on free-text corpus asks, from the fitted rule (a
+  spec test reads the committed calibration file, as `relevance-gate.spec.ts` does).
+  `POST /api/ask` with `source: "wikipedia"` (free text only, 422 with `questionId`):
+  same admission, counts as a generation, plus wiki caps (per-IP daily, global daily,
+  per-minute). SSE events as in system-design 15.2. Web proxy allowlist unchanged (same
+  route). OpenAPI updated.
+  Acceptance: e2e with fake wiki + fake llm: offer shown for an abstaining fake answer;
+  fallback ask streams `web_search` then `web_passages`, `token`, `done`; Wikipedia down
+  gives `done {outcome: web_unavailable}` without generation and without opening the llm
+  breaker; caps give 429/503 with Retry-After.
+- **M7.5 UI (frontend-dev; e2e-tester).**
+  "Search live Wikipedia" button only when `fallback.eligible`; the privacy note next to
+  it ("Your question will be sent to Wikipedia, run by the Wikimedia Foundation");
+  "Searching Wikipedia..." state; web passages in their own labelled block ("Live
+  Wikipedia, not the evaluated corpus") with title, revision permalink, "excerpt",
+  "Wikipedia contributors, CC BY-SA 4.0" and license link; citation chips `W1`/`W2` link
+  to the permalinks built by `api`; failure states use fixed texts.
+  Acceptance: Playwright with fake wiki + fake llm: offer, consent, stream, chips and
+  attribution; XSS fixtures inside wiki extracts and titles render literally; axe clean.
+- **M7.6 Deploy and measure on the VPS (devops; sre; security audit; Hamza deploys).**
+  `WIKI_FALLBACK=offer` in prod only after M7.5; README privacy and attribution notes;
+  measure on the VPS: Wikipedia call p50/p95, fallback TTFT and wall time at the 512
+  budget, memory of wiki-egress; re-check the trigger's gen200 false-trigger rate on the
+  served `full` corpus (as ADR-044 requires for the gate).
+  Acceptance: fallback TTFT p50 on the VPS <= 15 s (ADR-028 target), or the web budget
+  is lowered to one extract and re-measured; audit findings at high or critical fixed or
+  accepted in writing; `docs/lessons.md` and the case study updated.
+
+Acceptance criteria (M7 as a whole):
+- A post-2017 free-text question on `rag-eval-lab.hamzabuilds.dev` gets the offer, and
+  after the click a cited answer whose chips open the exact Wikipedia revisions used.
+- gen200 answers are unchanged in offer mode (the corpus path is not modified); the
+  gen200b false-trigger rate is reported with its interval and meets Hamza's target.
+- With Wikipedia unreachable, asks still answer from the corpus and the fallback says
+  "Wikipedia is unavailable" within its timeout.
+- CI never calls Wikipedia: replay or fakes only.
+Tests: unit (query builder, parser, sanitizer on extracts, budget at 512, trigger rule,
+caps and breaker with a fake clock, cassette key canonicalization), e2e with a fake wiki
+server, compose/config tests for wiki-egress, replay-based fallback eval, Playwright.
+
 Stretch S1 (not committed): synthetic question generator calibration and the Kubernetes
 docs adapter, as described in section 2.
 
@@ -657,6 +785,10 @@ subsets by hashed ids; no sleeps (fake llm emits a scripted stream).
 | ShareAlike obligations on data | license issue | attribution in UI, fixtures and dumps; data files under CC BY-SA, code under its own license |
 | Scope creep (stretch, extra configs) | unfinished project | stretch only after M6; one fix in M6 |
 | Postgres FTS is not BM25 | wrong claims | named "Postgres FTS" everywhere; optional bm25s reference run (open question 10) |
+| M7: edited or vandalized Wikipedia text injects instructions or offensive text | one wrong or offensive answer under the site's name | sanitizer, no tools, 200-char schema, labelled "live Wikipedia" block with revision permalinks, offer mode, threat model M7.0 |
+| M7: trigger fires on questions the corpus answers well, or never fires | confusing offers, or a feature that never shows | thresholds fitted on calibration splits and reported on held-out splits (M7.3); offer mode makes a false trigger cost one button |
+| M7: Wikipedia slow, down or rate-limiting the VPS IP | fallback fails | 3 s timeout, breaker, serial requests, cache; the corpus answer is never blocked |
+| M7: eval not reproducible because Wikipedia changes | numbers cannot be rerun | dated cassettes, replay-only in CI, a cassette miss is an error |
 
 ## 16. Recommendation: system-designer pass before building
 
@@ -723,6 +855,28 @@ Hamza approved the build with these defaults (open questions above are resolved 
   dashboard internet-reachable (2FA recommended); GitHub 2FA enabled (2026-12-05);
   Traefik access logs stored on the VPS (retention to check before the README privacy note).
 
+### M7 questions for Hamza (open, 2026-12-12; ADR-045)
+
+1. Mode: **offer** (button plus privacy note, question sent only after the click;
+   proposed) or **auto** (search without a click when the trigger fires, only if M7.3
+   meets the target)?
+2. False-trigger target on the held-out "corpus has it" set (`gen200b`). Note that the
+   model already abstains on 0.020 of gen200 at k_gen 3, so a rule using abstention has
+   at least that rate. Proposal: count only triggers where the corpus answer was right
+   (EM 1) as "false", and choose a target after seeing the M7.1 distributions.
+3. Source of the real post-2017 set (`ooc-recent`): Wikidata template questions (CC0,
+   proposed), questions you write yourself (each with a Wikipedia revision link), or an
+   existing time-sensitive QA dataset (only if its license is open and verified)?
+4. Caps for fallback asks: per-IP per day and global per day (on top of 20 and 500
+   generations). No default is proposed here; the security agent recommends values in
+   M7.0.
+5. Wikipedia language: English only (proposed, matches HotpotQA)?
+6. May the egress proxy (`wiki-egress`, nginx) be added as a new container (est. 32 MB
+   limit), or do you prefer `api` joining the `egress` network directly (system-design
+   15.3 lists the trade-off)?
+7. Offer the fallback also for questions picked from the dataset? Proposed: no, they
+   are in the corpus by construction.
+
 ## 18. Change log
 
 - 2026-12-05, system-designer: added the fixed hardware facts (header, section 10,
@@ -765,3 +919,6 @@ Hamza approved the build with these defaults (open questions above are resolved 
   (cached), embeds the ci corpus and checks dense search end to end with
   `SERVE_SUBSET=ci`; the api integration step seeds runs as `ops` and fails on skipped
   tests; actionlint in the lint job (decisions.md, M3 CI notes).
+- 2026-12-12, architect: M7 added (live Wikipedia fallback, approved by Hamza as a
+  milestone after M5 and M6): section 13 M7 with sub-steps M7.0 to M7.6, section 17 "M7
+  questions", ADR-045 (Proposed), system-design section 15, planned rows in oss-bom.
