@@ -346,7 +346,9 @@ export function AskApp() {
             Retrieved passages
           </h3>
           <p className="hint">
-            The model sees only the passages marked &quot;in prompt&quot;, numbered as it sees them.
+            {state.done && state.done.outcome !== 'answered'
+              ? 'What retrieval found. The model was not run.'
+              : 'The model sees only the passages marked "in prompt", numbered as it sees them.'}{' '}
             Score: {scoreLabel}.
           </p>
           <ol className="results">

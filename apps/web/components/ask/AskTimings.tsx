@@ -76,11 +76,15 @@ export function AskTimings({ timings }: { timings: AskTimingsData }) {
           </div>
         ))}
       </dl>
-      <p className="hint">
-        Prompt and generation figures are llama.cpp&apos;s own timings for this request (prompt
-        tokens exclude the reused prefix). Time to first token is measured by the api, retrieval by
-        ml-serve. CPU only, one generation at a time.
-      </p>
+      {rows.some((r) => r.key !== 'retrieval') ? (
+        <p className="hint">
+          Prompt and generation figures are llama.cpp&apos;s own timings for this request (prompt
+          tokens exclude the reused prefix). Time to first token is measured by the api, retrieval
+          by ml-serve. CPU only, one generation at a time.
+        </p>
+      ) : (
+        <p className="hint">Measured by ml-serve. The model did not run for this question.</p>
+      )}
     </section>
   );
 }

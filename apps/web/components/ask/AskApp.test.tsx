@@ -201,6 +201,8 @@ describe('AskApp: streaming an answer', () => {
     expect(
       [...panel.querySelectorAll('[data-stage]')].map((r) => r.getAttribute('data-stage')),
     ).toEqual(['retrieval']);
+    expect(panel.textContent).toContain('The model did not run for this question.');
+    expect(panel.textContent).not.toContain('llama.cpp');
   });
 
   it('cancel aborts the fetch, says so, and returns focus to the question', async () => {
