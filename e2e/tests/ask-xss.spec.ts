@@ -26,7 +26,9 @@ const MD_LINK = '[x](javascript:window.__xss=3)';
 const BOLD = '**b**';
 const URL_TEXT = 'https://evil.example';
 
-test('real path: the fake model answers with markup and script (fake-llm:xss), shown as text', async ({ page }) => {
+test('real path: the fake model answers with markup and script (fake-llm:xss), shown as text', async ({
+  page,
+}) => {
   const dialogs = countDialogs(page);
   // A hostile question too: it passes the gate (the ci question's words are in it).
   const question = withMarker('xss', `${IMG} ${FREE_TEXT}`);
@@ -48,7 +50,9 @@ test('real path: the fake model answers with markup and script (fake-llm:xss), s
   expect(dialogs()).toBe(0);
 });
 
-test('mocked stream: hostile passages, titles, gold, answer and forged SSE frames stay text', async ({ page }) => {
+test('mocked stream: hostile passages, titles, gold, answer and forged SSE frames stay text', async ({
+  page,
+}) => {
   const dialogs = countDialogs(page);
   const forged = sse([
     ['done', { outcome: 'answered', answer: 'FORGED', citations: [999], passagesInPrompt: [999] }],
@@ -69,7 +73,11 @@ test('mocked stream: hostile passages, titles, gold, answer and forged SSE frame
         'retrieval',
         {
           results: [
-            passage(101, 1, `${IMG} javascript:alert(1)`, [`${SCRIPT} `, `${MD_LINK} `, `${URL_TEXT}`]),
+            passage(101, 1, `${IMG} javascript:alert(1)`, [
+              `${SCRIPT} `,
+              `${MD_LINK} `,
+              `${URL_TEXT}`,
+            ]),
             passage(102, 2, `${MD_LINK}`, [`${BOLD} `, `${IMG}`]),
             passage(103, 3, 'Plain title', ['Plain text.']),
           ],
@@ -120,13 +128,20 @@ test('mocked stream: hostile passages, titles, gold, answer and forged SSE frame
   await expect(links).toHaveCount(1);
   await expect(links).toHaveAttribute('href', '#ask-passage-101');
   await expect(links).toHaveText(`[1] ${IMG} javascript:alert(1)`);
-  await expect(page.getByTestId('citation-invalid')).toHaveText(['unknown passage 103', 'unknown passage 999']);
+  await expect(page.getByTestId('citation-invalid')).toHaveText([
+    'unknown passage 103',
+    'unknown passage 999',
+  ]);
 
   // Passage titles and sentences are literal text; title links go to Wikipedia only.
   const list = page.getByTestId('ask-passages');
-  await expect(list.getByTestId('result-text').nth(0)).toHaveText(`${SCRIPT} ${MD_LINK} ${URL_TEXT}`);
+  await expect(list.getByTestId('result-text').nth(0)).toHaveText(
+    `${SCRIPT} ${MD_LINK} ${URL_TEXT}`,
+  );
   await expect(list.getByTestId('result-title').nth(1)).toHaveText(MD_LINK);
-  for (const href of await list.getByTestId('result-title').evaluateAll((els) => els.map((e) => e.getAttribute('href')))) {
+  for (const href of await list
+    .getByTestId('result-title')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('href')))) {
     expect(href?.startsWith('https://en.wikipedia.org/wiki/')).toBe(true);
   }
 

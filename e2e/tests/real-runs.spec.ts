@@ -33,12 +33,15 @@ test.beforeAll(async ({ request }) => {
 
 const select = (page: Page, label: string) =>
   page.getByRole('checkbox', { name: `Select ${label} for comparison` });
-const rowOf = (page: Page, label: string) => page.getByTestId('run-row').filter({ has: select(page, label) });
+const rowOf = (page: Page, label: string) =>
+  page.getByTestId('run-row').filter({ has: select(page, label) });
 
 test('the Eval lab table shows every stored run with its metrics by type', async ({ page }) => {
   await page.goto(`/eval?subset=${SUBSET}`);
   await expect(page.getByTestId('run-row')).toHaveCount(runs.length);
-  await expect(page.getByRole('table')).toContainText(`on ${SUBSET}, sorted by overall both-hit@10`);
+  await expect(page.getByRole('table')).toContainText(
+    `on ${SUBSET}, sorted by overall both-hit@10`,
+  );
   for (const [run, label] of [
     [dense, 'dense:bge (exact)'],
     [fts, 'fts (full-text)'],
@@ -60,7 +63,9 @@ test('the Eval lab table shows every stored run with its metrics by type', async
   // Another metric re-sorts and updates the URL.
   await page.getByRole('combobox', { name: /^Metric/ }).selectOption('mrr');
   await expect(page).toHaveURL(new RegExp(`/eval\\?subset=${SUBSET}&metric=mrr$`));
-  await expect(rowOf(page, 'fts (full-text)').getByRole('cell').nth(1)).toContainText(fmt(fts.metrics.overall.mrr));
+  await expect(rowOf(page, 'fts (full-text)').getByRole('cell').nth(1)).toContainText(
+    fmt(fts.metrics.overall.mrr),
+  );
 });
 
 test('compare two runs: select dense and fts, read the deltas by type, swap', async ({ page }) => {
@@ -92,13 +97,22 @@ test('compare two runs: select dense and fts, read the deltas by type, swap', as
   const a = fts.metrics.overall['both_hit@10'];
   const b = dense.metrics.overall['both_hit@10'];
   await expect(
-    page.getByTestId('compare-overall').getByRole('row', { name: /^both-hit@10 / }).getByRole('cell'),
+    page
+      .getByTestId('compare-overall')
+      .getByRole('row', { name: /^both-hit@10 / })
+      .getByRole('cell'),
   ).toHaveText([fmt(a), fmt(b), fmtDelta(b - a)]);
 });
 
-test('open a missed question (dense, missed one, k 10) in the search page', async ({ page, request }) => {
+test('open a missed question (dense, missed one, k 10) in the search page', async ({
+  page,
+  request,
+}) => {
   const stored = await missedItems(request, dense.id, 'one', 10);
-  expect(stored.total, 'dense must miss one gold paragraph somewhere on this subset').toBeGreaterThan(0);
+  expect(
+    stored.total,
+    'dense must miss one gold paragraph somewhere on this subset',
+  ).toBeGreaterThan(0);
   const item = stored.items[0];
 
   await page.goto(`/eval?subset=${SUBSET}`);
@@ -107,7 +121,9 @@ test('open a missed question (dense, missed one, k 10) in the search page', asyn
   // Landing view: missed one gold paragraph at k 10.
   await expect(page.getByRole('combobox', { name: /^Show/ })).toHaveValue('one');
   await expect(page.getByRole('combobox', { name: /^Cutoff k/ })).toHaveValue('10');
-  await expect(page.getByTestId('results-count')).toContainText(`${stored.total} matching questions`);
+  await expect(page.getByTestId('results-count')).toContainText(
+    `${stored.total} matching questions`,
+  );
   const card = page.getByTestId('question-card').first();
   await expect(card.getByRole('heading', { level: 3 })).toHaveText(item.question);
   await expect(card).toContainText(`${item.nFound} of ${item.gold.length} gold in the top 10`);
@@ -120,7 +136,10 @@ test('open a missed question (dense, missed one, k 10) in the search page', asyn
   await expectSearchMatchesStored(page, item, 10);
 });
 
-test('open a missed question (fts, missed both, k 5) in the search page', async ({ page, request }) => {
+test('open a missed question (fts, missed both, k 5) in the search page', async ({
+  page,
+  request,
+}) => {
   const stored = await missedItems(request, fts.id, 'both', 5);
   expect(stored.total).toBeGreaterThan(0);
   const item = stored.items[0];
@@ -129,12 +148,16 @@ test('open a missed question (fts, missed both, k 5) in the search page', async 
   await page.getByRole('combobox', { name: /^Show/ }).selectOption('both');
   await page.getByRole('combobox', { name: /^Cutoff k/ }).selectOption('5');
   await expect(page).toHaveURL(new RegExp(`/eval/runs/${fts.id}\\?missed=both&k=5$`));
-  await expect(page.getByTestId('results-count')).toContainText(`${stored.total} matching questions`);
+  await expect(page.getByTestId('results-count')).toContainText(
+    `${stored.total} matching questions`,
+  );
   const card = page.getByTestId('question-card').first();
   await expect(card.getByRole('heading', { level: 3 })).toHaveText(item.question);
   await expect(card).toContainText(`0 of ${item.gold.length} gold in the top 5`);
   await expect(card.getByTestId('gold-rank')).toHaveText(
-    item.gold.map((g) => (g.rank === null ? 'not in the top 100' : `rank ${g.rank}, outside the top 5`)),
+    item.gold.map((g) =>
+      g.rank === null ? 'not in the top 100' : `rank ${g.rank}, outside the top 5`,
+    ),
   );
 
   await card.getByRole('link', { name: 'Open this question in the search page' }).click();
@@ -144,7 +167,10 @@ test('open a missed question (fts, missed both, k 5) in the search page', async 
   await expectSearchMatchesStored(page, item, 5);
 });
 
-test('a missed question opened at k 2 shows the same gold status in the search page', async ({ page, request }) => {
+test('a missed question opened at k 2 shows the same gold status in the search page', async ({
+  page,
+  request,
+}) => {
   const stored = await missedItems(request, dense.id, 'one', 2);
   const item = stored.items.find((i) => i.gold.every((g) => g.rank !== null && g.rank <= 10));
   expect(item, 'a question missed at 2 but found at 10').toBeDefined();
@@ -152,12 +178,17 @@ test('a missed question opened at k 2 shows the same gold status in the search p
   const card = page.getByTestId('question-card').filter({ hasText: item!.question });
   await card.getByRole('link', { name: 'Open this question in the search page' }).click();
   await expect(page.getByTestId('picked')).toContainText(item!.questionId);
-  await expect(page.getByTestId('meta')).toContainText(`gold found: ${item!.nFound}/${item!.gold.length}`, {
-    timeout: 5_000,
-  });
+  await expect(page.getByTestId('meta')).toContainText(
+    `gold found: ${item!.nFound}/${item!.gold.length}`,
+    {
+      timeout: 5_000,
+    },
+  );
 });
 
-test('keyboard only through the Eval lab: select two runs, compare, failures, search', async ({ page }) => {
+test('keyboard only through the Eval lab: select two runs, compare, failures, search', async ({
+  page,
+}) => {
   await page.goto(`/eval?subset=${SUBSET}`);
   await expect(page.getByTestId('run-row')).toHaveCount(runs.length);
 
@@ -195,17 +226,18 @@ test.describe('390 px wide (phone)', () => {
     await page.goto(`/eval/runs/${dense.id}`);
     await expect(page.getByTestId('question-card').first()).toBeVisible();
     // The summary table is wider than the phone; its region scrolls and is focusable.
-    await expect(page.getByRole('region', { name: /Gold paragraphs found in the top 10/ })).toHaveAttribute(
-      'tabindex',
-      '0',
-    );
+    await expect(
+      page.getByRole('region', { name: /Gold paragraphs found in the top 10/ }),
+    ).toHaveAttribute('tabindex', '0');
     await expectNoPageOverflow(page);
   });
 
   test('the Eval lab table scrolls inside its region, not the page', async ({ page }) => {
     await page.goto(`/eval?subset=${SUBSET}`);
     await expect(page.getByTestId('run-row')).toHaveCount(runs.length);
-    await expect(page.getByRole('region', { name: /Latest complete run per config/ })).toHaveAttribute('tabindex', '0');
+    await expect(
+      page.getByRole('region', { name: /Latest complete run per config/ }),
+    ).toHaveAttribute('tabindex', '0');
     await expectNoPageOverflow(page);
   });
 });

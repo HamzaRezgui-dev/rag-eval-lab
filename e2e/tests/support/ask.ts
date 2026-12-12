@@ -57,7 +57,11 @@ export async function waitAskIdle(request: APIRequestContext): Promise<void> {
         await res.body(); // read the whole (short) stream so the api finishes the ask
         return res.status();
       },
-      { message: 'api admits a new ask from this client', intervals: [200, 400, 800], timeout: 20_000 },
+      {
+        message: 'api admits a new ask from this client',
+        intervals: [200, 400, 800],
+        timeout: 20_000,
+      },
     )
     .toBe(200);
 }
@@ -94,7 +98,9 @@ export function countDialogs(page: Page): () => number {
 
 /** `window.__xss` is what every payload in these fixtures would set if it ran. */
 export async function expectNoScriptRan(page: Page): Promise<void> {
-  expect(await page.evaluate(() => (window as unknown as { __xss?: unknown }).__xss)).toBeUndefined();
+  expect(
+    await page.evaluate(() => (window as unknown as { __xss?: unknown }).__xss),
+  ).toBeUndefined();
 }
 
 /** No element built from payload markup: no img/script/iframe/svg, no javascript: link. */

@@ -19,7 +19,9 @@ import {
 // answer, citations and timings; free text; the relevance gate; answers the UI must not
 // present as answers (no citations, abstain). Each test is one ask from a fresh page.
 
-test('dataset question: streamed answer, citations focus their passage, timings, gold', async ({ page }) => {
+test('dataset question: streamed answer, citations focus their passage, timings, gold', async ({
+  page,
+}) => {
   await page.goto(`/ask?qid=${QID}`);
   await expect(page.getByRole('region', { name: 'Picked question' })).toContainText(QID);
   await expect(page).toHaveURL(new RegExp(`\\?qid=${QID}$`));
@@ -32,7 +34,10 @@ test('dataset question: streamed answer, citations focus their passage, timings,
 
   // Streamed: the answer grew in several steps, each a prefix of the final answer.
   const seen = await partials();
-  expect(seen.length, `partial answers seen while streaming: ${JSON.stringify(seen)}`).toBeGreaterThan(1);
+  expect(
+    seen.length,
+    `partial answers seen while streaming: ${JSON.stringify(seen)}`,
+  ).toBeGreaterThan(1);
   for (const p of seen) expect(final.startsWith(p), `"${p}" is a prefix of "${final}"`).toBe(true);
   await expect(answerRegion(page)).toHaveAttribute('aria-busy', 'false');
 
@@ -74,7 +79,9 @@ test('dataset question: streamed answer, citations focus their passage, timings,
   await expect(page.getByTestId('ask-gold').locator('strong')).not.toBeEmpty();
 });
 
-test('free text: answered with citations, no gold answer, question never in the URL', async ({ page }) => {
+test('free text: answered with citations, no gold answer, question never in the URL', async ({
+  page,
+}) => {
   await askFreeText(page, FREE_TEXT);
   await expectAnswered(page);
   await expect(answerRegion(page).getByTestId('answer-text')).not.toBeEmpty();
@@ -87,7 +94,9 @@ test('free text: answered with citations, no gold answer, question never in the 
   await expect(questionBox(page)).toBeEditable();
 });
 
-test('relevance gate: an off-topic (injection) ask gets "No confident answer" and the model is not run', async ({ page }) => {
+test('relevance gate: an off-topic (injection) ask gets "No confident answer" and the model is not run', async ({
+  page,
+}) => {
   await askFreeText(page, OFF_TOPIC);
   await expect(statusRegion(page)).toHaveText('No confident answer for this question.');
   const answer = answerRegion(page);
@@ -97,7 +106,9 @@ test('relevance gate: an off-topic (injection) ask gets "No confident answer" an
   await expect(page.getByTestId('citations')).toHaveCount(0);
 
   // What retrieval found is still shown, but nothing went into a prompt.
-  await expect(page.getByTestId('ask-passages')).toContainText('What retrieval found. The model was not run.');
+  await expect(page.getByTestId('ask-passages')).toContainText(
+    'What retrieval found. The model was not run.',
+  );
   await expect(passages(page)).toHaveCount(3);
   await expect(page.getByTestId('in-prompt')).toHaveCount(0);
   // Only the retrieval timing exists; no model stage is shown as 0.
@@ -108,7 +119,9 @@ test('relevance gate: an off-topic (injection) ask gets "No confident answer" an
   await expect(askButton(page)).toBeEnabled();
 });
 
-test('an answer without citations is "Not supported", its text only behind a disclosure', async ({ page }) => {
+test('an answer without citations is "Not supported", its text only behind a disclosure', async ({
+  page,
+}) => {
   await askFreeText(page, withMarker('unsupported'));
   await expect(statusRegion(page)).toContainText('Answer ready.');
   await expect(statusRegion(page)).toContainText('Not supported by the shown passages.');
@@ -129,7 +142,9 @@ test('an answer without citations is "Not supported", its text only behind a dis
   await expect(text).toHaveText(firstTitle);
 });
 
-test('the model abstains ("not in the passages"): shown as no answer, no text to reveal', async ({ page }) => {
+test('the model abstains ("not in the passages"): shown as no answer, no text to reveal', async ({
+  page,
+}) => {
   await askFreeText(page, withMarker('abstain'));
   await expect(statusRegion(page)).toContainText('Not supported by the shown passages.');
   const box = answerRegion(page).getByTestId('answer-unsupported');

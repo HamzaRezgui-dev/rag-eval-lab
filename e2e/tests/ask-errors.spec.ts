@@ -36,7 +36,9 @@ async function expectProblem(page: Page, code: string, title: string) {
   await expect(answerRegion(page).getByTestId('answer-text')).toHaveCount(0);
 }
 
-test('invalid model output: fixed error text, nothing of the output shown, Retry asks again', async ({ page }) => {
+test('invalid model output: fixed error text, nothing of the output shown, Retry asks again', async ({
+  page,
+}) => {
   await askFreeText(page, withMarker('invalid'));
   await expectProblem(page, 'invalid_output', 'The model gave an invalid answer');
   // The fake's raw output is "The answer is probably Paris."
@@ -47,18 +49,26 @@ test('invalid model output: fixed error text, nothing of the output shown, Retry
   // Retry re-sends the same ask (same marker, same outcome): the notice comes back.
   const retried = page.waitForRequest((r) => r.url().endsWith('/api/ask') && r.method() === 'POST');
   await problemAlert(page).getByRole('button', { name: 'Retry' }).click();
-  expect((await retried).postDataJSON()).toMatchObject({ question: withMarker('invalid'), config: 'dense', k: 3 });
+  expect((await retried).postDataJSON()).toMatchObject({
+    question: withMarker('invalid'),
+    config: 'dense',
+    k: 3,
+  });
   await expectProblem(page, 'invalid_output', 'The model gave an invalid answer');
 });
 
-test('truncated output (length limit): "cut off", the partial text is not shown', async ({ page }) => {
+test('truncated output (length limit): "cut off", the partial text is not shown', async ({
+  page,
+}) => {
   await askFreeText(page, withMarker('truncated'));
   await expectProblem(page, 'truncated', 'The answer was cut off');
   await expect(page.getByText('a very long')).toHaveCount(0);
   await expect(problemAlert(page).getByRole('button', { name: 'Retry' })).toBeVisible();
 });
 
-test('upstream generator error mid-stream: "unavailable" with Retry, streamed text dropped', async ({ page }) => {
+test('upstream generator error mid-stream: "unavailable" with Retry, streamed text dropped', async ({
+  page,
+}) => {
   await askFreeText(page, withMarker('error'));
   await expectProblem(page, 'generator_unavailable', 'The answer generator is unavailable');
   await expect(problemAlert(page)).toContainText('The local model is not responding right now.');
@@ -68,7 +78,10 @@ test('upstream generator error mid-stream: "unavailable" with Retry, streamed te
   await expect(page.getByTestId('citations')).toHaveCount(0);
 });
 
-test('slow prompt phase: Cancel (keyboard) stops the ask, focus returns to the question, the next ask works', async ({ page, request }) => {
+test('slow prompt phase: Cancel (keyboard) stops the ask, focus returns to the question, the next ask works', async ({
+  page,
+  request,
+}) => {
   await askFreeText(page, withMarker('slow'));
   // The Ask button is disabled while the ask runs, so focus moves to Cancel.
   await expect(cancelButton(page)).toBeFocused();
@@ -98,7 +111,11 @@ test('slow prompt phase: Cancel (keyboard) stops the ask, focus returns to the q
   await expect(answerRegion(page).getByTestId('answer-text')).not.toBeEmpty();
 });
 
-test('a second ask while one runs (another tab): 429 ask_in_progress, Retry works once the first ends', async ({ page, context, request }) => {
+test('a second ask while one runs (another tab): 429 ask_in_progress, Retry works once the first ends', async ({
+  page,
+  context,
+  request,
+}) => {
   await askFreeText(page, withMarker('slow'));
   await expect(page.getByTestId('answer-wait')).toBeVisible();
 
@@ -128,7 +145,10 @@ test.describe('refusals before the stream (mocked: the CI stack cannot turn Ask 
       route.fulfill({
         status: 503,
         contentType: 'application/json',
-        body: JSON.stringify({ code: 'generator_unavailable', message: 'SERVER MESSAGE NOT FOR THE UI' }),
+        body: JSON.stringify({
+          code: 'generator_unavailable',
+          message: 'SERVER MESSAGE NOT FOR THE UI',
+        }),
       }),
     );
     await askFreeText(page, FREE_TEXT);
@@ -139,7 +159,9 @@ test.describe('refusals before the stream (mocked: the CI stack cannot turn Ask 
     await expect(askButton(page)).toBeEnabled();
   });
 
-  test('breaker open (503 with Retry-After): "unavailable", the wait in seconds, Retry', async ({ page }) => {
+  test('breaker open (503 with Retry-After): "unavailable", the wait in seconds, Retry', async ({
+    page,
+  }) => {
     await page.route('**/api/ask', (route) =>
       route.fulfill({
         status: 503,

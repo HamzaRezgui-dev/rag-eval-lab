@@ -19,7 +19,9 @@ import {
 // (WCAG 2.x A/AA, any violation fails, as in a11y.spec.ts) in the idle, answered, gated,
 // "not supported" and error states, and a 390 px phone width.
 
-test('keyboard only: type, ask, focus lands on the answer, a citation moves focus to its passage', async ({ page }) => {
+test('keyboard only: type, ask, focus lands on the answer, a citation moves focus to its passage', async ({
+  page,
+}) => {
   await page.goto('/ask');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
@@ -62,7 +64,9 @@ test('axe: Ask idle, then with a picked dataset question', async ({ page }, test
   await expectNoAxeViolations(page, testInfo, 'ask-picked');
 });
 
-test('axe: answered (streaming done) with citations, timings, gold and a highlighted passage', async ({ page }, testInfo) => {
+test('axe: answered (streaming done) with citations, timings, gold and a highlighted passage', async ({
+  page,
+}, testInfo) => {
   await page.goto(`/ask?qid=${QID}`);
   await expect(askButton(page)).toBeEnabled();
   await askButton(page).click();
@@ -73,7 +77,9 @@ test('axe: answered (streaming done) with citations, timings, gold and a highlig
   await expectNoAxeViolations(page, testInfo, 'ask-answered');
 });
 
-test('axe: "No confident answer" and "Not supported" (disclosure open)', async ({ page }, testInfo) => {
+test('axe: "No confident answer" and "Not supported" (disclosure open)', async ({
+  page,
+}, testInfo) => {
   await askFreeText(page, OFF_TOPIC);
   await expect(statusRegion(page)).toHaveText('No confident answer for this question.');
   await expectNoAxeViolations(page, testInfo, 'ask-low-relevance');
@@ -85,7 +91,9 @@ test('axe: "No confident answer" and "Not supported" (disclosure open)', async (
   await expectNoAxeViolations(page, testInfo, 'ask-unsupported');
 });
 
-test('axe: error state (invalid model output, focused alert with Retry)', async ({ page }, testInfo) => {
+test('axe: error state (invalid model output, focused alert with Retry)', async ({
+  page,
+}, testInfo) => {
   await askFreeText(page, withMarker('invalid'));
   await expect(problemAlert(page)).toBeFocused();
   await expect(problemAlert(page).getByRole('button', { name: 'Retry' })).toBeVisible();
@@ -95,11 +103,15 @@ test('axe: error state (invalid model output, focused alert with Retry)', async 
 test.describe('390 px wide (phone)', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('an answered ask fits the width; controls, citations and passages stay usable', async ({ page }) => {
+  test('an answered ask fits the width; controls, citations and passages stay usable', async ({
+    page,
+  }) => {
     await page.goto(`/ask?qid=${QID}`);
     await expect(askButton(page)).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Random HotpotQA question' })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Ask' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Ask' }),
+    ).toBeVisible();
     await expectNoPageOverflow(page);
 
     await askButton(page).click();

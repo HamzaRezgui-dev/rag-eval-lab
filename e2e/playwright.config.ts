@@ -62,6 +62,13 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: fault
-    ? [{ name: `fault-${fault}`, testMatch: /faults\.spec\.ts/, grep: new RegExp(`@${fault}\\b`), use: chrome }]
+    ? [
+        {
+          name: `fault-${fault}`,
+          testMatch: /faults\.spec\.ts/,
+          grep: new RegExp(`@${fault}\\b`),
+          use: chrome,
+        },
+      ]
     : normal,
 });

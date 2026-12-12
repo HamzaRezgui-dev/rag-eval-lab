@@ -1,5 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type APIRequestContext, type Locator, type Page, type TestInfo } from '@playwright/test';
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from '@playwright/test';
 
 /** Known ci-fixture question (comparison): gold "Jean-Pierre Jeunet" and "Delmer Daves".
  * Measured on the ci fixture at k 10: dense finds both (ranks 1, 2), hybrid both (1, 4),
@@ -39,9 +45,12 @@ export async function expectNoAxeViolations(page: Page, testInfo: TestInfo, name
   const lines = results.violations.map(
     (v) =>
       `${v.id} (${v.impact}): ${v.help}\n` +
-      v.nodes.map((n) => `  ${n.target.join(' ')}: ${n.failureSummary?.replace(/\n/g, ' ')}`).join('\n'),
+      v.nodes
+        .map((n) => `  ${n.target.join(' ')}: ${n.failureSummary?.replace(/\n/g, ' ')}`)
+        .join('\n'),
   );
-  if (lines.length) await testInfo.attach(`axe-${name}`, { body: lines.join('\n\n'), contentType: 'text/plain' });
+  if (lines.length)
+    await testInfo.attach(`axe-${name}`, { body: lines.join('\n\n'), contentType: 'text/plain' });
   expect(lines, `axe violations on ${name}`).toEqual([]);
 }
 
@@ -84,7 +93,9 @@ export async function missedItems(
   missed: 'one' | 'both',
   k: number,
 ): Promise<{ total: number; items: ResultItem[] }> {
-  const res = await request.get(`/api/runs/${runId}/results?missed=${missed}&k=${k}&page=1&pageSize=10`);
+  const res = await request.get(
+    `/api/runs/${runId}/results?missed=${missed}&k=${k}&page=1&pageSize=10`,
+  );
   expect(res.status()).toBe(200);
   return (await res.json()) as { total: number; items: ResultItem[] };
 }
@@ -102,13 +113,16 @@ export function fmtDelta(v: number): string {
 export async function expectSearchMatchesStored(page: Page, item: ResultItem, k: number) {
   const found = item.gold.filter((g) => g.rank !== null && g.rank <= k);
   const missing = item.gold.filter((g) => g.rank === null || g.rank > k);
-  await expect(page.getByTestId('meta')).toContainText(`gold found: ${found.length}/${item.gold.length}`);
+  await expect(page.getByTestId('meta')).toContainText(
+    `gold found: ${found.length}/${item.gold.length}`,
+  );
   const goldResults = page.locator('[data-testid="result"][data-gold="true"]');
   await expect(goldResults.getByTestId('result-title')).toHaveText(
     found.sort((a, b) => a.rank! - b.rank!).map((g) => g.title ?? ''),
   );
   if (missing.length) {
-    for (const g of missing) await expect(page.getByTestId('missing-gold')).toContainText(g.title ?? '');
+    for (const g of missing)
+      await expect(page.getByTestId('missing-gold')).toContainText(g.title ?? '');
   } else {
     await expect(page.getByTestId('missing-gold')).toHaveCount(0);
   }

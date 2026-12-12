@@ -27,7 +27,10 @@ test('capture search, Eval lab, compare and failure explorer', async ({ page, re
   const { items } = await missedItems(request, dense.id, 'one', 10);
   await page.goto(`/eval/runs/${dense.id}`);
   await expect(page.getByTestId('question-card').first()).toContainText(items[0].question);
-  await page.getByTestId('question-card').first().screenshot({ path: `${DIR}/failure-card.png` });
+  await page
+    .getByTestId('question-card')
+    .first()
+    .screenshot({ path: `${DIR}/failure-card.png` });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/?qid=${QID}`);

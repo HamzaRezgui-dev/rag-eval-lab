@@ -22,7 +22,9 @@ function parseSse(text: string): SseEvent[] {
     });
 }
 
-test('an ask streams through web -> api -> fake llm: events in order, valid citations', async ({ request }) => {
+test('an ask streams through web -> api -> fake llm: events in order, valid citations', async ({
+  request,
+}) => {
   const q = await request.get(`/api/questions/${QID}`);
   expect(q.status()).toBe(200);
   const { text } = (await q.json()) as { text: string };

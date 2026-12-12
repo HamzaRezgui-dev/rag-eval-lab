@@ -49,7 +49,9 @@ test('hostile passage content renders as text, never as HTML', async ({ page }) 
   await expect(page.getByTestId('result-title')).toContainText(PAYLOAD_IMG);
   // No element was created from the payload, nothing executed.
   await expect(result.locator('img, script, a[href^="javascript"]')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+  expect(
+    await page.evaluate(() => (window as unknown as { __xss?: number }).__xss),
+  ).toBeUndefined();
   expect(dialogs).toBe(0);
   // The title link is built from a fixed prefix plus the encoded title.
   const href = await page.getByTestId('result-title').getAttribute('href');

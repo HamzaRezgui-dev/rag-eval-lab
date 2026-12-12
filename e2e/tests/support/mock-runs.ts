@@ -8,7 +8,14 @@ export const HYBRID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 export const QID = '5adde3a45542997545bbbdc2';
 const LICENSE = { spdx: 'CC-BY-SA-4.0', attribution: 'HotpotQA (Yang et al., 2018), CC BY-SA 4.0' };
 
-const group = (n: number, v: number) => ({ n, 'both_hit@10': v, 'recall@10': v, 'hit@10': v, mrr: v, 'ndcg@10': v });
+const group = (n: number, v: number) => ({
+  n,
+  'both_hit@10': v,
+  'recall@10': v,
+  'hit@10': v,
+  mrr: v,
+  'ndcg@10': v,
+});
 const run = (id: string, configName: string, retriever: string, v: number) => ({
   id,
   kind: 'retrieval',
@@ -80,7 +87,8 @@ export async function mockRuns(page: Page) {
         summary: [{ type: 'comparison', n: 1, foundAll: 0, missedOne: 1, missedBoth: 0 }],
         license: LICENSE,
       };
-    if (body === undefined) return route.fulfill({ status: 404, json: { code: 'not_found', message: 'Not found.' } });
+    if (body === undefined)
+      return route.fulfill({ status: 404, json: { code: 'not_found', message: 'Not found.' } });
     return route.fulfill({ status: 200, json: body });
   });
 }

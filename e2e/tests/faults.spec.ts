@@ -9,7 +9,10 @@ import { QID } from './support/helpers';
 //              fts still works.
 // Restore the stack afterwards (start ml / rename the index back). Commands: playwright.config.ts.
 
-test('ml down: search says retry, the Retry button keeps the question @ml-down', async ({ page, request }) => {
+test('ml down: search says retry, the Retry button keeps the question @ml-down', async ({
+  page,
+  request,
+}) => {
   const health = await request.get('/api/health');
   expect((await health.json()).deps.ml).toBe('down');
 
@@ -26,12 +29,18 @@ test('ml down: search says retry, the Retry button keeps the question @ml-down',
   await expect(page.getByTestId('result')).toHaveCount(0);
 
   // The Eval lab reads stored runs only: it keeps working without ml.
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Eval lab' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Eval lab' })
+    .click();
   await expect(page.getByTestId('runs-table').or(page.getByTestId('runs-empty'))).toBeVisible();
   await expect(page.getByTestId('error')).toHaveCount(0);
 });
 
-test('no vector index: dense is "not served", no retry; fts still answers @no-index', async ({ page, request }) => {
+test('no vector index: dense is "not served", no retry; fts still answers @no-index', async ({
+  page,
+  request,
+}) => {
   const res = await request.post('/api/search', {
     headers: { 'content-type': 'application/json' },
     data: { question: 'Who directed Alien?', config: 'hybrid' },

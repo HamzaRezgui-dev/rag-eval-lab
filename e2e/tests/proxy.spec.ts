@@ -16,7 +16,9 @@ test('internal and unknown paths are 404, other methods 405', async ({ request }
   }
 });
 
-test('GET outside the allowlist: unknown paths 404, out-of-bounds queries 400', async ({ request }) => {
+test('GET outside the allowlist: unknown paths 404, out-of-bounds queries 400', async ({
+  request,
+}) => {
   const uuid = '00000000-0000-4000-8000-000000000000';
   for (const path of [
     '/api/internal/answer',
@@ -40,7 +42,10 @@ test('GET outside the allowlist: unknown paths 404, out-of-bounds queries 400', 
   ]) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(400);
-    expect(await res.json(), path).toEqual({ code: 'invalid_request', message: 'Request validation failed.' });
+    expect(await res.json(), path).toEqual({
+      code: 'invalid_request',
+      message: 'Request validation failed.',
+    });
   }
 });
 
@@ -50,7 +55,10 @@ test('text/plain is 415 and a foreign Origin is 403, with fixed bodies', async (
     data: body,
   });
   expect(plain.status()).toBe(415);
-  expect(await plain.json()).toEqual({ code: 'unsupported_media_type', message: 'Request refused.' });
+  expect(await plain.json()).toEqual({
+    code: 'unsupported_media_type',
+    message: 'Request refused.',
+  });
 
   const evil = await request.post('/api/search', {
     headers: { ...json, origin: 'https://evil.example' },
