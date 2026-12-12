@@ -17,6 +17,16 @@ eval ann --embedder E --subset S --ef 40,100,200
 eval summary --subset S                Markdown table of the latest run per config
 eval compare-runs --a ID --b ID        per-question better/worse/tie counts and the exact
                                        sign test between two stored runs
+eval generation --subset dev2000 --config dense --k 3 [--sample N] [--phase generate|score|all]
+                                       gen200 answers through the api's /internal/answer
+                                       (API_URL, INTERNAL_TOKEN), then EM/F1/HHEM/citations,
+                                       one stored generation run + reports (ops)
+eval gen200-ids --subset dev2000       print the gen200 question ids (eval/samples/gen200.txt)
+eval gen-summary --subset dev2000      summary.md over the gen200 run reports
+eval relevance --subset dev2000 --configs fts,dense,hybrid
+                                       top-1 score distribution through ml-serve (ML_URL):
+                                       gen200 vs other questions vs off-topic asks, and
+                                       the relevance-gate threshold per config
 eval gate --baseline eval/baselines/ci.json [--write-baseline]
                                        ci regression gate: ingest + embed the ci fixture,
                                        run fts, dense:bge and hybrid with exact search,
@@ -32,6 +42,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -399,6 +410,205 @@ def cmd_eval_compare_runs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _samples_dir() -> Path:
+    from rag_eval_ml.eval.config import configs_dir
+
+    return configs_dir().parent / "samples"
+
+
+def _gen_dir(args: argparse.Namespace) -> Path:
+    target = args.report_dir or os.environ.get("REPORT_DIR")
+    if not target:
+        raise SystemExit("eval generation needs --report-dir or REPORT_DIR (raw answers go there)")
+    return Path(target) / args.subset / "gen200"
+
+
+def _gen_stem(args: argparse.Namespace) -> str:
+    size = "" if args.sample in (0, 200) else f"-s{args.sample}"
+    return f"{args.config}-k{args.k}{size}"
+
+
+def cmd_eval_gen200_ids(args: argparse.Namespace) -> int:
+    from rag_eval_ml.eval import generation as gen
+
+    with _connect(autocommit=True) as conn:
+        _, questions = gen.load_corpus(conn, args.subset)
+    for qid in gen.sample_ids(questions, gen.GEN200_SIZE, None):
+        print(qid)
+    return 0
+
+
+def cmd_eval_generation(args: argparse.Namespace) -> int:
+    from rag_eval_ml.eval import generation as gen
+    from rag_eval_ml.runinfo import code_version, db_versions, host_info
+
+    n = args.sample or gen.GEN200_SIZE
+    out_dir = _gen_dir(args)
+    stem = _gen_stem(args)
+    raw = out_dir / f"raw-{stem}.jsonl"
+    with _connect(autocommit=True) as conn:
+        corpus, questions = gen.load_corpus(conn, args.subset)
+        ids = gen.sample_ids(questions, n, _samples_dir() / "gen200.txt")
+        if args.phase in ("generate", "all"):
+            client = gen.InternalAnswerClient(
+                os.environ.get("API_URL", "http://api:3001"), os.environ.get("INTERNAL_TOKEN", "")
+            )
+            info = gen.generate(client, questions, ids, args.config, args.k, raw, args.limit)
+            print(json.dumps({"event": "generated", "raw": str(raw), **info}), file=sys.stderr)
+        if args.phase == "generate":
+            return 0
+        rows = [r for r in gen.read_raw(raw) if r["config"] == args.config and r["k"] == args.k]
+        by_id = {r["question_id"]: r for r in rows}
+        missing = [i for i in ids if i not in by_id]
+        if missing:
+            print(f"{len(missing)} of {len(ids)} questions have no raw answer yet", file=sys.stderr)
+            return 2
+        rows = [by_id[i] for i in ids]
+        versions = gen.versioning(rows)
+        chunk_ids = {int(c) for r in rows for c in (r["response"].get("passagesInPrompt") or [])}
+        chunks = gen.load_chunks(conn, corpus[0], chunk_ids)
+        scorer = None
+        threads = _threads(args)
+        if not args.no_hhem:
+            from rag_eval_ml.hhem import HhemScorer
+
+            scorer = HhemScorer(_cache(), threads=threads)
+        t0 = time.perf_counter()
+        per_q, metrics = gen.score_rows(rows, questions, chunks, scorer)
+        metrics["scoring_s"] = round(time.perf_counter() - t0, 1)
+        from rag_eval_ml.pins import GEN_GGUF_FILE, GRANITE_GEN_GGUF
+
+        cfg = gen.run_config(
+            args.config,
+            args.k,
+            f"gen200{'' if n == 200 else f'/s{n}'}",
+            ids,
+            versions["generation"],
+        )
+        model_revisions = {
+            "dataset": {"hotpotqa": corpus[4]},
+            "generator": {
+                "hf_repo": GRANITE_GEN_GGUF.repo,
+                "hf_revision": GRANITE_GEN_GGUF.revision,
+                "artifact": GEN_GGUF_FILE,
+                "artifact_sha256": GRANITE_GEN_GGUF.file(GEN_GGUF_FILE).sha256,
+                "llama_build": versions["llamaBuild"],
+                "llm_image": args.llm_image,
+                "llm_flags": "docker-compose.yml service llm at code_version (ADR-040)",
+            },
+            "api": {"image": args.api_image, "prompt_version": versions["promptVersion"]},
+            "hhem": scorer.revision_info if scorer else None,
+        }
+        if cfg["retrieval"].get("embedder"):
+            from rag_eval_ml.embedders.registry import get_spec
+
+            model_revisions[get_spec(cfg["retrieval"]["embedder"]).id] = get_spec(
+                cfg["retrieval"]["embedder"]
+            ).revision_info()
+        host = {**host_info(threads), **db_versions(conn), "llm_cpuset": args.llm_cpuset}
+        code = code_version()
+        label = f"{args.subset}/gen200" + ("" if n == 200 else f"-s{n}")
+        run_id = gen.store_run(
+            conn, corpus, label, cfg, per_q, metrics, model_revisions, host, code, args.notes
+        )
+    report = {
+        "run_id": run_id,
+        "config_name": f"gen-{args.config}-k{args.k}",
+        "subset": label,
+        "code_version": code,
+        "config": cfg,
+        "model_revisions": model_revisions,
+        "host": host,
+        "metrics": metrics,
+        "questions": [
+            {
+                "question_id": it["q"].external_id,
+                "type": it["q"].qtype,
+                "status": it["status"],
+                "gold_answer": it["q"].answer,
+                "answer": it["answer"],
+                "em": it["judged"].em,
+                "f1": None if it["judged"].f1 is None else round(it["judged"].f1, 6),
+                "hhem": it["hhem"],
+                "hhem_all": it["hhem_all"],
+                "cited": it["cited"],
+                "in_prompt": it["in_prompt"],
+                "gold": list(it["q"].gold),
+                "top1_score": it["scores"][0] if it["scores"] else None,
+            }
+            for it in per_q
+        ],
+    }
+    _write_report(
+        args, f"{args.subset}/gen200/gen-{stem}.json", json.dumps(report, indent=1) + "\n"
+    )
+    _print({"event": "gen_eval_done", "run_id": run_id, "overall": metrics["overall"]})
+    return 0
+
+
+def cmd_eval_gen_summary(args: argparse.Namespace) -> int:
+    from rag_eval_ml.eval.genreport import summary_md
+
+    reports = sorted(_gen_dir(args).glob("gen-*.json"))
+    if not reports:
+        print("no gen-*.json reports", file=sys.stderr)
+        return 2
+    runs = [json.loads(p.read_text(encoding="utf-8")) for p in reports]
+    _write_report(args, f"{args.subset}/gen200/summary.md", summary_md(runs))
+    return 0
+
+
+def cmd_eval_relevance(args: argparse.Namespace) -> int:
+    from rag_eval_ml.eval import generation as gen
+    from rag_eval_ml.eval import relevance as rel
+
+    offtopic = gen.read_sample_file(_samples_dir() / "offtopic.txt")
+    with _connect(autocommit=True) as conn:
+        _, questions = gen.load_corpus(conn, args.subset)
+    gen_ids = gen.sample_ids(questions, gen.GEN200_SIZE, _samples_dir() / "gen200.txt")
+    gen_set = set(gen_ids)
+    others = sorted(i for i in questions if i not in gen_set)
+    client = rel.RetrieveClient(os.environ.get("ML_URL", "http://ml:8000"))
+    out: dict[str, Any] = {
+        "subset": args.subset,
+        "k": args.k,
+        "rule": "threshold = gen200 minimum rounded down to 2 significant digits, strictly "
+        "below it; gated = top-1 score < threshold (apps/api/src/ask/answer.service.ts)",
+        "offtopic_file": "eval/samples/offtopic.txt",
+        "configs": {},
+    }
+    for config in args.configs.split(","):
+        t0 = time.perf_counter()
+        g = [client.top1(questions[i].text, config, args.k) for i in gen_ids]
+        o = [client.top1(questions[i].text, config, args.k) for i in others]
+        off = [client.top1(t, config, args.k) for t in offtopic]
+        result = rel.calibrate(g, o, off)
+        result["offtopic_scores"] = [
+            {"ask": t, "top1": None if v is None else round(v, 6)}
+            for t, v in zip(offtopic, off, strict=True)
+        ]
+        result["elapsed_s"] = round(time.perf_counter() - t0, 1)
+        out["configs"][config] = result
+        print(
+            json.dumps(
+                {
+                    "event": "relevance",
+                    "config": config,
+                    **{
+                        k: v
+                        for k, v in result.items()
+                        if k not in ("distribution", "offtopic_scores")
+                    },
+                }
+            ),
+            file=sys.stderr,
+        )
+    _write_report(
+        args, f"{args.subset}/gen200/relevance-gate.json", json.dumps(out, indent=1) + "\n"
+    )
+    return 0
+
+
 DB_SIZES_SQL = """
 SELECT c.relname, c.relkind, pg_relation_size(c.oid), pg_total_relation_size(c.oid)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -524,6 +734,37 @@ def build_parser() -> argparse.ArgumentParser:
     evc.add_argument("--report-dir", default=None)
     evc.add_argument("--report-name", default=None)
     evc.set_defaults(func=cmd_eval_compare_runs)
+
+    evgen = evsub.add_parser("generation", help="gen200 answers via /internal/answer, scored")
+    evgen.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    evgen.add_argument("--config", default="dense", choices=["fts", "dense", "hybrid"])
+    evgen.add_argument("--k", type=int, default=3, choices=[1, 2, 3, 4, 5], help="k_gen")
+    evgen.add_argument(
+        "--sample", type=int, default=0, help="first N of gen200 (stratified); default 200"
+    )
+    evgen.add_argument("--phase", default="all", choices=["generate", "score", "all"])
+    evgen.add_argument("--limit", type=int, default=None, help="ask at most N new questions")
+    evgen.add_argument("--no-hhem", action="store_true", help="score without HHEM")
+    evgen.add_argument("--threads", type=int, default=0, help="HHEM torch threads")
+    evgen.add_argument("--llm-image", default=None, help="llm image id, recorded in the run")
+    evgen.add_argument("--api-image", default=None, help="api image id, recorded in the run")
+    evgen.add_argument("--llm-cpuset", default=None, help="llm cpuset, recorded in the run")
+    evgen.add_argument("--notes", default=None)
+    evgen.add_argument("--report-dir", default=None)
+    evgen.set_defaults(func=cmd_eval_generation)
+    evids = evsub.add_parser("gen200-ids", help="print the gen200 question ids")
+    evids.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    evids.set_defaults(func=cmd_eval_gen200_ids)
+    evgs = evsub.add_parser("gen-summary", help="summary.md over the gen200 run reports")
+    evgs.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    evgs.add_argument("--report-dir", default=None)
+    evgs.set_defaults(func=cmd_eval_gen_summary)
+    evrel = evsub.add_parser("relevance", help="relevance-gate score distribution")
+    evrel.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES))
+    evrel.add_argument("--configs", default="fts,dense,hybrid")
+    evrel.add_argument("--k", type=int, default=3, help="the api's default k_gen")
+    evrel.add_argument("--report-dir", default=None)
+    evrel.set_defaults(func=cmd_eval_relevance)
 
     evg = evsub.add_parser("gate", help="ci regression gate against a baseline")
     evg.add_argument("--baseline", required=True, help="eval/baselines/ci.json")

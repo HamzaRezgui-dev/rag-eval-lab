@@ -84,6 +84,8 @@ COPY --from=fixtures ci /app/data/fixtures/ci
 COPY --from=eval configs /app/eval/configs
 # The ci regression gate's baseline (`ml eval gate --baseline /app/eval/baselines/ci.json`).
 COPY --from=eval baselines /app/eval/baselines
+# gen200 question ids and the off-topic asks (`ml eval generation`, `ml eval relevance`).
+COPY --from=eval samples /app/eval/samples
 COPY tests /app/tests
 COPY scripts /app/scripts
 ENV MODELS_DIR=/cache \
