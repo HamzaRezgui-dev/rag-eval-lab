@@ -9,7 +9,8 @@ import { sanitizeForPrompt } from './sanitize';
  *
  * Passages are added in rank order. A passage body is capped at 256 tokens and cut at a
  * sentence boundary; a passage that does not fit the remaining budget is cut the same
- * way, and filling stops there. A passage whose first sentence does not fit is left out.
+ * way, and filling stops there. A passage whose first sentence does not fit is left out
+ * and filling stops; a passage that is empty after sanitizing is skipped.
  * Finally the whole rendered prompt (chat template included) is counted again and the
  * last passage dropped until it fits: the final number is exact, not an estimate.
  */
@@ -80,15 +81,19 @@ export async function fitPassages(
   let remaining = budget;
   const out: PromptPassage[] = [];
   for (const r of retrieved.slice(0, LIMITS.kMax)) {
+    // A passage with nothing left after sanitizing (only control tokens or invisible
+    // characters) gives the model nothing: skip it and try the next one, instead of
+    // ending the fill there (review N4). It takes no passage number.
+    const body = sanitizeForPrompt(r.text);
+    if (body.length === 0) continue;
     const n = out.length + 1;
     const title = sanitizeForPrompt(r.title);
     const headerTokens = (await count.text(passageHeader(n, title))) + PER_PASSAGE_SLACK;
     const room = remaining - headerTokens;
     if (room <= 0) break;
-    const body = sanitizeForPrompt(r.text);
     const bodyTokens = await count.text(body);
     const limit = Math.min(LIMITS.passageCap, room);
-    if (bodyTokens <= limit && body.length > 0) {
+    if (bodyTokens <= limit) {
       out.push({ n, chunkId: r.chunkId, title, body, truncated: false });
       remaining -= headerTokens + bodyTokens;
       continue;

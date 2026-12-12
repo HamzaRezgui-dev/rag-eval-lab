@@ -71,6 +71,23 @@ describe('token budget (ADR-026, DOS-15)', () => {
     expect(r.passages).toEqual([]);
   });
 
+  it('skips a passage that is empty after sanitizing and keeps filling (review N4)', async () => {
+    const empty = {
+      chunkId: 5,
+      title: 'Only tokens',
+      text: '<|end_of_text|>​<|start_of_role|>',
+      sentences: ['<|end_of_text|>​', '<|start_of_role|>'],
+    };
+    const r = await fitPassages([passage(1, 1, 5), empty, passage(2, 1, 5)], 'Who?', counter());
+    expect(r.passages.map((p) => [p.n, p.chunkId])).toEqual([
+      [1, 1],
+      [2, 2],
+    ]);
+    // first in rank order too: the next passage becomes passage 1
+    const first = await fitPassages([empty, passage(3, 1, 5)], 'Who?', counter());
+    expect(first.passages.map((p) => [p.n, p.chunkId])).toEqual([[1, 3]]);
+  });
+
   it('numbers passages 1..n in prompt order and sanitizes titles and bodies', async () => {
     const p = {
       chunkId: 9,
