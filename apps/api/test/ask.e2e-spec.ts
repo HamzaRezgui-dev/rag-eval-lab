@@ -290,6 +290,34 @@ describe('model output handling', () => {
     expect(llm.completions).toHaveLength(0);
   });
 
+  it('relevance gate (PI-6): free text below the measured threshold -> low_relevance, no llm', async () => {
+    h.setMl('low'); // dense top-1 0.0081, far below the measured dense threshold
+    const r = await ask(h.base, Q);
+    expect(names(r)).toEqual(['accepted', 'retrieval', 'done']);
+    expect(r.events[1].data.results).toHaveLength(3); // the passages are still shown
+    expect(r.events.at(-1)!.data).toMatchObject({ outcome: 'low_relevance', citations: [] });
+    expect(llm.completions).toHaveLength(0);
+  });
+
+  it('relevance gate: a dataset question always generates, whatever its score', async () => {
+    h.setMl('low');
+    const r = await ask(h.base, { question: DATASET_TEXT, config: 'dense', questionId: QID });
+    expect(r.events.at(-1)!.data.outcome).toBe('answered');
+    expect(llm.completions).toHaveLength(1);
+  });
+
+  it('relevance gate: RELEVANCE_GATE=off generates for free text too', async () => {
+    const off = await makeApp(testConfig(llm, { relevanceGate: false }));
+    try {
+      off.setMl('low');
+      const r = await ask(off.base, Q);
+      expect(r.events.at(-1)!.data.outcome).toBe('answered');
+      expect(llm.completions).toHaveLength(1);
+    } finally {
+      await off.app.close();
+    }
+  });
+
   it('ml down -> error retrieval_unavailable, llm untouched', async () => {
     h.setMl('down');
     const r = await ask(h.base, Q);

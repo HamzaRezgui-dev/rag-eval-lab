@@ -48,11 +48,14 @@ export function mlResults(marker = '') {
   };
 }
 
+export type MlMode = 'ok' | 'down' | 'empty' | 'low';
+
 export interface Harness {
   app: NestExpressApplication;
   base: string;
   mlCalls: { body: Record<string, unknown> }[];
-  setMl: (mode: 'ok' | 'down' | 'empty', marker?: string) => void;
+  /** low: the same passages with scores a hundred times smaller (relevance gate). */
+  setMl: (mode: MlMode, marker?: string) => void;
   timingRows: unknown[][];
 }
 
@@ -83,7 +86,7 @@ export async function makeApp(
   opts: { logger?: boolean } = {},
 ): Promise<Harness> {
   const mlCalls: { body: Record<string, unknown> }[] = [];
-  let mode: 'ok' | 'down' | 'empty' = 'ok';
+  let mode: MlMode = 'ok';
   let marker = '';
   const fakeFetch: FetchFn = (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -98,6 +101,7 @@ export async function makeApp(
     }
     const body = mlResults(marker);
     if (mode === 'empty') body.results = [];
+    if (mode === 'low') body.results = body.results.map((r) => ({ ...r, score: r.score / 100 }));
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
   };
   const timingRows: unknown[][] = [];

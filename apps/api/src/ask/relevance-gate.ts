@@ -6,11 +6,18 @@ import type { RetrievalConfig } from '../config';
  * no generation runs: the client gets the passages and `done {outcome: "low_relevance"}`.
  * Dataset questions (questionId) always generate.
  *
- * PLACEHOLDER: no threshold is measured yet, so the gate is OFF for every config (null).
- * The data-engineer sets each value below the minimum top-1 score of the stored gen200
- * retrieval run of that config (so no gen200 question is ever gated), records the run id
- * in `measuredOn`, and adds the unit test that checks it. Scores are per config and not
- * comparable across configs (fts: ts_rank_cd, dense: cosine, hybrid: RRF).
+ * MEASURED (ADR-044, `ml eval relevance`, 2026-12-12): top-1 scores of ml-serve at k 3 for
+ * the 200 gen200 questions asked as free text, on the served dev2000 corpus. Each value is
+ * the gen200 minimum rounded down to two significant digits, strictly below it, so no
+ * gen200 question is gated (relevance-gate.spec.ts checks this against the committed
+ * measurement). Scores are per config and not comparable across configs (fts: ts_rank_cd,
+ * dense: cosine, hybrid: RRF).
+ * - dense 0.61: gen200 min 0.611671 (margin 0.0017); stops 32 of 40 off-topic asks; 8 of
+ *   the 1,800 other dev2000 questions would be gated if typed as free text.
+ * - fts 0.59: gen200 min 0.6 (margin 0.01); stops 10 of 40 (2 more retrieve nothing).
+ * - hybrid null (off): an RRF score depends on ranks only (top-1 between 1/61 and 2/61), so
+ *   the threshold below the gen200 minimum (0.016) stops none of the 40 off-topic asks.
+ * Re-measure when the served corpus changes (production serves `full`).
  * Switch off at runtime with RELEVANCE_GATE=off.
  */
 export const RELEVANCE_GATE: {
@@ -18,9 +25,9 @@ export const RELEVANCE_GATE: {
   measuredOn: string | null;
   minTop1Score: Partial<Record<RetrievalConfig, number | null>>;
 } = {
-  status: 'placeholder',
-  measuredOn: null,
-  minTop1Score: { fts: null, dense: null, hybrid: null },
+  status: 'measured',
+  measuredOn: 'eval/reports/dev2000/gen200/relevance-gate.json (dev2000, k 3, 2026-12-12)',
+  minTop1Score: { fts: 0.59, dense: 0.61, hybrid: null },
 };
 
 /** The threshold that applies, or null when the gate is off for this ask. */
