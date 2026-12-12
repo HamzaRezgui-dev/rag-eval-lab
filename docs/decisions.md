@@ -1051,3 +1051,86 @@ All four recommendations accepted. The implementer of each item writes the ADR.
    confident answer" without generating. HotpotQA dataset questions always generate.
 4. **Per-IP daily cap: 20 generations** per IP key per UTC day, on top of the global
    500/day (counting rules as in DOS-13).
+
+## ADR-040: llm is a thin image: llama-server copied out of the pinned upstream image
+- Date: 2026-12-10 (written 2026-12-12)
+- Status: Accepted (M4, backend-dev)
+- Context: SC-12 asks for the llama.cpp server image pinned by digest, non-root, with a
+  read-only rootfs. The upstream `ghcr.io/ggml-org/llama.cpp:server-b13119` image (digest
+  `sha256:e8da32ac...dd41`, build 13119, commit `d2640767`) runs as root and ships curl,
+  ffmpeg and several hundred Ubuntu packages: 1.24 GB as listed by `docker images`. Its
+  `curl`/`ffmpeg` findings would need `.trivyignore` entries with an "unreachable"
+  argument.
+- Options considered:
+  1. Upstream image as is, with `user: 65534`, `read_only` and Trivy ignores. Pros: no
+     Dockerfile. Cons: 1.24 GB pulled on the VPS; an ignore list to keep honest; root
+     by default if compose is ever changed.
+  2. Thin image: `FROM` the upstream image by digest only to copy `llama-server`, its
+     shared libraries and every `libggml-cpu-*` variant, onto `ubuntu:26.04` by digest
+     (the release the binaries were built for) plus `libgomp1` and `libssl3t64`.
+     `USER 65534:65534`, a bash `/dev/tcp` health check (no curl), and an entrypoint that
+     refuses to start without a 32+ character `LLAMA_API_KEY` or with any `LLAMA_ARG_*`
+     variable (EXP-9, CFG-6). Pros: 293 MB as listed by `docker images`; nothing compiled
+     here, so the binary is upstream's build byte for byte. Cons: a Dockerfile that must
+     follow upstream's library names at every re-pin.
+  3. Build llama.cpp from source. Pros: full control. Cons: long CI builds, and the
+     binary is no longer the published one.
+- Decision: Option 2 (`apps/llm/Dockerfile`, `apps/llm/entrypoint.sh`).
+- Build-specific flags, checked with `llama-server --help` of b13119 on 2026-12-12:
+  this build has no `--no-mmap`; `--load-mode none` is its spelling ("auto: mmap
+  unless...", "none: no special loading mode"), so the committed command uses it.
+  `--cache-ram` still defaults to 8192 MiB, `--sse-ping-interval` to 30 s, `--slots` and
+  the web UI to enabled: the command sets `--cache-ram 0`, `--no-slots`, `--no-webui`.
+- Why: smallest image that still runs exactly the published binary.
+- Consequences: `.github/scripts/check-compose-llm.mjs` (CI and `make lint`) pins every
+  `FROM` to a digest, the build to >= b8146 and the compose command flag by flag. At a
+  re-pin: re-read the advisories (SC-12), re-check `--help`, re-run the golden prompt
+  check (SC-15).
+- Revisit when: upstream publishes a non-root, minimal server image.
+
+## ADR-041: /internal/answer skips the daily caps and the per-client rule, not lane G
+- Date: 2026-12-10 (written 2026-12-12)
+- Status: Accepted (M4, backend-dev). Deviates from the wording of threat model EXP-11
+  ("it skips only the per-IP throttler and the SSE writer"); the security audit should
+  confirm.
+- Context: the generation eval runs gen200 at k_gen 3 and 5, i.e. 400 generations per
+  model, through `/internal/answer`. With the daily caps applied, ml-cli would hit the
+  per-client cap (20) at question 21 and could use most of the global 500/day budget.
+- Options considered:
+  1. Apply every cap. Pros: matches EXP-11 literally. Cons: the eval cannot run at all.
+  2. A separate "eval" cap. Pros: bounded. Cons: one more knob for a route that does not
+     exist in production.
+  3. Skip the daily caps and the per-client in-flight rule for `/internal/answer` only;
+     keep everything that protects llm: the same admission (config, token cap, breaker,
+     lane G capacity), the same AnswerService, prompt builder, budget, schema and llm
+     client. Pros: the eval measures exactly the demo's pipeline, and still never sends
+     llm a second concurrent generation. Cons: on a deployment with the route enabled,
+     a holder of the internal token can fill lane G.
+- Decision: Option 3. The route stays absent unless `INTERNAL_ROUTES_ENABLED=true` (404
+  otherwise) and needs a 32+ character `INTERNAL_TOKEN`, compared in constant time
+  (EXP-7). Production never sets the flag; web never proxies `/internal/*`.
+- Consequences: e2e tests: absent by default; 401 with a wrong token; an internal call
+  waits behind a public ask (the fake llm never sees two concurrent generations); both
+  controllers hold the same AnswerService instance.
+- Revisit when: the internal route is ever needed on a public deployment.
+
+## ADR-042: Ask admission limits as built (per-IP 20/day, llm oom_score_adj 0, relevance gate)
+- Date: 2026-12-12
+- Status: Accepted (M4, backend-dev); implements Hamza's answers 2, 3 and 4 of 2026-12-10
+- Decision, as implemented in `apps/api/src/ask/` and `docker-compose.yml`:
+  - Daily caps in memory (ADR-018): `ASK_DAILY_PER_CLIENT` 20 per client key and
+    `ASK_DAILY_GLOBAL` 500 per UTC day. Only asks that reach the generation slot count;
+    a per-client refusal is 429 `daily_limit`, the global one 503
+    `daily_budget_reached`, both with Retry-After to UTC midnight. At most 100,000 keys
+    per day are remembered; beyond that new keys share one bucket (bounded memory).
+  - Per-IP rate limit 4 asks/min (`ASK_LIMIT_PER_MIN`, counted for every request,
+    aborted ones included, DOS-17) and one ask in flight per client (429
+    `ask_in_progress`).
+  - `oom_score_adj: 0` on llm (db keeps -500).
+  - Relevance gate for free-text asks: the mechanism is built (`relevance-gate.ts`,
+    `RELEVANCE_GATE=off` switches it off), but every threshold is `null` until the
+    data-engineer measures it on the stored gen200 retrieval run, so it does not gate
+    anything yet. The outcome when it does is `done {outcome: "low_relevance"}` with the
+    passages and no generation.
+- Not built yet (DOS-13 (4)): when the global budget is reached, dataset questions should
+  show their stored gen200 answer. That needs the stored gen run (data-engineer step).
