@@ -89,7 +89,7 @@ export class InternalController {
     }
     const { release, ...input } = admitted;
     if (ctrl.signal.aborted) {
-      input.ticket.release();
+      input.ticket?.release();
       release();
       this.logger.log(askLogLine(requestId, null, 'internal', dto, input.k, null, 'aborted'));
       return;
@@ -110,7 +110,7 @@ export class InternalController {
       );
     } finally {
       clearTimeout(deadline);
-      input.ticket.release();
+      input.ticket?.release();
       release();
     }
     this.logger.log(

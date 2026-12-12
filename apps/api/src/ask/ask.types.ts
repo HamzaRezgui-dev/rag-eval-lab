@@ -63,11 +63,23 @@ export const ASK_TIMING_KEYS: (keyof AskTimings)[] = [
   'genTokS',
 ];
 
-export type AskOutcome = 'answered' | 'low_relevance' | 'no_passages';
+export type AskOutcome = 'answered' | 'stored' | 'low_relevance' | 'no_passages';
+
+/** Where a stored answer comes from (outcome `stored`): a committed generation run. */
+export interface StoredInfo {
+  runId: string;
+  configName: string;
+  subset: string;
+  generator: string;
+  llamaBuild: string;
+}
 
 export interface DoneEvent {
-  /** answered: the model ran. low_relevance: free text below the relevance gate, no
-   * generation. no_passages: nothing retrieved (or nothing fitted), no generation. */
+  /** answered: the model ran. stored: the daily generation budget is used up, and this
+   * dataset question shows the answer the same model gave it in a stored eval run, from
+   * the same passages (no generation now). low_relevance: free text below the relevance
+   * gate, no generation. no_passages: nothing retrieved (or nothing fitted), no
+   * generation. */
   outcome: AskOutcome;
   /** Plain text. "not in the passages" with no citations = the model found no support. */
   answer: string;
@@ -79,6 +91,8 @@ export interface DoneEvent {
   gold?: { answer: string };
   timings: AskTimings;
   promptVersion: string;
+  /** outcome stored only. */
+  stored?: StoredInfo;
 }
 
 export const ASK_ERROR_CODES = [

@@ -24,6 +24,7 @@ import { CLOCK, systemClock } from './ask/clock';
 import { InternalController, InternalGuard } from './ask/internal.controller';
 import { LLM_FETCH, LlmClient } from './ask/llm.client';
 import { RequestTimingRepository } from './ask/request-timing.repository';
+import { StoredAnswers } from './ask/stored-answers';
 
 @Module({
   imports: [
@@ -57,6 +58,8 @@ import { RequestTimingRepository } from './ask/request-timing.repository';
     { provide: CLOCK, useValue: systemClock },
     LlmClient,
     AskState,
+    // Committed stored answers (DOS-13 (4), ADR-048); read once at startup.
+    { provide: StoredAnswers, useFactory: () => StoredAnswers.fromFile() },
     AnswerService,
     AskAdmission,
     InternalGuard,

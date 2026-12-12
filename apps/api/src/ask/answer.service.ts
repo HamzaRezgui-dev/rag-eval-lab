@@ -15,6 +15,8 @@ import {
 } from './ask.types';
 import { type Counter, fitPassages } from './budget';
 import { AskState } from './ask.state';
+import { secondsToUtcMidnight } from './clock';
+import { StoredAnswers } from './stored-answers';
 import { LlmClient, LlmError, type LlamaTimings } from './llm.client';
 import { AnswerStream, mapCitations, parseOutput } from './output';
 import { PROMPT_VERSION, buildLlamaRequest } from './prompt';
@@ -34,8 +36,12 @@ export interface AnswerInput {
   /** Daily-cap key; null for /internal/answer (dev stack only, see ADR-041). */
   capKey: string | null;
   requestId: string;
-  /** The admission ticket (lane G), released by run() after llm's stream has ended. */
-  ticket: Ticket;
+  /** The admission ticket (lane G), released by run() after llm's stream has ended.
+   * null for a stored-only ask, which never generates. */
+  ticket: Ticket | null;
+  /** The daily budget is used up and this dataset question has a stored answer for
+   * this config and k (DOS-13 (4)): retrieve, then show it or refuse; never generate. */
+  storedOnly?: boolean;
 }
 
 /** Events the SSE route forwards; /internal/answer ignores them. */
@@ -103,6 +109,7 @@ export class AnswerService {
     private readonly ml: MlClient,
     private readonly llm: LlmClient,
     private readonly state: AskState,
+    private readonly stored: StoredAnswers,
   ) {}
 
   /** Exact token counter backed by llama-server (/tokenize, /apply-template). */
@@ -163,6 +170,27 @@ export class AnswerService {
       if (input.goldAnswer !== undefined) done.gold = { answer: input.goldAnswer };
       return done;
     };
+    /** The stored answer for this ask if its passages are the ones just retrieved. */
+    const storedAnswer = (results: SearchResponse['results']): AnswerResult | null => {
+      const m = this.stored.match(input.questionId, input.config, input.k, results);
+      if (!m) return null;
+      log.nPassages = m.passagesInPrompt.length;
+      log.nCitations = m.citations.length;
+      log.answerChars = [...m.answer].length;
+      const { runId, configName, subset, generator, llamaBuild } = m.source;
+      return {
+        kind: 'done',
+        done: finish('stored', {
+          answer: m.answer,
+          citations: m.citations,
+          passagesInPrompt: m.passagesInPrompt,
+          promptVersion: m.source.promptVersion,
+          stored: { runId, configName, subset, generator, llamaBuild },
+        }),
+        build: llamaBuild,
+        log,
+      };
+    };
 
     let streamStarted = false;
     try {
@@ -187,6 +215,14 @@ export class AnswerService {
       });
       if (retrieved.results.length === 0) {
         return { kind: 'done', done: finish('no_passages'), build: '', log };
+      }
+      if (input.storedOnly) {
+        // Budget used up (DOS-13 (4)): no generation. A stored answer only next to the
+        // passages it was generated from; otherwise the refusal it would have had.
+        return (
+          storedAnswer(retrieved.results) ??
+          fail('daily_budget_reached', secondsToUtcMidnight(this.state.clock.now()))
+        );
       }
 
       // 2. Relevance gate, free text only (PI-6). Placeholder thresholds: off.
@@ -221,6 +257,7 @@ export class AnswerService {
       // 4. Lane G: wait for the single slot (FIFO, 45 s max), with queue positions.
       const queuedAt = this.state.clock.now();
       try {
+        if (input.ticket === null) throw new Error('an ask that generates needs a lane ticket');
         await input.ticket.acquire(signal, (position, etaS) => sink.queued(position, etaS));
       } catch (err) {
         if (err instanceof QueueTimeout) {
@@ -239,7 +276,11 @@ export class AnswerService {
       if (!gate.ok) return fail('generator_unavailable', gate.retryAfterS);
       if (input.capKey !== null) {
         const cap = this.state.caps.take(input.capKey);
-        if (!cap.ok) return fail(cap.code, cap.retryAfterS);
+        if (!cap.ok) {
+          // The budget ran out while this ask waited: a stored answer if there is one.
+          const s = cap.code === 'daily_budget_reached' ? storedAnswer(retrieved.results) : null;
+          return s ?? fail(cap.code, cap.retryAfterS);
+        }
         if (cap.exhausted) {
           // Once per UTC day, with hashed keys only (CFG-5, DOS-13 (6)).
           this.logger.warn({
@@ -334,7 +375,7 @@ export class AnswerService {
       // abort mid-stream, wait for requests_processing 0 (bounded), so the next ask never
       // queues inside llama-server (DOS-3, DOS-17).
       if (streamStarted) await this.drain();
-      input.ticket.release();
+      input.ticket?.release();
     }
   }
 

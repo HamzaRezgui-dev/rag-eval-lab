@@ -24,8 +24,10 @@ export const ASK_SSE_DESCRIPTION = [
   '(AskQueuedEvent, while waiting for the single generation slot) -> generating',
   '(AskGeneratingEvent) -> token* (AskTokenEvent) -> done (AskDoneEvent) | error',
   '(AskErrorEvent). done/error is always last; the server then closes the stream.',
-  'An ask without generation (outcome low_relevance or no_passages) goes from retrieval',
-  'straight to done. Render answer and deltas as plain text only.',
+  'An ask without generation (outcome stored, low_relevance or no_passages) goes from',
+  'retrieval straight to done. Once the daily generation budget is used up, a dataset',
+  'question of the stored eval run asked with its config and k gets outcome stored',
+  'instead of 503 daily_budget_reached. Render answer and deltas as plain text only.',
 ].join('\n');
 
 export class AskAcceptedEvent {
@@ -126,11 +128,31 @@ export class AskGold {
   answer: string;
 }
 
+export class AskStoredInfo {
+  @ApiProperty({ description: 'eval_run id of the stored generation run.' })
+  runId: string;
+
+  @ApiProperty({ example: 'gen-dense-k3' })
+  configName: string;
+
+  @ApiProperty({ example: 'dev2000/gen200' })
+  subset: string;
+
+  @ApiProperty({ description: 'Generator model (Hugging Face repo / GGUF file).' })
+  generator: string;
+
+  @ApiProperty({ description: 'llama.cpp build that generated the stored answer.' })
+  llamaBuild: string;
+}
+
 export class AskDoneEvent {
   @ApiProperty({
-    enum: ['answered', 'low_relevance', 'no_passages'],
+    enum: ['answered', 'stored', 'low_relevance', 'no_passages'],
     description:
-      'answered: the model ran. low_relevance: free text under the relevance gate, no ' +
+      'answered: the model ran. stored: the daily generation budget is used up; this ' +
+      'dataset question shows the answer the same model gave it in a stored eval run ' +
+      '(see `stored`), from the same passages, which retrieval returned again now; ' +
+      'nothing was generated. low_relevance: free text under the relevance gate, no ' +
       'generation ("no confident answer"). no_passages: nothing to answer from.',
   })
   outcome: AskOutcome;
@@ -138,7 +160,7 @@ export class AskDoneEvent {
   @ApiProperty({
     description:
       'Plain text. "not in the passages" with citations [] means the model found no ' +
-      'support. Empty unless outcome is answered.',
+      'support. Empty unless outcome is answered or stored.',
   })
   answer: string;
 
@@ -159,6 +181,9 @@ export class AskDoneEvent {
 
   @ApiProperty({ description: 'Hash of the prompt template and decoding settings.' })
   promptVersion: string;
+
+  @ApiPropertyOptional({ type: AskStoredInfo, description: 'outcome stored only.' })
+  stored?: AskStoredInfo;
 }
 
 export class AskErrorEvent {

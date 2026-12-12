@@ -17,6 +17,7 @@ import {
   sleep,
   testClock,
   testConfig,
+  testStoredAnswers,
   until,
 } from './ask-helpers';
 
@@ -657,6 +658,128 @@ describe('daily caps (DOS-13)', () => {
       expect(r.status).toBe(503);
       expect(r.json?.code).toBe('daily_budget_reached');
     } finally {
+      await own.app.close();
+    }
+  });
+});
+
+describe('stored answers once the daily budget is used up (DOS-13 (4), ADR-048)', () => {
+  const DQ = { question: DATASET_TEXT, questionId: QID, config: 'dense' };
+  let own: Harness;
+
+  beforeEach(async () => {
+    own = await makeApp(testConfig(llm, { dailyPerClient: 20, dailyGlobal: 1 }), {
+      stored: testStoredAnswers(),
+    });
+    // use up the one generation of the day
+    expect(names(await ask(own.base, Q)).at(-1)).toBe('done');
+    llm.reset();
+  });
+  afterEach(() => own.app.close());
+
+  it('a dataset question of the stored run: retrieval, then the stored answer; no llm call', async () => {
+    const rows = own.timingRows.length;
+    const r = await ask(own.base, DQ);
+    expect(r.status).toBe(200);
+    expect(names(r)).toEqual(['accepted', 'retrieval', 'done']);
+    expect(r.events.at(-1)?.data).toEqual({
+      outcome: 'stored',
+      answer: 'No, both were American',
+      citations: [31, 70], // stored passage numbers [2, 1] -> this retrieval's chunk ids
+      passagesInPrompt: [70, 31, 12],
+      gold: { answer: 'yes' },
+      timings: {
+        retrievalMs: 17.5,
+        queueMs: null,
+        ttftMs: null,
+        promptTokens: null,
+        promptMs: null,
+        promptTokS: null,
+        genTokens: null,
+        genMs: null,
+        genTokS: null,
+      },
+      promptVersion: '0123456789abcdef',
+      stored: {
+        runId: '00000000-0000-4000-8000-000000000001',
+        configName: 'gen-dense-k3',
+        subset: 'ci/test',
+        generator: 'test/model.gguf',
+        llamaBuild: 'b0-stored',
+      },
+    });
+    expect(llm.completions).toHaveLength(0);
+    expect(llm.tokenized).toHaveLength(0); // not even the question's token count
+    await until(() => own.timingRows.length === rows + 1);
+    expect(own.timingRows.at(-1)?.[1]).toContain('stored');
+  });
+
+  it('free text still gets 503 daily_budget_reached before the stream', async () => {
+    const r = await ask(own.base, Q);
+    expect(r.status).toBe(503);
+    expect(r.json?.code).toBe('daily_budget_reached');
+    expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('another k than the stored run: 503 daily_budget_reached', async () => {
+    const r = await ask(own.base, { ...DQ, k: 2 });
+    expect(r.status).toBe(503);
+    expect(r.json?.code).toBe('daily_budget_reached');
+  });
+
+  it('PI-8 still applies: the dataset id with another text is refused', async () => {
+    const r = await ask(own.base, { ...DQ, question: 'Something else?' });
+    expect(r.status).toBe(422);
+    expect(r.json?.code).toBe('question_mismatch');
+  });
+
+  it('retrieval returned other passages than the stored prompt: error daily_budget_reached', async () => {
+    own.setMl('ok', ' (changed)'); // the first title differs: its content key does not match
+    const r = await ask(own.base, DQ);
+    expect(names(r)).toEqual(['accepted', 'retrieval', 'error']);
+    expect(r.events.at(-1)?.data).toMatchObject({
+      code: 'daily_budget_reached',
+      retryAfterS: expect.any(Number),
+    });
+    expect(llm.completions).toHaveLength(0);
+  });
+
+  it('the per-client cap is unchanged: 429 daily_limit even for a stored question', async () => {
+    const capped = await makeApp(testConfig(llm, { dailyPerClient: 1, dailyGlobal: 100 }), {
+      stored: testStoredAnswers(),
+    });
+    try {
+      const ip = freshIp();
+      expect(names(await ask(capped.base, Q, { ip })).at(-1)).toBe('done');
+      const r = await ask(capped.base, DQ, { ip });
+      expect(r.status).toBe(429);
+      expect(r.json?.code).toBe('daily_limit');
+    } finally {
+      await capped.app.close();
+    }
+  });
+});
+
+describe('stored answer when the budget runs out while an ask waits for the slot', () => {
+  it('two dataset asks admitted with one unit left: one generates, the other is stored', async () => {
+    const own = await makeApp(testConfig(llm, { dailyPerClient: 20, dailyGlobal: 1 }), {
+      stored: testStoredAnswers(),
+    });
+    const DQ = { question: DATASET_TEXT, questionId: QID, config: 'dense' };
+    const tokenize = deferred();
+    try {
+      // Both pass the cap check, then wait in admission's token count; released together,
+      // both reach lane G, and only the first to get the slot can take the last unit.
+      llm.reset({ holdTokenize: tokenize.promise });
+      const a = ask(own.base, DQ);
+      const b = ask(own.base, DQ);
+      await until(() => llm.tokenized.length === 2);
+      tokenize.resolve();
+      const outcomes = (await Promise.all([a, b])).map((r) => r.events.at(-1)?.data.outcome);
+      expect(outcomes.sort()).toEqual(['answered', 'stored']);
+      expect(llm.completions).toHaveLength(1);
+    } finally {
+      tokenize.resolve();
       await own.app.close();
     }
   });

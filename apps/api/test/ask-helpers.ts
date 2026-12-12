@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { AppModule } from '../src/app.module';
 import { CLOCK, type Clock, systemClock } from '../src/ask/clock';
+import { StoredAnswers, passageKey } from '../src/ask/stored-answers';
 import { APP_CONFIG, type AppConfig, loadConfig } from '../src/config';
 import { configureApp } from '../src/configure-app';
 import { PG_POOL } from '../src/db/db.module';
@@ -107,9 +108,32 @@ export function testClock(): TestClock {
   };
 }
 
+/** Stored answers for QID made from the passages the fake ml returns (in that order),
+ * so a stored-only ask on the default ml mode matches; `cited` are passage numbers. */
+export function testStoredAnswers(cited = [2, 1]): StoredAnswers {
+  const inPrompt = mlResults().results.map((r) => passageKey(r.title, r.text));
+  return new StoredAnswers({
+    schema: 1,
+    source: {
+      runId: '00000000-0000-4000-8000-000000000001',
+      configName: 'gen-dense-k3',
+      subset: 'ci/test',
+      config: 'dense',
+      k: 3,
+      promptVersion: '0123456789abcdef',
+      codeVersion: 'test',
+      llamaBuild: 'b0-stored',
+      generator: 'test/model.gguf',
+      report: 'test',
+    },
+    passageKey: 'sha256 hex of title + U+0000 + text',
+    answers: { [QID]: { answer: 'No, both were American', inPrompt, cited } },
+  });
+}
+
 export async function makeApp(
   config: AppConfig,
-  opts: { logger?: boolean; clock?: Clock } = {},
+  opts: { logger?: boolean; clock?: Clock; stored?: StoredAnswers } = {},
 ): Promise<Harness> {
   const mlCalls: { body: Record<string, unknown> }[] = [];
   let mode: MlMode = 'ok';
@@ -157,6 +181,8 @@ export async function makeApp(
     .useValue(fakeRepo)
     .overrideProvider(CLOCK)
     .useValue(opts.clock ?? systemClock)
+    .overrideProvider(StoredAnswers)
+    .useValue(opts.stored ?? new StoredAnswers(null))
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({
     bodyParser: false,

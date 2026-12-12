@@ -117,7 +117,7 @@ export class AskController {
     }
     const { release, ...input } = admitted;
     if (ctrl.signal.aborted) {
-      input.ticket.release();
+      input.ticket?.release();
       release();
       this.logger.log(askLogLine(requestId, clientKey, 'ask', dto, input.k, null, 'aborted'));
       this.timingsRepo.record(input.config, input.k, emptyTimingsRow(), 'aborted');
@@ -143,7 +143,7 @@ export class AskController {
       if (result.kind === 'done') sse.event('done', result.done);
       else if (result.kind === 'error') sse.event('error', result.error);
     } catch (err) {
-      input.ticket.release();
+      input.ticket?.release();
       this.logger.error({ event: 'ask_failed', reqId: requestId, type: (err as Error)?.name });
       sse.event('error', {
         code: 'generator_unavailable',

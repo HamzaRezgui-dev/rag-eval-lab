@@ -935,7 +935,7 @@
     },
     "/api/ask": {
       "post": {
-        "description": "Refusals come BEFORE the stream as plain JSON {code, message}: 400 invalid_request,\n404 not_found (unknown questionId), 422 config_unavailable | config_offline_only |\nquestion_too_long (> 96 generator tokens) | question_mismatch (questionId with a\ndifferent text), 429 rate_limited | ask_in_progress | daily_limit (Retry-After),\n503 busy | generator_unavailable | daily_budget_reached (Retry-After), 503\nask_disabled (Ask is not enabled on this deployment; no Retry-After).\n\nAdmitted: 200 text/event-stream. Each event is `event: <name>` + one `data:` line\nof JSON; `: hb` comment lines every 10 s are heartbeats. Order:\naccepted (AskAcceptedEvent) -> retrieval (AskRetrievalEvent) -> queued*\n(AskQueuedEvent, while waiting for the single generation slot) -> generating\n(AskGeneratingEvent) -> token* (AskTokenEvent) -> done (AskDoneEvent) | error\n(AskErrorEvent). done/error is always last; the server then closes the stream.\nAn ask without generation (outcome low_relevance or no_passages) goes from retrieval\nstraight to done. Render answer and deltas as plain text only.",
+        "description": "Refusals come BEFORE the stream as plain JSON {code, message}: 400 invalid_request,\n404 not_found (unknown questionId), 422 config_unavailable | config_offline_only |\nquestion_too_long (> 96 generator tokens) | question_mismatch (questionId with a\ndifferent text), 429 rate_limited | ask_in_progress | daily_limit (Retry-After),\n503 busy | generator_unavailable | daily_budget_reached (Retry-After), 503\nask_disabled (Ask is not enabled on this deployment; no Retry-After).\n\nAdmitted: 200 text/event-stream. Each event is `event: <name>` + one `data:` line\nof JSON; `: hb` comment lines every 10 s are heartbeats. Order:\naccepted (AskAcceptedEvent) -> retrieval (AskRetrievalEvent) -> queued*\n(AskQueuedEvent, while waiting for the single generation slot) -> generating\n(AskGeneratingEvent) -> token* (AskTokenEvent) -> done (AskDoneEvent) | error\n(AskErrorEvent). done/error is always last; the server then closes the stream.\nAn ask without generation (outcome stored, low_relevance or no_passages) goes from\nretrieval straight to done. Once the daily generation budget is used up, a dataset\nquestion of the stored eval run asked with its config and k gets outcome stored\ninstead of 503 daily_budget_reached. Render answer and deltas as plain text only.",
         "operationId": "AskController_ask",
         "parameters": [],
         "requestBody": {
@@ -2313,6 +2313,38 @@
           "genTokS"
         ]
       },
+      "AskStoredInfo": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "eval_run id of the stored generation run."
+          },
+          "configName": {
+            "type": "string",
+            "example": "gen-dense-k3"
+          },
+          "subset": {
+            "type": "string",
+            "example": "dev2000/gen200"
+          },
+          "generator": {
+            "type": "string",
+            "description": "Generator model (Hugging Face repo / GGUF file)."
+          },
+          "llamaBuild": {
+            "type": "string",
+            "description": "llama.cpp build that generated the stored answer."
+          }
+        },
+        "required": [
+          "runId",
+          "configName",
+          "subset",
+          "generator",
+          "llamaBuild"
+        ]
+      },
       "AskDoneEvent": {
         "type": "object",
         "properties": {
@@ -2320,14 +2352,15 @@
             "type": "string",
             "enum": [
               "answered",
+              "stored",
               "low_relevance",
               "no_passages"
             ],
-            "description": "answered: the model ran. low_relevance: free text under the relevance gate, no generation (\"no confident answer\"). no_passages: nothing to answer from."
+            "description": "answered: the model ran. stored: the daily generation budget is used up; this dataset question shows the answer the same model gave it in a stored eval run (see `stored`), from the same passages, which retrieval returned again now; nothing was generated. low_relevance: free text under the relevance gate, no generation (\"no confident answer\"). no_passages: nothing to answer from."
           },
           "answer": {
             "type": "string",
-            "description": "Plain text. \"not in the passages\" with citations [] means the model found no support. Empty unless outcome is answered."
+            "description": "Plain text. \"not in the passages\" with citations [] means the model found no support. Empty unless outcome is answered or stored."
           },
           "citations": {
             "description": "Chunk ids from the retrieval event, at most 4, only passages in the prompt.",
@@ -2356,6 +2389,14 @@
           "promptVersion": {
             "type": "string",
             "description": "Hash of the prompt template and decoding settings."
+          },
+          "stored": {
+            "description": "outcome stored only.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AskStoredInfo"
+              }
+            ]
           }
         },
         "required": [

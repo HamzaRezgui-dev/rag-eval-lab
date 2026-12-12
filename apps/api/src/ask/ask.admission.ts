@@ -11,6 +11,7 @@ import { AskState } from './ask.state';
 import { LlmError } from './llm.client';
 import { LIMITS } from './prompt';
 import { sanitizeForPrompt } from './sanitize';
+import { StoredAnswers } from './stored-answers';
 
 export type Admitted = Omit<AnswerInput, 'requestId'> & { release: () => void };
 
@@ -23,7 +24,9 @@ export type Admitted = Omit<AnswerInput, 'requestId'> & { release: () => void };
  *                           Retry-After: waiting does not help (review N2)
  *   503 generator_unavailable  the breaker is open, or llm failed /tokenize
  *   429 ask_in_progress     this client already has an ask in flight
- *   429 daily_limit / 503 daily_budget_reached   (DOS-13)
+ *   429 daily_limit / 503 daily_budget_reached   (DOS-13); with the budget used up, a
+ *                           dataset question with a stored answer is admitted instead
+ *                           (stored-only: retrieval, then the stored answer, ADR-048)
  *   404/422                 unknown questionId / text differs from the dataset (PI-8)
  *   422 question_too_long   > 96 generator tokens after sanitizing (DOS-15)
  *   503 busy                lane G full or estimated wait > 45 s
@@ -35,6 +38,7 @@ export class AskAdmission {
     private readonly state: AskState,
     private readonly answers: AnswerService,
     private readonly questions: QuestionsRepository,
+    private readonly stored: StoredAnswers,
   ) {}
 
   /** clientKey null = /internal/answer: no per-client in-flight rule, no daily caps. */
@@ -72,9 +76,20 @@ export class AskAdmission {
       if (clientKey !== null) this.state.leave(clientKey);
     };
     try {
+      const k = dto.k ?? DEFAULT_K_GEN;
+      // DOS-13 (4): with the global budget used up, a dataset question that has a stored
+      // answer for this config and k is still admitted, to retrieve and show it. It
+      // never generates: no breaker check, no token count, no lane G ticket.
+      let storedOnly = false;
       if (clientKey !== null) {
         const cap = this.state.caps.check(clientKey);
-        if (!cap.ok) {
+        if (
+          !cap.ok &&
+          cap.code === 'daily_budget_reached' &&
+          this.stored.has(dto.questionId, dto.config, k)
+        ) {
+          storedOnly = true;
+        } else if (!cap.ok) {
           throw new ApiError(
             cap.status,
             cap.code,
@@ -85,7 +100,9 @@ export class AskAdmission {
           );
         }
       }
-      if (this.state.breaker.state() === 'open') this.unavailable(this.state.breaker.remainingS());
+      if (!storedOnly && this.state.breaker.state() === 'open') {
+        this.unavailable(this.state.breaker.remainingS());
+      }
 
       let question = dto.question;
       let goldAnswer: string | undefined;
@@ -108,6 +125,17 @@ export class AskAdmission {
       if (sanitized.length === 0) {
         throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request', 'Request validation failed.');
       }
+      const base = {
+        question,
+        questionId: dto.questionId,
+        goldAnswer,
+        config: dto.config,
+        k,
+        capKey: clientKey,
+        release: leave,
+      };
+      if (storedOnly) return { ...base, ticket: null, storedOnly: true };
+
       let tokens: number;
       try {
         // Bounded by the llm call timeout (2 s); a timeout counts as an llm failure.
@@ -133,16 +161,7 @@ export class AskAdmission {
           adm.retryAfterS,
         );
       }
-      return {
-        question,
-        questionId: dto.questionId,
-        goldAnswer,
-        config: dto.config,
-        k: dto.k ?? DEFAULT_K_GEN,
-        capKey: clientKey,
-        ticket: adm.ticket,
-        release: leave,
-      };
+      return { ...base, ticket: adm.ticket };
     } catch (err) {
       leave();
       throw err;
