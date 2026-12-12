@@ -1,0 +1,508 @@
+{
+  "date": "2026-12-12",
+  "label": "comparison: cpuset 2,4,6 (three physical cores), otherwise as the main run",
+  "host": "dev machine (AMD Ryzen 7 7700, 16 threads, WSL2, Docker Engine 29.7.2)",
+  "base": "http://127.0.0.1:3100",
+  "settings": {
+    "n": 10,
+    "k": 3,
+    "config": "dense",
+    "subset": "ci",
+    "llmContainer": "rag-eval-lab-m4-llm-1"
+  },
+  "llm_state": {
+    "start": {
+      "OOMKilled": false,
+      "RestartCount": 0,
+      "StartedAt": "2026-12-12T09:37:04.668263205Z"
+    },
+    "end": {
+      "OOMKilled": false,
+      "RestartCount": 0,
+      "StartedAt": "2026-12-12T09:37:04.668263205Z"
+    }
+  },
+  "memory_after_load": {
+    "cgroup_memory_current_bytes": 2459205632,
+    "cgroup_memory_peak_bytes": 2466099200,
+    "memory_stat_anon_bytes": 2266271744,
+    "memory_stat_file_bytes": 185196544,
+    "oom_kill": 0,
+    "process_VmRSS_kB": 2231188,
+    "process_VmHWM_kB": 2231188,
+    "process_RssAnon_kB": 2212648,
+    "process_RssFile_kB": 18540
+  },
+  "memory_after_warmup": {
+    "cgroup_memory_current_bytes": 2479706112,
+    "cgroup_memory_peak_bytes": 2488578048,
+    "memory_stat_anon_bytes": 2304655360,
+    "memory_stat_file_bytes": 167276544,
+    "oom_kill": 0,
+    "process_VmRSS_kB": 2269076,
+    "process_VmHWM_kB": 2269076,
+    "process_RssAnon_kB": 2250280,
+    "process_RssFile_kB": 18796
+  },
+  "memory_after_all": {
+    "cgroup_memory_current_bytes": 2492780544,
+    "cgroup_memory_peak_bytes": 2497556480,
+    "memory_stat_anon_bytes": 2322165760,
+    "memory_stat_file_bytes": 162537472,
+    "oom_kill": 0,
+    "process_VmRSS_kB": 2286100,
+    "process_VmHWM_kB": 2286100,
+    "process_RssAnon_kB": 2267304,
+    "process_RssFile_kB": 18796
+  },
+  "memory_growth_after_warmup": {
+    "cgroup_current_bytes": 13074432,
+    "anon_bytes": 17510400,
+    "rule": "DOS-11: cgroup memory.current and anon memory each grow by < 100 MB over the n asks; no OOM kill; no restart. memory.current includes reclaimable page cache (the GGUF read at load), so anon is the stricter signal.",
+    "pass": true
+  },
+  "summary": {
+    "outcomes": {
+      "answered": 10
+    },
+    "ttftMs": {
+      "p50": 4394,
+      "p95": 6628,
+      "max": 6628
+    },
+    "promptTokens": {
+      "p50": 352,
+      "max": 528
+    },
+    "promptTokS": {
+      "p50": 80.5,
+      "min": 77.3
+    },
+    "genTokens": {
+      "p50": 17,
+      "max": 21
+    },
+    "genTokS": {
+      "p50": 11.4,
+      "min": 9.4
+    },
+    "retrievalMs": {
+      "p50": 19.09
+    },
+    "clientTotalMs": {
+      "p50": 5902
+    }
+  },
+  "adr028_dev": {
+    "rule": "switch if llm peak RSS > 2.9 GB, or free -m available < 0.5 GB under load (VPS), or VPS TTFT p50 at k_gen 3 > 15 s",
+    "peak_rss_GB": 2.341,
+    "peak_rss_pass": true,
+    "ttft_p50_s_dev": 4.394,
+    "ttft_note": "dev machine only; the 15 s rule is defined for the VPS (M5)"
+  },
+  "memory_samples": [
+    {
+      "i": 1,
+      "current": 2480062464,
+      "anon": 2304942080,
+      "rssKb": 2269204
+    },
+    {
+      "i": 2,
+      "current": 2480287744,
+      "anon": 2305089536,
+      "rssKb": 2269332
+    },
+    {
+      "i": 3,
+      "current": 2480648192,
+      "anon": 2305507328,
+      "rssKb": 2269844
+    },
+    {
+      "i": 4,
+      "current": 2496077824,
+      "anon": 2320838656,
+      "rssKb": 2284820
+    },
+    {
+      "i": 5,
+      "current": 2491473920,
+      "anon": 2321203200,
+      "rssKb": 2285076
+    },
+    {
+      "i": 6,
+      "current": 2491748352,
+      "anon": 2321424384,
+      "rssKb": 2285460
+    },
+    {
+      "i": 7,
+      "current": 2491875328,
+      "anon": 2321608704,
+      "rssKb": 2285588
+    },
+    {
+      "i": 8,
+      "current": 2492272640,
+      "anon": 2321752064,
+      "rssKb": 2285716
+    },
+    {
+      "i": 9,
+      "current": 2492145664,
+      "anon": 2321965056,
+      "rssKb": 2285844
+    },
+    {
+      "i": 10,
+      "current": 2492592128,
+      "anon": 2322173952,
+      "rssKb": 2286100
+    }
+  ],
+  "warmup": {
+    "questionId": "5a724a2b5542990c210a40bc",
+    "type": "bridge",
+    "status": 200,
+    "client": {
+      "acceptedMs": 12,
+      "retrievalMs": 38,
+      "generatingMs": 57,
+      "firstTokenMs": 6211,
+      "doneMs": 7294,
+      "totalMs": 7294
+    },
+    "outcome": "answered",
+    "answer": "Rio Grande Valley Vipers",
+    "gold": "Oklahoma Sooners men's basketball",
+    "nCitations": 1,
+    "passagesInPrompt": 3,
+    "timings": {
+      "retrievalMs": 23.07,
+      "queueMs": 0,
+      "ttftMs": 5821,
+      "promptTokens": 484,
+      "promptMs": 5818.1,
+      "promptTokS": 83.2,
+      "genTokens": 18,
+      "genMs": 1416.3,
+      "genTokS": 12
+    },
+    "promptVersion": "fbca24c43c2c0fcf",
+    "tokenEvents": 5
+  },
+  "asks": [
+    {
+      "questionId": "5a72a3c45542994cef4bc3ac",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 32,
+        "generatingMs": 40,
+        "firstTokenMs": 4672,
+        "doneMs": 5709,
+        "totalMs": 5709
+      },
+      "outcome": "answered",
+      "answer": "Harriet Tubman",
+      "gold": "Araminta Ross",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 19.82,
+        "queueMs": 0,
+        "ttftMs": 4394,
+        "promptTokens": 350,
+        "promptMs": 4278.4,
+        "promptTokS": 81.8,
+        "genTokens": 17,
+        "genMs": 1387.1,
+        "genTokS": 11.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a7331705542991f9a20c67a",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 29,
+        "generatingMs": 37,
+        "firstTokenMs": 3238,
+        "doneMs": 4240,
+        "totalMs": 4240
+      },
+      "outcome": "answered",
+      "answer": "Emad Hashim",
+      "gold": "Emad Hashim",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 19.09,
+        "queueMs": 0,
+        "ttftMs": 2865,
+        "promptTokens": 223,
+        "promptMs": 2864,
+        "promptTokS": 77.9,
+        "genTokens": 17,
+        "genMs": 1336.4,
+        "genTokS": 12
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a77d25555429949eeb29f6c",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 34,
+        "generatingMs": 46,
+        "firstTokenMs": 4663,
+        "doneMs": 5802,
+        "totalMs": 5803
+      },
+      "outcome": "answered",
+      "answer": "Despicable Me 3",
+      "gold": "Despicable Me 3",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 22.46,
+        "queueMs": 0,
+        "ttftMs": 4259,
+        "promptTokens": 352,
+        "promptMs": 4256.5,
+        "promptTokS": 82.7,
+        "genTokens": 18,
+        "genMs": 1496.9,
+        "genTokS": 11.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 5
+    },
+    {
+      "questionId": "5a78c7db55429974737f7882",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 30,
+        "generatingMs": 39,
+        "firstTokenMs": 6939,
+        "doneMs": 7955,
+        "totalMs": 7956
+      },
+      "outcome": "answered",
+      "answer": "Christina Ricci",
+      "gold": "Christina Ricci",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 18.73,
+        "queueMs": 0,
+        "ttftMs": 6536,
+        "promptTokens": 528,
+        "promptMs": 6533.5,
+        "promptTokS": 80.8,
+        "genTokens": 17,
+        "genMs": 1380,
+        "genTokS": 11.6
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a79be0e5542994f819ef084",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 7,
+        "retrievalMs": 29,
+        "generatingMs": 37,
+        "firstTokenMs": 6101,
+        "doneMs": 7394,
+        "totalMs": 7394
+      },
+      "outcome": "answered",
+      "answer": "March 13, 2013",
+      "gold": "March 13, 2013",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 18.73,
+        "queueMs": 0,
+        "ttftMs": 5726,
+        "promptTokens": 459,
+        "promptMs": 5724.6,
+        "promptTokS": 80.2,
+        "genTokens": 20,
+        "genMs": 1629.3,
+        "genTokS": 11.7
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 7
+    },
+    {
+      "questionId": "5a7a5ccf55429941d65f25d7",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 29,
+        "generatingMs": 37,
+        "firstTokenMs": 5219,
+        "doneMs": 6958,
+        "totalMs": 6959
+      },
+      "outcome": "answered",
+      "answer": "Charles R. Black Jr.",
+      "gold": "Charles R. Black Jr.",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 18.32,
+        "queueMs": 0,
+        "ttftMs": 4791,
+        "promptTokens": 370,
+        "promptMs": 4789.3,
+        "promptTokS": 77.3,
+        "genTokens": 21,
+        "genMs": 2128.4,
+        "genTokS": 9.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 6
+    },
+    {
+      "questionId": "5a7ae38c5542992d025e6721",
+      "type": "comparison",
+      "status": 200,
+      "client": {
+        "acceptedMs": 12,
+        "retrievalMs": 37,
+        "generatingMs": 47,
+        "firstTokenMs": 4702,
+        "doneMs": 5901,
+        "totalMs": 5902
+      },
+      "outcome": "answered",
+      "answer": "Teinosuke Kinugasa",
+      "gold": "Teinosuke Kinugasa",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 22.28,
+        "queueMs": 0,
+        "ttftMs": 4283,
+        "promptTokens": 349,
+        "promptMs": 4281.1,
+        "promptTokS": 81.5,
+        "genTokens": 19,
+        "genMs": 1569.5,
+        "genTokS": 11.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 6
+    },
+    {
+      "questionId": "5a7b4d765542995eb53be8fe",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 41,
+        "generatingMs": 49,
+        "firstTokenMs": 7049,
+        "doneMs": 7903,
+        "totalMs": 7903
+      },
+      "outcome": "answered",
+      "answer": "12",
+      "gold": "12",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 28.44,
+        "queueMs": 0,
+        "ttftMs": 6628,
+        "promptTokens": 518,
+        "promptMs": 6624.9,
+        "promptTokS": 78.2,
+        "genTokens": 14,
+        "genMs": 1225.1,
+        "genTokS": 10.6
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a7b88165542997c3ec971fe",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 30,
+        "generatingMs": 38,
+        "firstTokenMs": 4521,
+        "doneMs": 5542,
+        "totalMs": 5542
+      },
+      "outcome": "answered",
+      "answer": "not in the passages",
+      "gold": "Rochdale",
+      "nCitations": 0,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 18.57,
+        "queueMs": 0,
+        "ttftMs": 4102,
+        "promptTokens": 330,
+        "promptMs": 4101,
+        "promptTokS": 80.5,
+        "genTokens": 16,
+        "genMs": 1400.3,
+        "genTokS": 10.7
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a7c68575542996dd594b91c",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 34,
+        "generatingMs": 44,
+        "firstTokenMs": 5769,
+        "doneMs": 6669,
+        "totalMs": 6670
+      },
+      "outcome": "answered",
+      "answer": "Flashback",
+      "gold": "Fade to Black",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 23.59,
+        "queueMs": 0,
+        "ttftMs": 5473,
+        "promptTokens": 430,
+        "promptMs": 5343.2,
+        "promptTokS": 80.5,
+        "genTokens": 15,
+        "genMs": 1279.2,
+        "genTokS": 10.9
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 2
+    }
+  ]
+}

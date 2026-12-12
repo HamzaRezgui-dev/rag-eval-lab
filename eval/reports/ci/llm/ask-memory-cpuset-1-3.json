@@ -1,0 +1,1618 @@
+{
+  "date": "2026-12-12",
+  "label": "M4 dev, VPS limits (mem 3g no swap, cpuset 1-3), dense k_gen 3, ci subset",
+  "host": "dev machine (AMD Ryzen 7 7700, 16 threads, WSL2, Docker Engine 29.7.2)",
+  "base": "http://127.0.0.1:3100",
+  "settings": {
+    "n": 40,
+    "k": 3,
+    "config": "dense",
+    "subset": "ci",
+    "llmContainer": "rag-eval-lab-m4-llm-1"
+  },
+  "llm_state": {
+    "start": {
+      "OOMKilled": false,
+      "RestartCount": 0,
+      "StartedAt": "2026-12-12T09:27:30.964487901Z"
+    },
+    "end": {
+      "OOMKilled": false,
+      "RestartCount": 0,
+      "StartedAt": "2026-12-12T09:27:30.964487901Z"
+    }
+  },
+  "memory_after_load": {
+    "cgroup_memory_current_bytes": 3219845120,
+    "cgroup_memory_peak_bytes": 3221225472,
+    "memory_stat_anon_bytes": 2266300416,
+    "memory_stat_file_bytes": 945008640,
+    "oom_kill": 0,
+    "process_VmRSS_kB": 2231920,
+    "process_VmHWM_kB": 2231920,
+    "process_RssAnon_kB": 2212800,
+    "process_RssFile_kB": 19120
+  },
+  "memory_after_warmup": {
+    "cgroup_memory_current_bytes": 3219972096,
+    "cgroup_memory_peak_bytes": 3221225472,
+    "memory_stat_anon_bytes": 2304749568,
+    "memory_stat_file_bytes": 906739712,
+    "oom_kill": 0,
+    "process_VmRSS_kB": 2269552,
+    "process_VmHWM_kB": 2269552,
+    "process_RssAnon_kB": 2250304,
+    "process_RssFile_kB": 19248
+  },
+  "memory_after_all": {
+    "cgroup_memory_current_bytes": 3220254720,
+    "cgroup_memory_peak_bytes": 3221225472,
+    "memory_stat_anon_bytes": 2323824640,
+    "memory_stat_file_bytes": 887480320,
+    "oom_kill": 0,
+    "process_VmRSS_kB": 2288240,
+    "process_VmHWM_kB": 2288240,
+    "process_RssAnon_kB": 2268992,
+    "process_RssFile_kB": 19248
+  },
+  "memory_growth_after_warmup": {
+    "cgroup_current_bytes": 282624,
+    "anon_bytes": 19075072,
+    "rule": "DOS-11: cgroup memory.current and anon memory each grow by < 100 MB over the n asks; no OOM kill; no restart. memory.current includes reclaimable page cache (the GGUF read at load), so anon is the stricter signal.",
+    "pass": true
+  },
+  "summary": {
+    "outcomes": {
+      "answered": 40
+    },
+    "ttftMs": {
+      "p50": 4662,
+      "p95": 7189,
+      "max": 8221
+    },
+    "promptTokens": {
+      "p50": 366,
+      "max": 619
+    },
+    "promptTokS": {
+      "p50": 78.1,
+      "min": 67.5
+    },
+    "genTokens": {
+      "p50": 17,
+      "max": 23
+    },
+    "genTokS": {
+      "p50": 10.8,
+      "min": 9.5
+    },
+    "retrievalMs": {
+      "p50": 20.06
+    },
+    "clientTotalMs": {
+      "p50": 6227
+    }
+  },
+  "adr028_dev": {
+    "rule": "switch if llm peak RSS > 2.9 GB, or free -m available < 0.5 GB under load (VPS), or VPS TTFT p50 at k_gen 3 > 15 s",
+    "peak_rss_GB": 2.343,
+    "peak_rss_pass": true,
+    "ttft_p50_s_dev": 4.662,
+    "ttft_note": "dev machine only; the 15 s rule is defined for the VPS (M5)"
+  },
+  "memory_samples": [
+    {
+      "i": 1,
+      "current": 3220484096,
+      "anon": 2305208320,
+      "rssKb": 2269936
+    },
+    {
+      "i": 2,
+      "current": 3220209664,
+      "anon": 2305376256,
+      "rssKb": 2270064
+    },
+    {
+      "i": 3,
+      "current": 3220447232,
+      "anon": 2305769472,
+      "rssKb": 2270448
+    },
+    {
+      "i": 4,
+      "current": 3220602880,
+      "anon": 2321195008,
+      "rssKb": 2285680
+    },
+    {
+      "i": 5,
+      "current": 3219681280,
+      "anon": 2321244160,
+      "rssKb": 2285680
+    },
+    {
+      "i": 6,
+      "current": 3219820544,
+      "anon": 2321489920,
+      "rssKb": 2285936
+    },
+    {
+      "i": 7,
+      "current": 3220070400,
+      "anon": 2321534976,
+      "rssKb": 2285936
+    },
+    {
+      "i": 8,
+      "current": 3220021248,
+      "anon": 2321842176,
+      "rssKb": 2286192
+    },
+    {
+      "i": 9,
+      "current": 3219861504,
+      "anon": 2321952768,
+      "rssKb": 2286320
+    },
+    {
+      "i": 10,
+      "current": 3220443136,
+      "anon": 2322178048,
+      "rssKb": 2286576
+    },
+    {
+      "i": 11,
+      "current": 3220250624,
+      "anon": 2322178048,
+      "rssKb": 2286576
+    },
+    {
+      "i": 12,
+      "current": 3220082688,
+      "anon": 2322415616,
+      "rssKb": 2286832
+    },
+    {
+      "i": 13,
+      "current": 3220172800,
+      "anon": 2322423808,
+      "rssKb": 2286832
+    },
+    {
+      "i": 14,
+      "current": 3220008960,
+      "anon": 2322489344,
+      "rssKb": 2286832
+    },
+    {
+      "i": 15,
+      "current": 3220193280,
+      "anon": 2322542592,
+      "rssKb": 2286960
+    },
+    {
+      "i": 16,
+      "current": 3220332544,
+      "anon": 2322563072,
+      "rssKb": 2287088
+    },
+    {
+      "i": 17,
+      "current": 3220180992,
+      "anon": 2322804736,
+      "rssKb": 2287216
+    },
+    {
+      "i": 18,
+      "current": 3220226048,
+      "anon": 2322935808,
+      "rssKb": 2287216
+    },
+    {
+      "i": 19,
+      "current": 3220127744,
+      "anon": 2322939904,
+      "rssKb": 2287216
+    },
+    {
+      "i": 20,
+      "current": 3220041728,
+      "anon": 2323144704,
+      "rssKb": 2287472
+    },
+    {
+      "i": 21,
+      "current": 3219574784,
+      "anon": 2323144704,
+      "rssKb": 2287472
+    },
+    {
+      "i": 22,
+      "current": 3219902464,
+      "anon": 2323140608,
+      "rssKb": 2287472
+    },
+    {
+      "i": 23,
+      "current": 3220090880,
+      "anon": 2323255296,
+      "rssKb": 2287600
+    },
+    {
+      "i": 24,
+      "current": 3219861504,
+      "anon": 2323279872,
+      "rssKb": 2287600
+    },
+    {
+      "i": 25,
+      "current": 3219984384,
+      "anon": 2323296256,
+      "rssKb": 2287600
+    },
+    {
+      "i": 26,
+      "current": 3219902464,
+      "anon": 2323447808,
+      "rssKb": 2287728
+    },
+    {
+      "i": 27,
+      "current": 3220254720,
+      "anon": 2323451904,
+      "rssKb": 2287728
+    },
+    {
+      "i": 28,
+      "current": 3220307968,
+      "anon": 2323529728,
+      "rssKb": 2287856
+    },
+    {
+      "i": 29,
+      "current": 3220279296,
+      "anon": 2323554304,
+      "rssKb": 2287856
+    },
+    {
+      "i": 30,
+      "current": 3220291584,
+      "anon": 2323611648,
+      "rssKb": 2287984
+    },
+    {
+      "i": 31,
+      "current": 3219992576,
+      "anon": 2323607552,
+      "rssKb": 2287984
+    },
+    {
+      "i": 32,
+      "current": 3220197376,
+      "anon": 2323628032,
+      "rssKb": 2287984
+    },
+    {
+      "i": 33,
+      "current": 3220180992,
+      "anon": 2323632128,
+      "rssKb": 2287984
+    },
+    {
+      "i": 34,
+      "current": 3219701760,
+      "anon": 2323640320,
+      "rssKb": 2287984
+    },
+    {
+      "i": 35,
+      "current": 3219849216,
+      "anon": 2323636224,
+      "rssKb": 2287984
+    },
+    {
+      "i": 36,
+      "current": 3219955712,
+      "anon": 2323636224,
+      "rssKb": 2287984
+    },
+    {
+      "i": 37,
+      "current": 3219558400,
+      "anon": 2323636224,
+      "rssKb": 2287984
+    },
+    {
+      "i": 38,
+      "current": 3219963904,
+      "anon": 2323636224,
+      "rssKb": 2287984
+    },
+    {
+      "i": 39,
+      "current": 3220066304,
+      "anon": 2323730432,
+      "rssKb": 2288112
+    },
+    {
+      "i": 40,
+      "current": 3220357120,
+      "anon": 2323828736,
+      "rssKb": 2288240
+    }
+  ],
+  "warmup": {
+    "questionId": "5a724a2b5542990c210a40bc",
+    "type": "bridge",
+    "status": 200,
+    "client": {
+      "acceptedMs": 16,
+      "retrievalMs": 81,
+      "generatingMs": 91,
+      "firstTokenMs": 6591,
+      "doneMs": 7756,
+      "totalMs": 7756
+    },
+    "outcome": "answered",
+    "answer": "Rio Grande Valley Vipers",
+    "gold": "Oklahoma Sooners men's basketball",
+    "nCitations": 1,
+    "passagesInPrompt": 3,
+    "timings": {
+      "retrievalMs": 60.69,
+      "queueMs": 0,
+      "ttftMs": 6139,
+      "promptTokens": 484,
+      "promptMs": 6136.2,
+      "promptTokS": 78.9,
+      "genTokens": 18,
+      "genMs": 1524.2,
+      "genTokS": 11.2
+    },
+    "promptVersion": "fbca24c43c2c0fcf",
+    "tokenEvents": 5
+  },
+  "asks": [
+    {
+      "questionId": "5a72a3c45542994cef4bc3ac",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 33,
+        "generatingMs": 43,
+        "firstTokenMs": 4702,
+        "doneMs": 5804,
+        "totalMs": 5804
+      },
+      "outcome": "answered",
+      "answer": "Harriet Tubman",
+      "gold": "Araminta Ross",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 19.93,
+        "queueMs": 0,
+        "ttftMs": 4299,
+        "promptTokens": 350,
+        "promptMs": 4296.7,
+        "promptTokS": 81.5,
+        "genTokens": 17,
+        "genMs": 1460.4,
+        "genTokS": 11
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a7331705542991f9a20c67a",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 33,
+        "generatingMs": 42,
+        "firstTokenMs": 3322,
+        "doneMs": 4382,
+        "totalMs": 4382
+      },
+      "outcome": "answered",
+      "answer": "Emad Hashim",
+      "gold": "Emad Hashim",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 21.42,
+        "queueMs": 0,
+        "ttftMs": 2903,
+        "promptTokens": 223,
+        "promptMs": 2901.4,
+        "promptTokS": 76.9,
+        "genTokens": 17,
+        "genMs": 1435.4,
+        "genTokS": 11.1
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a77d25555429949eeb29f6c",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 30,
+        "generatingMs": 39,
+        "firstTokenMs": 4674,
+        "doneMs": 5812,
+        "totalMs": 5812
+      },
+      "outcome": "answered",
+      "answer": "Despicable Me 3",
+      "gold": "Despicable Me 3",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 17.97,
+        "queueMs": 0,
+        "ttftMs": 4291,
+        "promptTokens": 352,
+        "promptMs": 4289,
+        "promptTokS": 82.1,
+        "genTokens": 18,
+        "genMs": 1480.4,
+        "genTokS": 11.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 5
+    },
+    {
+      "questionId": "5a78c7db55429974737f7882",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 51,
+        "generatingMs": 64,
+        "firstTokenMs": 7115,
+        "doneMs": 8241,
+        "totalMs": 8241
+      },
+      "outcome": "answered",
+      "answer": "Christina Ricci",
+      "gold": "Christina Ricci",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 34.6,
+        "queueMs": 0,
+        "ttftMs": 6779,
+        "promptTokens": 528,
+        "promptMs": 6643.1,
+        "promptTokS": 79.5,
+        "genTokens": 17,
+        "genMs": 1529.6,
+        "genTokS": 10.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a79be0e5542994f819ef084",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 11,
+        "retrievalMs": 31,
+        "generatingMs": 40,
+        "firstTokenMs": 6266,
+        "doneMs": 7658,
+        "totalMs": 7658
+      },
+      "outcome": "answered",
+      "answer": "March 13, 2013",
+      "gold": "March 13, 2013",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 17.64,
+        "queueMs": 0,
+        "ttftMs": 5873,
+        "promptTokens": 459,
+        "promptMs": 5872,
+        "promptTokS": 78.2,
+        "genTokens": 20,
+        "genMs": 1742,
+        "genTokS": 10.9
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 7
+    },
+    {
+      "questionId": "5a7a5ccf55429941d65f25d7",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 31,
+        "generatingMs": 46,
+        "firstTokenMs": 5065,
+        "doneMs": 6563,
+        "totalMs": 6563
+      },
+      "outcome": "answered",
+      "answer": "Charles R. Black Jr.",
+      "gold": "Charles R. Black Jr.",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 17.72,
+        "queueMs": 0,
+        "ttftMs": 4662,
+        "promptTokens": 370,
+        "promptMs": 4658.5,
+        "promptTokS": 79.4,
+        "genTokens": 21,
+        "genMs": 1854.6,
+        "genTokS": 10.8
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 6
+    },
+    {
+      "questionId": "5a7ae38c5542992d025e6721",
+      "type": "comparison",
+      "status": 200,
+      "client": {
+        "acceptedMs": 7,
+        "retrievalMs": 30,
+        "generatingMs": 39,
+        "firstTokenMs": 4789,
+        "doneMs": 6154,
+        "totalMs": 6154
+      },
+      "outcome": "answered",
+      "answer": "Teinosuke Kinugasa",
+      "gold": "Teinosuke Kinugasa",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 19.12,
+        "queueMs": 0,
+        "ttftMs": 4307,
+        "promptTokens": 349,
+        "promptMs": 4305.5,
+        "promptTokS": 81.1,
+        "genTokens": 19,
+        "genMs": 1806,
+        "genTokS": 10
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 6
+    },
+    {
+      "questionId": "5a7b4d765542995eb53be8fe",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 11,
+        "retrievalMs": 40,
+        "generatingMs": 49,
+        "firstTokenMs": 6995,
+        "doneMs": 7841,
+        "totalMs": 7841
+      },
+      "outcome": "answered",
+      "answer": "12",
+      "gold": "12",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 26.01,
+        "queueMs": 0,
+        "ttftMs": 6715,
+        "promptTokens": 518,
+        "promptMs": 6582.8,
+        "promptTokS": 78.7,
+        "genTokens": 14,
+        "genMs": 1205.4,
+        "genTokS": 10.8
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a7b88165542997c3ec971fe",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 35,
+        "generatingMs": 44,
+        "firstTokenMs": 4590,
+        "doneMs": 5594,
+        "totalMs": 5594
+      },
+      "outcome": "answered",
+      "answer": "not in the passages",
+      "gold": "Rochdale",
+      "nCitations": 0,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 23.2,
+        "queueMs": 0,
+        "ttftMs": 4180,
+        "promptTokens": 330,
+        "promptMs": 4178.4,
+        "promptTokS": 79,
+        "genTokens": 16,
+        "genMs": 1369.2,
+        "genTokS": 11
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a7c68575542996dd594b91c",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 30,
+        "generatingMs": 41,
+        "firstTokenMs": 5830,
+        "doneMs": 6837,
+        "totalMs": 6838
+      },
+      "outcome": "answered",
+      "answer": "Flashback",
+      "gold": "Fade to Black",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 18.84,
+        "queueMs": 0,
+        "ttftMs": 5411,
+        "promptTokens": 430,
+        "promptMs": 5408.8,
+        "promptTokS": 79.5,
+        "genTokens": 15,
+        "genMs": 1383.5,
+        "genTokS": 10.1
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 2
+    },
+    {
+      "questionId": "5a7c99d555429935c91b5254",
+      "type": "comparison",
+      "status": 200,
+      "client": {
+        "acceptedMs": 12,
+        "retrievalMs": 58,
+        "generatingMs": 71,
+        "firstTokenMs": 4628,
+        "doneMs": 6101,
+        "totalMs": 6101
+      },
+      "outcome": "answered",
+      "answer": "Elia Kazan",
+      "gold": "Elia Kazan",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 39.89,
+        "queueMs": 0,
+        "ttftMs": 4177,
+        "promptTokens": 318,
+        "promptMs": 4173.4,
+        "promptTokS": 76.2,
+        "genTokens": 20,
+        "genMs": 1852.7,
+        "genTokS": 10.3
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a7ce50f55429909bec76869",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 46,
+        "generatingMs": 61,
+        "firstTokenMs": 5471,
+        "doneMs": 6549,
+        "totalMs": 6549
+      },
+      "outcome": "answered",
+      "answer": "1974",
+      "gold": "1974",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 33.43,
+        "queueMs": 0,
+        "ttftMs": 4907,
+        "promptTokens": 331,
+        "promptMs": 4901.5,
+        "promptTokS": 67.5,
+        "genTokens": 16,
+        "genMs": 1578.6,
+        "genTokS": 9.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 2
+    },
+    {
+      "questionId": "5a7d3cbb5542995f4f402243",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 33,
+        "generatingMs": 46,
+        "firstTokenMs": 4298,
+        "doneMs": 5280,
+        "totalMs": 5280
+      },
+      "outcome": "answered",
+      "answer": "Nick Jr.",
+      "gold": "Nickelodeon",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 20.15,
+        "queueMs": 0,
+        "ttftMs": 3894,
+        "promptTokens": 300,
+        "promptMs": 3890.9,
+        "promptTokS": 77.1,
+        "genTokens": 15,
+        "genMs": 1340.1,
+        "genTokS": 10.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    },
+    {
+      "questionId": "5a7e1f5655429965cec5ea81",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 34,
+        "generatingMs": 45,
+        "firstTokenMs": 3045,
+        "doneMs": 4237,
+        "totalMs": 4237
+      },
+      "outcome": "answered",
+      "answer": "Stephen Ireland",
+      "gold": "Stephen James Ireland",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 21.22,
+        "queueMs": 0,
+        "ttftMs": 2621,
+        "promptTokens": 205,
+        "promptMs": 2619.1,
+        "promptTokS": 78.3,
+        "genTokens": 18,
+        "genMs": 1570.5,
+        "genTokS": 10.8
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 2
+    },
+    {
+      "questionId": "5a7e23655542997cc2c47528",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 31,
+        "generatingMs": 39,
+        "firstTokenMs": 4877,
+        "doneMs": 5943,
+        "totalMs": 5943
+      },
+      "outcome": "answered",
+      "answer": "8,211",
+      "gold": "566",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 18.67,
+        "queueMs": 0,
+        "ttftMs": 4464,
+        "promptTokens": 344,
+        "promptMs": 4462.7,
+        "promptTokS": 77.1,
+        "genTokens": 16,
+        "genMs": 1438.1,
+        "genTokS": 10.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    },
+    {
+      "questionId": "5a7fb23f5542994857a767be",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 34,
+        "generatingMs": 45,
+        "firstTokenMs": 5122,
+        "doneMs": 6004,
+        "totalMs": 6004
+      },
+      "outcome": "answered",
+      "answer": "CHO",
+      "gold": "CHO",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 20.75,
+        "queueMs": 0,
+        "ttftMs": 4719,
+        "promptTokens": 371,
+        "promptMs": 4716.7,
+        "promptTokS": 78.7,
+        "genTokens": 14,
+        "genMs": 1238.6,
+        "genTokS": 10.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a7fc8d05542992e7d278d86",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 40,
+        "generatingMs": 56,
+        "firstTokenMs": 7637,
+        "doneMs": 9373,
+        "totalMs": 9373
+      },
+      "outcome": "answered",
+      "answer": "Iceal E. \"Gene\" Hambleton",
+      "gold": "Lieutenant Colonel Iceal E. \"Gene\" Hambleton",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 25.77,
+        "queueMs": 0,
+        "ttftMs": 7318,
+        "promptTokens": 541,
+        "promptMs": 7178.2,
+        "promptTokS": 75.4,
+        "genTokens": 23,
+        "genMs": 2133.2,
+        "genTokS": 10.3
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 10
+    },
+    {
+      "questionId": "5a80956e5542996402f6a579",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 46,
+        "generatingMs": 57,
+        "firstTokenMs": 5543,
+        "doneMs": 6582,
+        "totalMs": 6583
+      },
+      "outcome": "answered",
+      "answer": "Caligula",
+      "gold": "Gaius Julius Caesar Augustus Germanicus",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 31.72,
+        "queueMs": 0,
+        "ttftMs": 5121,
+        "promptTokens": 386,
+        "promptMs": 5119.2,
+        "promptTokS": 75.4,
+        "genTokens": 16,
+        "genMs": 1402.3,
+        "genTokS": 10.7
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    },
+    {
+      "questionId": "5a81ad9855429903bc27b9a3",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 29,
+        "generatingMs": 36,
+        "firstTokenMs": 4466,
+        "doneMs": 5737,
+        "totalMs": 5737
+      },
+      "outcome": "answered",
+      "answer": "Boxing Day, 2004",
+      "gold": "the day after Christmas Day",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 15.97,
+        "queueMs": 0,
+        "ttftMs": 4073,
+        "promptTokens": 310,
+        "promptMs": 4071.7,
+        "promptTokS": 76.1,
+        "genTokens": 20,
+        "genMs": 1625.9,
+        "genTokS": 11.7
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 7
+    },
+    {
+      "questionId": "5a81d59a55429903bc27b9d6",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 27,
+        "generatingMs": 36,
+        "firstTokenMs": 4118,
+        "doneMs": 5294,
+        "totalMs": 5294
+      },
+      "outcome": "answered",
+      "answer": "Tsavo West National Park",
+      "gold": "Tsavo East National Park",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 16.7,
+        "queueMs": 0,
+        "ttftMs": 3723,
+        "promptTokens": 287,
+        "promptMs": 3721.8,
+        "promptTokS": 77.1,
+        "genTokens": 18,
+        "genMs": 1533.7,
+        "genTokS": 11.1
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 5
+    },
+    {
+      "questionId": "5a81ff62554299676cceb1c4",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 35,
+        "generatingMs": 43,
+        "firstTokenMs": 3544,
+        "doneMs": 4586,
+        "totalMs": 4586
+      },
+      "outcome": "answered",
+      "answer": "director",
+      "gold": "director",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 23.72,
+        "queueMs": 0,
+        "ttftMs": 3157,
+        "promptTokens": 256,
+        "promptMs": 3155.4,
+        "promptTokS": 81.1,
+        "genTokens": 17,
+        "genMs": 1385.5,
+        "genTokS": 11.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a8220db5542995ce29dccc1",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 28,
+        "generatingMs": 38,
+        "firstTokenMs": 4411,
+        "doneMs": 5397,
+        "totalMs": 5397
+      },
+      "outcome": "answered",
+      "answer": "Rose Mary Woods",
+      "gold": "Rose Mary Woods",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 17.68,
+        "queueMs": 0,
+        "ttftMs": 4143,
+        "promptTokens": 306,
+        "promptMs": 4000.3,
+        "promptTokS": 76.5,
+        "genTokens": 16,
+        "genMs": 1355.4,
+        "genTokS": 11.1
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    },
+    {
+      "questionId": "5a82930655429966c78a6a5e",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 33,
+        "generatingMs": 43,
+        "firstTokenMs": 6431,
+        "doneMs": 7343,
+        "totalMs": 7343
+      },
+      "outcome": "answered",
+      "answer": "1963",
+      "gold": "2010 NCAA Division",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 20.77,
+        "queueMs": 0,
+        "ttftMs": 6003,
+        "promptTokens": 456,
+        "promptMs": 5999,
+        "promptTokS": 76,
+        "genTokens": 15,
+        "genMs": 1297.1,
+        "genTokS": 10.8
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 2
+    },
+    {
+      "questionId": "5a83a7e15542992ef85e2347",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 27,
+        "generatingMs": 36,
+        "firstTokenMs": 5886,
+        "doneMs": 7316,
+        "totalMs": 7316
+      },
+      "outcome": "answered",
+      "answer": "Dan Castellaneta",
+      "gold": "Daniel Louis Castellaneta",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 16.37,
+        "queueMs": 0,
+        "ttftMs": 5461,
+        "promptTokens": 427,
+        "promptMs": 5459.5,
+        "promptTokS": 78.2,
+        "genTokens": 20,
+        "genMs": 1815.7,
+        "genTokS": 10.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a848b5c5542997175ce1ef2",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 27,
+        "generatingMs": 38,
+        "firstTokenMs": 5778,
+        "doneMs": 7018,
+        "totalMs": 7018
+      },
+      "outcome": "answered",
+      "answer": "glam-style funk metal",
+      "gold": "Glam metal",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 17.04,
+        "queueMs": 0,
+        "ttftMs": 5348,
+        "promptTokens": 422,
+        "promptMs": 5345.8,
+        "promptTokS": 78.9,
+        "genTokens": 18,
+        "genMs": 1631,
+        "genTokS": 10.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 5
+    },
+    {
+      "questionId": "5a860baa554299211dda2a4c",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 27,
+        "generatingMs": 42,
+        "firstTokenMs": 8521,
+        "doneMs": 9603,
+        "totalMs": 9603
+      },
+      "outcome": "answered",
+      "answer": "Liverpool F.C.",
+      "gold": "Watford Football Club",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 16.6,
+        "queueMs": 0,
+        "ttftMs": 8221,
+        "promptTokens": 619,
+        "promptMs": 8090.4,
+        "promptTokS": 76.5,
+        "genTokens": 16,
+        "genMs": 1465.8,
+        "genTokS": 10.2
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a86ebac55429960ec39b6d6",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 58,
+        "generatingMs": 69,
+        "firstTokenMs": 5146,
+        "doneMs": 6227,
+        "totalMs": 6227
+      },
+      "outcome": "answered",
+      "answer": "Mondelez International",
+      "gold": "Mondelez International, Inc.",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 45.66,
+        "queueMs": 0,
+        "ttftMs": 4690,
+        "promptTokens": 366,
+        "promptMs": 4688.5,
+        "promptTokS": 78.1,
+        "genTokens": 17,
+        "genMs": 1466.9,
+        "genTokS": 10.9
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a8753c05542994846c1cd62",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 10,
+        "retrievalMs": 33,
+        "generatingMs": 42,
+        "firstTokenMs": 7592,
+        "doneMs": 9271,
+        "totalMs": 9271
+      },
+      "outcome": "answered",
+      "answer": "NBA All-Star Game, All-NBA Team",
+      "gold": "All-NBA Team",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 20.16,
+        "queueMs": 0,
+        "ttftMs": 7189,
+        "promptTokens": 550,
+        "promptMs": 7186.9,
+        "promptTokS": 76.5,
+        "genTokens": 23,
+        "genMs": 2038.5,
+        "genTokS": 10.8
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 10
+    },
+    {
+      "questionId": "5a8887a055429938390d3f72",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 34,
+        "generatingMs": 43,
+        "firstTokenMs": 5149,
+        "doneMs": 6500,
+        "totalMs": 6500
+      },
+      "outcome": "answered",
+      "answer": "Rocky Boy's Indian Reservation",
+      "gold": "Rocky Boy's Indian Reservation",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 22.96,
+        "queueMs": 0,
+        "ttftMs": 4737,
+        "promptTokens": 384,
+        "promptMs": 4735.3,
+        "promptTokS": 81.1,
+        "genTokens": 19,
+        "genMs": 1719.2,
+        "genTokS": 10.5
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 6
+    },
+    {
+      "questionId": "5a888c9d5542997e5c09a612",
+      "type": "comparison",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 30,
+        "generatingMs": 39,
+        "firstTokenMs": 6787,
+        "doneMs": 7936,
+        "totalMs": 7936
+      },
+      "outcome": "answered",
+      "answer": "Audioslave",
+      "gold": "Audioslave",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 19.06,
+        "queueMs": 0,
+        "ttftMs": 6482,
+        "promptTokens": 503,
+        "promptMs": 6347.7,
+        "promptTokS": 79.2,
+        "genTokens": 17,
+        "genMs": 1545.1,
+        "genTokS": 10.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 4
+    },
+    {
+      "questionId": "5a889d18554299206df2b310",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 44,
+        "generatingMs": 56,
+        "firstTokenMs": 5019,
+        "doneMs": 6343,
+        "totalMs": 6343
+      },
+      "outcome": "answered",
+      "answer": "punk rock band",
+      "gold": "band",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 31.35,
+        "queueMs": 0,
+        "ttftMs": 4597,
+        "promptTokens": 348,
+        "promptMs": 4594.2,
+        "promptTokS": 75.7,
+        "genTokens": 19,
+        "genMs": 1690,
+        "genTokS": 10.7
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    },
+    {
+      "questionId": "5a88e605554299206df2b39c",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 34,
+        "generatingMs": 43,
+        "firstTokenMs": 6575,
+        "doneMs": 7509,
+        "totalMs": 7510
+      },
+      "outcome": "answered",
+      "answer": "8211",
+      "gold": "8,211 at the 2010 census",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 22.08,
+        "queueMs": 0,
+        "ttftMs": 6156,
+        "promptTokens": 471,
+        "promptMs": 6150.5,
+        "promptTokS": 76.6,
+        "genTokens": 15,
+        "genMs": 1311.6,
+        "genTokS": 10.7
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 2
+    },
+    {
+      "questionId": "5a89a13c55429946c8d6e97a",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 9,
+        "retrievalMs": 28,
+        "generatingMs": 38,
+        "firstTokenMs": 4494,
+        "doneMs": 5457,
+        "totalMs": 5458
+      },
+      "outcome": "answered",
+      "answer": "Pontotoc",
+      "gold": "Lee County, Mississippi",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 17.2,
+        "queueMs": 1,
+        "ttftMs": 4079,
+        "promptTokens": 314,
+        "promptMs": 4077.5,
+        "promptTokS": 77,
+        "genTokens": 16,
+        "genMs": 1338.1,
+        "genTokS": 11.2
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    },
+    {
+      "questionId": "5a8aee3d55429950cd6afc01",
+      "type": "comparison",
+      "status": 200,
+      "client": {
+        "acceptedMs": 7,
+        "retrievalMs": 26,
+        "generatingMs": 39,
+        "firstTokenMs": 4223,
+        "doneMs": 5228,
+        "totalMs": 5229
+      },
+      "outcome": "answered",
+      "answer": "Clianthus",
+      "gold": "Clianthus",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 15.62,
+        "queueMs": 0,
+        "ttftMs": 3825,
+        "promptTokens": 294,
+        "promptMs": 3822.3,
+        "promptTokS": 76.9,
+        "genTokens": 16,
+        "genMs": 1363.2,
+        "genTokS": 11
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    },
+    {
+      "questionId": "5a8c4c5f554299585d9e3651",
+      "type": "comparison",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 33,
+        "generatingMs": 45,
+        "firstTokenMs": 4287,
+        "doneMs": 5076,
+        "totalMs": 5076
+      },
+      "outcome": "answered",
+      "answer": "five",
+      "gold": "five",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 21.26,
+        "queueMs": 0,
+        "ttftMs": 4017,
+        "promptTokens": 283,
+        "promptMs": 3883.1,
+        "promptTokS": 72.9,
+        "genTokens": 14,
+        "genMs": 1144.8,
+        "genTokS": 11.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a8cc08455429941ae14deea",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 31,
+        "generatingMs": 41,
+        "firstTokenMs": 4961,
+        "doneMs": 5738,
+        "totalMs": 5738
+      },
+      "outcome": "answered",
+      "answer": "England",
+      "gold": "Northern Irish",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 20.06,
+        "queueMs": 0,
+        "ttftMs": 4552,
+        "promptTokens": 369,
+        "promptMs": 4550.1,
+        "promptTokS": 81.1,
+        "genTokens": 14,
+        "genMs": 1143.9,
+        "genTokS": 11.4
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a8d0e305542994ba4e3dbbe",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 31,
+        "generatingMs": 41,
+        "firstTokenMs": 5761,
+        "doneMs": 6685,
+        "totalMs": 6685
+      },
+      "outcome": "answered",
+      "answer": "Port Jefferson",
+      "gold": "Town of Brookhaven",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 19.81,
+        "queueMs": 0,
+        "ttftMs": 5371,
+        "promptTokens": 435,
+        "promptMs": 5368.4,
+        "promptTokS": 81,
+        "genTokens": 15,
+        "genMs": 1272.9,
+        "genTokS": 11
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 2
+    },
+    {
+      "questionId": "5a8d93bf554299068b959d46",
+      "type": "comparison",
+      "status": 200,
+      "client": {
+        "acceptedMs": 7,
+        "retrievalMs": 28,
+        "generatingMs": 35,
+        "firstTokenMs": 3603,
+        "doneMs": 4668,
+        "totalMs": 4668
+      },
+      "outcome": "answered",
+      "answer": "no",
+      "gold": "no",
+      "nCitations": 2,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 17.87,
+        "queueMs": 0,
+        "ttftMs": 3216,
+        "promptTokens": 263,
+        "promptMs": 3214.4,
+        "promptTokS": 81.8,
+        "genTokens": 17,
+        "genMs": 1415.5,
+        "genTokS": 11.3
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a8e0c595542995085b373b0",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 8,
+        "retrievalMs": 30,
+        "generatingMs": 42,
+        "firstTokenMs": 5900,
+        "doneMs": 6667,
+        "totalMs": 6667
+      },
+      "outcome": "answered",
+      "answer": "Detroit",
+      "gold": "Belleville",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 18.76,
+        "queueMs": 0,
+        "ttftMs": 5500,
+        "promptTokens": 440,
+        "promptMs": 5497.1,
+        "promptTokS": 80,
+        "genTokens": 14,
+        "genMs": 1124.6,
+        "genTokS": 11.6
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 1
+    },
+    {
+      "questionId": "5a8e61165542995085b3741a",
+      "type": "bridge",
+      "status": 200,
+      "client": {
+        "acceptedMs": 7,
+        "retrievalMs": 32,
+        "generatingMs": 41,
+        "firstTokenMs": 5323,
+        "doneMs": 6325,
+        "totalMs": 6325
+      },
+      "outcome": "answered",
+      "answer": "Northern Renaissance style",
+      "gold": "largest Mission Revival Style building in the United States",
+      "nCitations": 1,
+      "passagesInPrompt": 3,
+      "timings": {
+        "retrievalMs": 21.37,
+        "queueMs": 0,
+        "ttftMs": 5061,
+        "promptTokens": 381,
+        "promptMs": 4925.3,
+        "promptTokS": 77.4,
+        "genTokens": 16,
+        "genMs": 1354.7,
+        "genTokS": 11.1
+      },
+      "promptVersion": "fbca24c43c2c0fcf",
+      "tokenEvents": 3
+    }
+  ]
+}
