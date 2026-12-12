@@ -1,0 +1,51 @@
+# CI / e2e override: Ask through a deterministic fake llama-server instead of the real
+# llm (no 2.1 GB GGUF, answers in under a second). Never used in production, never with
+# the `gen` profile (the real llm and this fake are separate services; the api talks to
+# whichever LLM_URL names).
+#
+#   export FAKE_LLM_KEY=any-dummy-value-of-32-or-more-characters   # not a secret
+#   export COMPOSE_FILE=docker-compose.yml:docker-compose.fake-llm.yml   # as in ci.yml
+#   docker compose up -d --build --wait
+#   docker compose --profile e2e run --rm -e E2E_FAKE_LLM=1 e2e npx playwright test --project ask
+#
+# On a machine whose default project holds a real stack, use a throwaway project (-p) AND
+# other image names: a project name does not namespace the `rag-eval-lab/*:dev` tags, so
+# a build would retag the images the real stack runs (lessons.md, 2026-12-12).
+#
+# The fake is apps/api/test/fake-llama.ts (the api's Jest fake) behind
+# apps/api/test/fake-llm/server.ts: same routes and SSE format as llama-server b13119,
+# same bearer-key check, answers chosen by markers in the question (see server.ts).
+# On WSL with docker.exe, list FAKE_LLM_KEY in WSLENV.
+services:
+  fake-llm:
+    build:
+      context: ./apps/api
+      dockerfile: test/fake-llm/Dockerfile
+    image: rag-eval-lab/fake-llm:dev
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    environment:
+      # Same variable name as the real llm (env, not argv).
+      LLAMA_API_KEY: ${FAKE_LLM_KEY:?export FAKE_LLM_KEY (dummy, 32+ characters)}
+    mem_limit: 128m
+    networks: [backend]
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    environment:
+      LLM_URL: http://fake-llm:8080
+      LLM_API_KEY: ${FAKE_LLM_KEY:?export FAKE_LLM_KEY (dummy, 32+ characters)}
+      # The whole Playwright run is one client IP; the default 4 asks per minute would
+      # turn the Ask journeys into 429s. The 429 path itself is covered by the api's Jest
+      # e2e suite (ask.e2e-spec.ts).
+      ASK_LIMIT_PER_MIN: "30"
+    depends_on:
+      fake-llm:
+        condition: service_healthy

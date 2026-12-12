@@ -11,6 +11,10 @@ import { defineConfig, devices, type Project } from '@playwright/test';
 //   first; the project fails (never skips) if they are missing.
 // - E2E_SCREENSHOTS=1 adds `screenshots`: clean page captures into SCREENSHOT_DIR, on the
 //   real-runs data. Not a test of behaviour; run it on purpose.
+// - E2E_FAKE_LLM=1 adds the `ask` project (tests/ask*.spec.ts): Ask journeys through
+//   web -> api -> the deterministic fake llama-server. Needs the stack started with
+//   docker-compose.fake-llm.yml (see that file); without it the api answers Ask with 503.
+//   Answers are picked by markers in the question (apps/api/test/fake-llm/server.ts).
 // - E2E_FAULT=ml-down | no-index runs only the fault journey of that name, against a
 //   stack the caller has broken on purpose (commands below).
 //
@@ -29,14 +33,16 @@ import { defineConfig, devices, type Project } from '@playwright/test';
 const fault = process.env.E2E_FAULT;
 const evalRuns = process.env.E2E_EVAL_RUNS;
 const chrome = { ...devices['Desktop Chrome'] };
+const askSpecs = /\/ask[\w-]*\.spec\.ts$/;
 
 const normal: Project[] = [
   {
     name: 'chromium',
-    testIgnore: [/faults\.spec\.ts/, /real-runs\.spec\.ts/, /screenshots\.spec\.ts/],
+    testIgnore: [/faults\.spec\.ts/, /real-runs\.spec\.ts/, /screenshots\.spec\.ts/, askSpecs],
     use: chrome,
   },
   ...(evalRuns ? [{ name: 'real-runs', testMatch: /real-runs\.spec\.ts/, use: chrome }] : []),
+  ...(process.env.E2E_FAKE_LLM ? [{ name: 'ask', testMatch: askSpecs, use: chrome }] : []),
   ...(process.env.E2E_SCREENSHOTS
     ? [{ name: 'screenshots', testMatch: /screenshots\.spec\.ts/, use: chrome }]
     : []),

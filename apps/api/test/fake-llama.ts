@@ -11,6 +11,10 @@ import type { AddressInfo } from 'node:net';
  * Like llama-server it cancels a request when the client goes away (after
  * `cancelDelayMs`, i.e. at its next check). It records every request and the highest
  * number of concurrent generations it ever saw.
+ *
+ * The same class runs as the `fake-llm` container for the browser e2e path
+ * (test/fake-llm/server.ts, docker-compose.fake-llm.yml): there it listens on 0.0.0.0,
+ * takes its key from the environment and picks a script per request (`pick`).
  */
 export interface Script {
   /** The full model output, streamed in `tokens` pieces. */
@@ -55,10 +59,19 @@ export class FakeLlama {
   private server!: Server;
   url = '';
 
-  async start(): Promise<void> {
+  /**
+   * @param key the bearer key every route except /health requires (as `--api-key`).
+   * @param pick optional per-request overrides of `script`, from the chat request body.
+   */
+  constructor(
+    readonly key: string = FAKE_KEY,
+    readonly pick?: (body: Record<string, unknown>) => Partial<Script> | undefined,
+  ) {}
+
+  async start(port = 0, host = '127.0.0.1'): Promise<void> {
     this.server = createServer((req, res) => void this.handle(req, res));
-    await new Promise<void>((r) => this.server.listen(0, '127.0.0.1', r));
-    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    await new Promise<void>((r) => this.server.listen(port, host, r));
+    this.url = `http://${host}:${(this.server.address() as AddressInfo).port}`;
   }
 
   async stop(): Promise<void> {
@@ -88,7 +101,7 @@ export class FakeLlama {
     if (req.url === '/health') {
       return json(this.script.healthy ? 200 : 503, { status: this.script.healthy ? 'ok' : 'x' });
     }
-    if (req.headers.authorization !== `Bearer ${FAKE_KEY}`) {
+    if (req.headers.authorization !== `Bearer ${this.key}`) {
       return json(401, { error: { message: 'Invalid API Key', code: 401 } });
     }
     if (req.url === '/metrics') {
@@ -119,7 +132,7 @@ export class FakeLlama {
     res: ServerResponse,
   ): Promise<void> {
     this.completions.push(body);
-    const s = this.script;
+    const s: Script = { ...this.script, ...this.pick?.(body) };
     if (s.fault === 'http500') {
       res.writeHead(500, { 'content-type': 'application/json' });
       return void res.end('{"error":{"code":500,"message":"boom"}}');
