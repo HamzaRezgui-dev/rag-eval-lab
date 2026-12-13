@@ -760,6 +760,31 @@ describe('stored answers once the daily budget is used up (DOS-13 (4), ADR-048)'
       await capped.app.close();
     }
   });
+
+  it('both caps used up: the global budget wins, so a capped client still gets stored answers (review S1)', async () => {
+    // ADR-048 amendment 2026-12-13: caps.check() tests the global budget first, so a
+    // client over its own cap is told daily_budget_reached and admitted stored-only.
+    const both = await makeApp(testConfig(llm, { dailyPerClient: 1, dailyGlobal: 1 }), {
+      stored: testStoredAnswers(),
+    });
+    try {
+      const ip = freshIp();
+      // this client's one generation is also the day's last unit
+      expect(names(await ask(both.base, Q, { ip })).at(-1)).toBe('done');
+      llm.reset();
+      const stored = await ask(both.base, DQ, { ip });
+      expect(stored.status).toBe(200);
+      expect(names(stored)).toEqual(['accepted', 'retrieval', 'done']);
+      expect(stored.events.at(-1)?.data.outcome).toBe('stored');
+      const other = await ask(both.base, Q, { ip }); // free text: no stored answer
+      expect(other.status).toBe(503);
+      expect(other.json?.code).toBe('daily_budget_reached');
+      expect(llm.completions).toHaveLength(0);
+      expect(llm.tokenized).toHaveLength(0);
+    } finally {
+      await both.app.close();
+    }
+  });
 });
 
 describe('stored answer when the budget runs out while an ask waits for the slot', () => {

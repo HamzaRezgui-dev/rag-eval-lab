@@ -41,7 +41,9 @@ export class DailyCaps {
     return this.perKey.has(key) || this.perKey.size < MAX_KEYS ? key : OVERFLOW_KEY;
   }
 
-  /** Would a generation for this key be allowed now? Does not count. */
+  /** Would a generation for this key be allowed now? Does not count. The global budget
+   * is tested first on purpose: once it is used up, every client gets
+   * `daily_budget_reached` and may still get stored answers (ADR-048, 2026-12-13). */
   check(key: string): CapDecision {
     this.roll();
     const retryAfterS = secondsToUtcMidnight(this.clock.now());
