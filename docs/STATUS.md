@@ -1,8 +1,12 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-12 (backend-dev after the M4 review: S1, S2, N1 to N4 fixed, stored gen200 answers when the budget is used up (ADR-048), ml warm-up for the cold first dense ask (ADR-049); before that devops: CI security job fixed with a time-boxed orjson waiver, ADR-047)
+**Last updated**: 2026-12-13 (test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
 
-**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 built and reviewed at `6b5dd0b`; review fixes done locally, test-engineer S4 next)
+**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); S4 tests and re-check fixes local, not pushed; re-check passed, waiting on Hamza's push approval)
+
+> Resume check 2026-12-13: STATUS said the M4 commits were local, but `origin/main` was already
+> at `3c20721` (Hamza pushed them on 2026-12-12). Items below marked "local, not pushed" up to
+> `3c20721` are in fact pushed. api 470 unit + 163 e2e and web 477 matched; ml not run (Docker off).
 
 ## Done
 - **Design** (approved 2026-12-05): `docs/plan.md` (milestones M1 to M6 in section 13),
@@ -54,9 +58,27 @@
     "docker-compose.yml at code_version", not copied).
 
 ## Next
-0. **test-engineer**: the reviewer's S4, a stronger lane-G test for `/internal/answer`.
-   Then reviewer re-check of the post-review commits, then ask Hamza before pushing.
-1. **backend-dev after the M4 review: done (2026-12-12), local commits, not pushed**
+0. **test-engineer S4: done (2026-12-13), local commits, not pushed** (`b8d6a7a` tests,
+   `62bf83e` docs; `docs/test-strategy.md` "Lane G on `/internal/answer`", lessons.md
+   2026-12-13). 7 deterministic e2e tests in `apps/api/test/ask.e2e-spec.ts` (describe at
+   line 860): ordering both ways, FIFO among internal calls, shared capacity (503 `busy`),
+   lane freed only after llm lets go on disconnect, and after an llm reset. Mutation
+   check: bypassing the lane fails 6/7, a separate lane 7/7, skipping the drain 1/7 (the
+   test aimed at it). api 470 unit + 170 e2e; full e2e 10/10 repeats; new block 10/10
+   under process stalls. No production code changed.
+   **Reviewer re-check of `6b5dd0b..HEAD` (2026-12-13): no blockers.** Earlier S1, S2,
+   N1 to N4 and S4 confirmed fixed; ADR-048 security (free text cannot reach a stored
+   answer, `__proto__` keys, budget race) and ADR-049 warm-up (Docker healthcheck uses
+   `/health/live`) checked OK. One should-fix and three nits, all done by backend-dev
+   (`093ddae` test, `80bd5e0` ADR-048 amendment 2026-12-13): once the global budget is
+   used up the per-client cap does not apply to stored-only asks (kept on purpose, no
+   generation cost; e2e locks the order, swapping it fails the test); ADR says prefix
+   match, not "top-3"; note on future `in_prompt` prefixes in the ADR and
+   `build-stored-answers.mjs`; admission tokenize ignoring client abort (bounded by 2 s)
+   recorded as a known limitation. api 470 unit + 171 e2e, lint and typecheck clean.
+   Not run: `make test-ml` (Docker off; no ml change since `ef9c788`, which CI ran green).
+   **Next: Hamza approves the push of `b8d6a7a`..HEAD, then M4 is closed and M5 starts.**
+1. **backend-dev after the M4 review: done (2026-12-12), pushed (in `3c20721`)**
    (`3d7d40e`..`ef9c788` plus the docs commit; lessons.md, the three entries after
    "orjson advisories"):
    - S1 (`3d7d40e`): a client that left during admission was never cancelled (it got
@@ -208,7 +230,8 @@
 - For Hamza (not blocking the next agents):
   - add `LLM_API_KEY` (32+ random characters) and `SERVE_SUBSET` to `.env.example`, and a
     key to his own `.env` if he wants Ask in his local stack;
-  - upcoming: approval to push M4 (the local commits since `0458657`); deploy timing for M5.
+  - upcoming: approval to push the S4 commits (M4 up to `3c20721` is already pushed); deploy timing for M5;
+  - the Dependabot images PR (ml, db, e2e) has a failing ci run (49025286607).
 - For the security audit: ADR-041 skips the daily caps on `/internal/answer`, which differs
   from the wording of threat model EXP-11.
 - Still unconfirmed:
