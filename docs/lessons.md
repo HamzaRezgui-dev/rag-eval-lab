@@ -1198,3 +1198,30 @@ and settings (threads, context size, k).
 - Lesson: a concurrency test must fail when the guard is removed, and to know that, run
   it against that mutant. Write its cleanup for the failing case too, or the mutant run
   hangs instead of failing.
+
+### 2026-12-13: preparing the Coolify deploy with Docker off
+- Milestone: M5 (devops; ADR-050, `docs/deploy.md`).
+- What happened: Docker Desktop was off for the whole session, so no image could be built
+  or run. `docker.exe compose ... config` still worked: Compose parses, merges and
+  interpolates the files without the daemon. That was enough to render
+  `docker-compose.prod.yml`, run both compose checks on it, test a pinned copy, and test
+  that an override file can add OCI `build.labels` to the short-form `build: ./db`
+  entries of the dev file (the publish job relies on that merge).
+- What broke: running the existing generator check on the new prod file failed with
+  "llm must have no traefik.* labels". The prod file adds `traefik.enable=false` to every
+  internal service as a second layer against Coolify's auto-domains (EXP-1), and the check
+  rejected every `traefik.` key. Fix: the llm check now accepts exactly
+  `traefik.enable=false` and still rejects any other Traefik label.
+- How the checks were tested without the real thing: the prod compose check against 19
+  mutations of the rendered config (each must fail, each did); the publish job's push
+  step run with a stub `docker` whose output the pin script then had to accept; the
+  smoke script against a fake web origin in node tests (including an SSE stream split at
+  every byte and a stream delivered in one read); `vps-check.sh` against a stub `docker`
+  for a clean and a broken deployment. A first stub run printed container names where
+  the network's `internal` flag belonged: the stub read the wrong argument position, not
+  a script bug, but it shows how little a stub proves about the real `docker inspect`.
+- Still open: everything that needs GitHub, a Docker daemon or Coolify (`docs/deploy.md`,
+  "What is verified, and what is not").
+- Lesson: `compose config` needs no daemon, so compose files can be checked anywhere; but
+  every check written against a stub has to be re-run once on the real engine, which is
+  why vps-check's first real output goes into this file.

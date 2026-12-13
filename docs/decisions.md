@@ -1555,3 +1555,62 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   there (sre, M5).
 - Revisit when: the served corpus grows enough that 8 queries no longer warm it (check
   `dense_warmed` query times on `full`), or cold retrievals show up after startup.
+
+## ADR-050: Production release = a commit that pins GHCR digests; images published by a CI job
+- Date: 2026-12-13
+- Status: Accepted (M5, devops); the Coolify-side behaviours it relies on are listed in
+  `docs/deploy.md` "What is verified" and checked after the first deploy by
+  `scripts/vps-check.sh`.
+- Context: ADR-023 builds images in GitHub Actions and pulls them from GHCR; the threat
+  model wants `packages: write` only on a job that runs on pushes to main (SC-1), images
+  referenced by digest with the digests recorded (SC-2), and no Coolify token in GitHub.
+  Coolify's Docker Compose build pack deploys whatever compose file the deployed commit
+  holds. The design also baked bge into the ml image (ADR-025), but since M3 ml reads bge
+  from the `models` volume, filled by the `fetch` one-shot, in dev and CI.
+- Options considered (publishing):
+  1. A separate workflow on push to main. Cons: runs in parallel with CI, so images of a
+     red commit reach GHCR.
+  2. A `workflow_run` workflow after ci. Cons: a second trigger type to reason about
+     (it runs the default branch's workflow file), for the same result as option 3.
+  3. A `publish` job in ci.yml with `needs:` on every other job and
+     `if: push && main`; job-level `permissions: {contents: read, packages: write}`.
+     Rebuilds the six images (artifacts between jobs would be about as slow), runs the
+     non-root check and the same Trivy policy, pushes `sha-<commit>` tags, and uploads
+     tag@digest as the `prod-images` artifact.
+- Options considered (what Coolify deploys):
+  a. A mutable tag (`:main`, or `sha-` set as a Coolify variable). Cons: SC-2; the
+     deployed state lives in Coolify's UI, not in git.
+  b. Digests as Coolify variables. Cons: same; six values to paste per release.
+  c. `docker-compose.prod.yml` holds `name:sha-<commit>@sha256:<digest>` for each
+     image, written by `scripts/pin-prod-images.mjs` from the artifact; the pin commit
+     is the release. Pros: reviewable diff, git history is the release log, rollback is a
+     revert, the tag keeps it readable while the digest is what Docker uses. Cons: one
+     manual step per release; every pin commit runs CI and publishes a set nobody pins.
+- Options considered (bge in production):
+  i. Bake bge into the ml image (ADR-025 as written). Cons: changes the ml image and its
+     load path for production only, and adds 268 MB to every pushed ml image.
+  ii. A `models-init` one-shot (the ml image running `fetch --what bge`, egress network,
+     no credentials) before ml, exactly like `llm-init` for the GGUF. On later deploys it
+     re-verifies size and sha256 without network; ml checks the sha256 again at load.
+- Decision: 3, c and ii. Coolify resource type Docker Compose with
+  `/docker-compose.prod.yml` (images only, no `build:`); only web gets a domain; every
+  other service carries `traefik.enable=false`; no `ports:` anywhere; `SERVE_SUBSET` is
+  the literal `full`; `INTERNAL_*` never appears. No YAML anchors or `x-` keys in the
+  prod file, because Coolify rewrites it. `.github/scripts/check-compose-prod.mjs` (CI
+  lint job and `make lint`) enforces all of this plus the plan.md section 10 limits,
+  memswap = mem for llm/db/ml, `oom_score_adj` (llm 0, db -500), cpusets, users,
+  read-only rootfs, health checks and log rotation; `--require-pinned` is run before a
+  deploy. `check-compose-llm.mjs` now runs on both compose files and accepts
+  `traefik.enable=false` as llm's only Traefik label.
+- Why: the deployed artifact is the scanned one, identified by digest in git; GitHub
+  never holds a credential for the VPS; production loads models the same way dev and CI
+  do.
+- Consequences: deploy = pin commit + Deploy in Coolify (auto-deploy only with watch
+  path `docker-compose.prod.yml`, `docs/deploy.md` step 10). GHCR packages must be made
+  public once. ADR-025's "bge baked into the image" is superseded by models-init (the
+  search path still restarts without network once the volume holds the files). ADR-023's
+  "digests recorded in docs/deploy.md" becomes "digests in docker-compose.prod.yml at the
+  pin commit". Publish wall time on GitHub: not measured.
+- Revisit when: releases become frequent enough that the manual pin is a chore (then a
+  bot PR from the publish job, which needs `contents: write` and `pull-requests: write`),
+  or Coolify turns out to drop a setting the stack depends on (vps-check).
