@@ -2,7 +2,7 @@
 
 **Last updated**: 2026-12-13 (test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
 
-**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); S4 tests and re-check fixes local, not pushed; re-check passed, waiting on Hamza's push approval)
+**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
 
 > Resume check 2026-12-13: STATUS said the M4 commits were local, but `origin/main` was already
 > at `3c20721` (Hamza pushed them on 2026-12-12). Items below marked "local, not pushed" up to
@@ -77,7 +77,8 @@
    `build-stored-answers.mjs`; admission tokenize ignoring client abort (bounded by 2 s)
    recorded as a known limitation. api 470 unit + 171 e2e, lint and typecheck clean.
    Not run: `make test-ml` (Docker off; no ml change since `ef9c788`, which CI ran green).
-   **Next: Hamza approves the push of `b8d6a7a`..HEAD, then M4 is closed and M5 starts.**
+   **Pushed 2026-12-13 (`3c20721..b639b30`, approved by Hamza); ci run 49164376843 green,
+   all 9 jobs (eval gate not triggered: no retrieval change). M4 is closed. Next: M5.**
 1. **backend-dev after the M4 review: done (2026-12-12), pushed (in `3c20721`)**
    (`3d7d40e`..`ef9c788` plus the docs commit; lessons.md, the three entries after
    "orjson advisories"):
