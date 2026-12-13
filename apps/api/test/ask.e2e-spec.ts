@@ -1,8 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { AnswerService } from '../src/ask/answer.service';
 import { AskController } from '../src/ask/ask.controller';
+import { AskState } from '../src/ask/ask.state';
 import { InternalController } from '../src/ask/internal.controller';
-import { FakeLlama } from './fake-llama';
+import type { AppConfig } from '../src/config';
+import { FAKE_KEY, FakeLlama, type Script } from './fake-llama';
 import {
   DATASET_TEXT,
   type Harness,
@@ -793,7 +795,7 @@ describe('/internal/answer (EXP-7, EXP-11)', () => {
     expect(r.status).toBe(404);
   });
 
-  it('with the flag: wrong token 401; right token answers through the same lane', async () => {
+  it('with the flag: wrong token 401; right token answers with the reproducibility fields', async () => {
     const own = await makeApp(testConfig(llm, { internalEnabled: true, internalToken: TOKEN }));
     try {
       const wrong = await ask(own.base, Q, {
@@ -803,9 +805,11 @@ describe('/internal/answer (EXP-7, EXP-11)', () => {
       expect(wrong.status).toBe(401);
       expect(llm.completions).toHaveLength(0);
 
-      llm.reset({ promptMs: 500 });
-      const pub = ask(own.base, Q);
-      await until(() => llm.processing === 1);
+      // Sequential here: waiting in lane G is proven in "lane G applies to
+      // /internal/answer" below (review S4), with every generation held by the fake.
+      llm.reset();
+      const pub = await ask(own.base, Q);
+      expect(names(pub).at(-1)).toBe('done');
       const internal = await ask(
         own.base,
         { ...Q, k: 2 },
@@ -814,8 +818,6 @@ describe('/internal/answer (EXP-7, EXP-11)', () => {
           headers: { authorization: `Bearer ${TOKEN}` },
         },
       );
-      await pub;
-      expect(llm.maxConcurrent).toBe(1); // it waited for the public ask
       expect(internal.status).toBe(200);
       expect(internal.json).toMatchObject({
         result: 'done',
@@ -852,6 +854,221 @@ describe('/internal/answer (EXP-7, EXP-11)', () => {
     } finally {
       await own.app.close();
     }
+  });
+});
+
+describe('lane G applies to /internal/answer (ADR-041, review S4)', () => {
+  // /internal/answer skips the daily caps and the per-client rule, never lane G: llm must
+  // not see two generations at once, whichever route they come from. Each test fails if
+  // the internal route does not wait for the slot (no acquire), takes its ticket from
+  // another lane (not counted against capacity), or frees the slot before llm has let
+  // go of a cancelled or failed request.
+  //
+  // A fake of its own: a request is recognised by the tag in its question and gets that
+  // tag's script (usually a `hold`), so the test ends each generation when it chooses,
+  // and `order` is the order in which llm received them. Progress is read from what the
+  // api exposes (the shared lane's waiting count, a `queued` event), never from a sleep.
+  const TOKEN = 'internal-token-0123456789abcdef-xyz';
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  const scripts = new Map<string, Partial<Script>>();
+  const order: string[] = [];
+  const gen = new FakeLlama(FAKE_KEY, (body) => {
+    const tag = /LANETAG_[A-Z0-9]+/.exec(JSON.stringify(body.messages))?.[0];
+    if (tag === undefined) return undefined;
+    order.push(tag);
+    return scripts.get(tag);
+  });
+  let apps: Harness[] = [];
+  // Every hold, so a failing test (e.g. under a mutation) still ends its generations
+  // and Jest exits instead of waiting on held streams.
+  let holds: { resolve: () => void }[] = [];
+
+  const q = (tag: string) => ({ question: `Who directed Alien, ${tag}?`, config: 'dense' });
+  /** Generations tagged `tag` stay in their prompt phase until the returned resolve(). */
+  const held = (tag: string, extra: Partial<Script> = {}) => {
+    const d = deferred();
+    holds.push(d);
+    scripts.set(tag, { hold: d.promise, ...extra });
+    return d;
+  };
+  const app = async (over: Partial<AppConfig['ask']> = {}) => {
+    const a = await makeApp(
+      testConfig(gen, { internalEnabled: true, internalToken: TOKEN, ...over }),
+    );
+    apps.push(a);
+    return a;
+  };
+  const internal = (a: Harness, tag: string) =>
+    ask(a.base, q(tag), { path: '/internal/answer', headers: auth });
+  const waiting = (a: Harness) => a.app.get(AskState).lane.stats().waiting;
+  /** A public ask that records when it was told its queue position. */
+  const publicAsk = (a: Harness, tag: string) => {
+    const seen = { queued: false };
+    const reply = ask(a.base, q(tag), {
+      onProgress: (r) => {
+        if (r.events.some((e) => e.event === 'queued')) seen.queued = true;
+      },
+    });
+    return { reply, seen };
+  };
+
+  beforeAll(() => gen.start());
+  afterAll(() => gen.stop());
+  beforeEach(() => {
+    gen.reset();
+    scripts.clear();
+    order.length = 0;
+  });
+  afterEach(async () => {
+    holds.forEach((d) => d.resolve());
+    holds = [];
+    try {
+      await until(() => gen.processing === 0);
+    } finally {
+      await Promise.all(apps.map((a) => a.app.close()));
+      apps = [];
+    }
+  });
+
+  it('an internal call waits for the slot behind a public ask, then runs', async () => {
+    const a = await app();
+    const p1 = held('LANETAG_P1');
+    const pub = ask(a.base, q('LANETAG_P1'));
+    await until(() => gen.processing === 1);
+    let internalEnded = false;
+    const int = internal(a, 'LANETAG_I1').then((r) => {
+      internalEnded = true;
+      return r;
+    });
+    // Either it queues in the shared lane, or (the bug) llm gets a second generation.
+    await until(() => waiting(a) === 1 || gen.completions.length > 1);
+    expect(gen.completions).toHaveLength(1);
+    expect(internalEnded).toBe(false);
+    p1.resolve();
+    const [p, i] = await Promise.all([pub, int]);
+    expect(names(p).at(-1)).toBe('done');
+    expect(i.json).toMatchObject({ result: 'done', outcome: 'answered' });
+    expect(order).toEqual(['LANETAG_P1', 'LANETAG_I1']);
+    expect(gen.maxConcurrent).toBe(1);
+  });
+
+  it('a public ask is told its queue position behind an internal call, then runs', async () => {
+    const a = await app();
+    const i1 = held('LANETAG_I1');
+    const int = internal(a, 'LANETAG_I1');
+    await until(() => gen.processing === 1);
+    const pub = publicAsk(a, 'LANETAG_P1');
+    await until(() => pub.seen.queued || gen.completions.length > 1);
+    expect(gen.completions).toHaveLength(1);
+    i1.resolve();
+    const [i, p] = await Promise.all([int, pub.reply]);
+    expect(i.json).toMatchObject({ result: 'done', outcome: 'answered' });
+    expect(p.events.find((e) => e.event === 'queued')?.data).toEqual({
+      position: 1,
+      etaS: expect.any(Number),
+    });
+    expect(names(p).at(-1)).toBe('done');
+    expect(order).toEqual(['LANETAG_I1', 'LANETAG_P1']);
+    expect(gen.maxConcurrent).toBe(1);
+  });
+
+  it('internal calls run one at a time, first come first served', async () => {
+    const a = await app();
+    const holds = ['LANETAG_I1', 'LANETAG_I2', 'LANETAG_I3'].map((t) => held(t));
+    const i1 = internal(a, 'LANETAG_I1');
+    await until(() => gen.processing === 1);
+    const i2 = internal(a, 'LANETAG_I2');
+    await until(() => waiting(a) === 1 || gen.completions.length > 1);
+    const i3 = internal(a, 'LANETAG_I3');
+    await until(() => waiting(a) === 2 || gen.completions.length > 1);
+    expect(gen.completions).toHaveLength(1);
+    holds[0].resolve();
+    await until(() => gen.completions.length === 2);
+    expect(order).toEqual(['LANETAG_I1', 'LANETAG_I2']);
+    expect(waiting(a)).toBe(1); // I3 still waits while I2 holds the slot
+    holds[1].resolve();
+    holds[2].resolve();
+    for (const r of await Promise.all([i1, i2, i3])) {
+      expect(r.json).toMatchObject({ result: 'done', outcome: 'answered' });
+    }
+    expect(order).toEqual(['LANETAG_I1', 'LANETAG_I2', 'LANETAG_I3']);
+    expect(gen.maxConcurrent).toBe(1);
+  });
+
+  it('internal calls fill the same capacity: then a public ask gets 503 busy', async () => {
+    const a = await app({ queueMax: 1 });
+    const i1 = held('LANETAG_I1');
+    const i2 = held('LANETAG_I2');
+    const first = internal(a, 'LANETAG_I1');
+    await until(() => gen.processing === 1);
+    const second = internal(a, 'LANETAG_I2');
+    await until(() => waiting(a) === 1 || gen.completions.length > 1);
+    const pub = await ask(a.base, q('LANETAG_P1'));
+    const third = await internal(a, 'LANETAG_I3');
+    i1.resolve();
+    i2.resolve();
+    for (const r of [pub, third]) {
+      expect(r.status).toBe(503);
+      expect(r.json?.code).toBe('busy');
+      expect(Number(r.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    }
+    for (const r of await Promise.all([first, second])) {
+      expect(r.json).toMatchObject({ result: 'done', outcome: 'answered' });
+    }
+    expect(order).toEqual(['LANETAG_I1', 'LANETAG_I2']);
+    expect(gen.maxConcurrent).toBe(1);
+  });
+
+  it('public asks fill the capacity: then an internal call gets 503 busy too', async () => {
+    const a = await app({ queueMax: 1 });
+    const p1 = held('LANETAG_P1');
+    const first = ask(a.base, q('LANETAG_P1'));
+    await until(() => gen.processing === 1);
+    const second = publicAsk(a, 'LANETAG_P2');
+    await until(() => second.seen.queued);
+    const int = await internal(a, 'LANETAG_I1');
+    p1.resolve();
+    expect(int.status).toBe(503);
+    expect(int.json?.code).toBe('busy');
+    expect(Number(int.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    expect(names(await first).at(-1)).toBe('done');
+    expect(names(await second.reply).at(-1)).toBe('done');
+    expect(order).toEqual(['LANETAG_P1', 'LANETAG_P2']);
+    expect(gen.maxConcurrent).toBe(1);
+  });
+
+  it('an internal caller that leaves mid-generation frees the slot only after llm let go', async () => {
+    const a = await app();
+    // llm notices the cancel 400 ms late; the api must wait for it (drain) before the
+    // queued public ask gets the slot.
+    held('LANETAG_I1', { cancelDelayMs: 400 }); // never resolved by the test itself
+    const client = rawAsk(a, q('LANETAG_I1'), { path: '/internal/answer', headers: auth });
+    await until(() => gen.processing === 1);
+    const pub = publicAsk(a, 'LANETAG_P1');
+    await until(() => pub.seen.queued || gen.completions.length > 1);
+    expect(gen.completions).toHaveLength(1);
+    await client.leave();
+    const p = await pub.reply;
+    expect(names(p).at(-1)).toBe('done');
+    expect(gen.cancelled).toBe(1);
+    expect(order).toEqual(['LANETAG_I1', 'LANETAG_P1']);
+    expect(gen.maxConcurrent).toBe(1);
+  });
+
+  it('an llm failure during an internal call frees the slot for the next ask', async () => {
+    const a = await app();
+    const i1 = held('LANETAG_I1', { fault: 'reset' });
+    const int = internal(a, 'LANETAG_I1');
+    await until(() => gen.processing === 1);
+    const pub = publicAsk(a, 'LANETAG_P1');
+    await until(() => pub.seen.queued || gen.completions.length > 1);
+    expect(gen.completions).toHaveLength(1);
+    i1.resolve();
+    const [i, p] = await Promise.all([int, pub.reply]);
+    expect(i.json).toMatchObject({ result: 'error', error: { code: 'generator_unavailable' } });
+    expect(names(p).at(-1)).toBe('done');
+    expect(order).toEqual(['LANETAG_I1', 'LANETAG_P1']);
+    expect(gen.maxConcurrent).toBe(1);
   });
 });
 
