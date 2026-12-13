@@ -1,8 +1,8 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-13 (test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
+**Last updated**: 2026-12-13 (M5 devops step done locally: GHCR publish job, `docker-compose.prod.yml`, `docs/deploy.md`, smoke/pin/vps-check scripts, ADR-050; earlier the same day test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
 
-**Current stage**: build, milestone 4 of 6 (M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
+**Current stage**: M5 deploy, devops step done locally (not pushed); data-engineer bundle export/import next. (Before:M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
 
 > Resume check 2026-12-13: STATUS said the M4 commits were local, but `origin/main` was already
 > at `3c20721` (Hamza pushed them on 2026-12-12). Items below marked "local, not pushed" up to
@@ -58,6 +58,37 @@
     "docker-compose.yml at code_version", not copied).
 
 ## Next
+M5 (deploy). Order: devops (done) -> data-engineer bundle export/import (ADR-022) ->
+security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Hamza deploys.
+
+- **M5 devops: done (2026-12-13), local commits, not pushed** (`b07cd44`, `83b8edc`,
+  `eda0ca6`, `07eeab8`, `0048cc3`; ADR-050; lessons.md "preparing the Coolify deploy with
+  Docker off"). Docker Desktop was off the whole step:
+  - built: `publish` job in `.github/workflows/ci.yml` (main only, after all 8 jobs; only
+    job with `packages: write`; non-root check + Trivy; pushes
+    `ghcr.io/hamzarezgui-dev/rag-eval-lab-<name>:sha-<commit>`, uploads `prod-images.json`);
+    `docker-compose.prod.yml` (images only, `:unpublished` until pinned with
+    `scripts/pin-prod-images.mjs`; no `ports:`; only web routable; limits from plan
+    section 10; `SERVE_SUBSET` full; no `INTERNAL_*`; secrets `${VAR:?}`; new one-shot
+    `models-init` downloads bge, replacing "bge baked into the image" of ADR-025, see
+    ADR-050); `.github/scripts/check-compose-prod.mjs` (`--require-pinned`) in CI lint and
+    `make lint`; `docs/deploy.md`; `scripts/smoke.mjs` (`make smoke SMOKE_URL=...`);
+    `scripts/vps-check.sh` (read-only, Hamza runs it on the VPS); `.dockerignore` gaps fixed.
+  - verified: prod compose renders (`docker.exe compose config`) and passes both checks;
+    19 mutations each fail the prod check; `make test-scripts` 15/15 (rerun by the main
+    session: pass); publish push step and `vps-check.sh` against a stub docker.
+  - **unverified**: no image built, run or scanned locally; the publish job on GitHub
+    (login, push, digests, wall time); smoke against a real stack; every Coolify behaviour
+    listed in deploy.md (labels, `internal: true`, cpuset, oom_score_adj, memswap,
+    `${VAR:?}`, profiles, watch paths); every VPS number.
+  - for the security audit: migrate has no HEALTHCHECK (one-shot); db and migrate are not
+    read-only rootfs (as in dev); build provenance attestations (SC-2, optional) not added.
+  - for Hamza: approve the push (the first green main run then publishes to GHCR); make
+    the 6 GHCR packages public once; swapfile + swappiness 10 and check `docker info` has
+    no "No swap limit support"; auto-deploy via watch path on `docker-compose.prod.yml`
+    or manual (recommended over deploy-on-every-push); deploy now (healthy but no corpus)
+    or after the bundle step; check `.env.example` has `LLM_API_KEY` and `SERVE_SUBSET`.
+
 0. **test-engineer S4: done (2026-12-13), local commits, not pushed** (`b8d6a7a` tests,
    `62bf83e` docs; `docs/test-strategy.md` "Lane G on `/internal/answer`", lessons.md
    2026-12-13). 7 deterministic e2e tests in `apps/api/test/ask.e2e-spec.ts` (describe at
