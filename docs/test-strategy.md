@@ -158,7 +158,7 @@ for generation. The plan's M4 test list (plan.md section 13), checked against th
 | prompt building | `apps/api/src/ask/prompt.spec.ts` (allowed keys, golden snapshot, order, schema per request), `budget.spec.ts` (token budget) | unit |
 | citation parsing, JSON validation, malformed output | `apps/api/src/ask/output.spec.ts` (streamed answer split at every byte, `parseOutput` reasons, boundaries: 200 code points, 4 distinct citations, range edge), `apps/ml/tests/unit/test_genmetrics.py` (citation precision/recall) | unit |
 | EM/F1 normalization | `test_genmetrics.py` (order of the official script, yes/no/noanswer rules, Counter overlap); once against the official `hotpot_evaluate_v1.py` on the stored gen200 answers (lessons.md) | unit, one-off check |
-| NestJS e2e with a fake llama-server | `apps/api/test/ask.e2e-spec.ts` with `fake-llama.ts` (48 tests: stream, admission, output handling, breaker, cancellation, caps, internal route, privacy) | e2e (in process, real HTTP) |
+| NestJS e2e with a fake llama-server | `apps/api/test/ask.e2e-spec.ts` with `fake-llama.ts` (67 tests on 2026-12-13: stream, admission, output handling, breaker, cancellation, caps, stored answers, internal route and its lane G, privacy) | e2e (in process, real HTTP) |
 | SSE proxy through web, no buffering | `apps/web/lib/route-ask.test.ts` (route handler, fake timers: 30 s stream event by event, 5 s headers, 125 s cap, abort forwarded); `e2e/tests/ask-smoke.spec.ts` "not compressed, not buffered" (the real `next start` server) | integration, e2e |
 | Playwright ask with citations | `e2e/tests/ask-{smoke,journeys,errors,xss,a11y}.spec.ts` on the fake-llm container | e2e |
 
@@ -191,6 +191,42 @@ For the reviewer:
   "b". The JSON schema grammar should prevent it; no test pins either behaviour.
 - An answer of only spaces passes `parseOutput` and becomes `answered` with an empty
   answer (trimmed after the length check). Product decision, not tested.
-- The `/internal/answer` part of ask.e2e still uses a 500 ms prompt phase to show that it
+- ~~The `/internal/answer` part of ask.e2e still uses a 500 ms prompt phase to show that it
   waits for a public ask; the assertion (`maxConcurrent` 1) holds either way, so the test
-  does not prove the waiting order.
+  does not prove the waiting order.~~ Done 2026-12-13, see below (review S4).
+
+### Lane G on `/internal/answer` (review S4, 2026-12-13)
+
+ADR-041 lets `/internal/answer` skip the daily caps and the per-client rule but not lane
+G. The old test only showed `maxConcurrent` 1 after a public ask with a 500 ms prompt
+phase: a wall-clock race (if the public ask ended before the internal call reached llm,
+a route without the lane passed too), one direction only, nothing about ordering,
+capacity, or release. `ask.e2e-spec.ts`, describe "lane G applies to /internal/answer",
+7 tests on a fake of their own that holds each generation by a tag in its question and
+records the order llm received them in:
+- internal behind public, and public behind internal (the public ask gets `queued`
+  position 1); llm sees them in admission order, never two at once;
+- three internal calls: FIFO, the third still waiting while the second runs;
+- capacity (queueMax 1) shared both ways: two internal calls make a public ask and a
+  third internal call 503 `busy` with Retry-After; two public asks make an internal
+  call 503 `busy`;
+- an internal caller that leaves mid-generation (llm notices 400 ms late): the queued
+  public ask starts only after llm let go (drain), `maxConcurrent` 1;
+- an llm failure (socket reset) on an internal call: it answers `error
+  generator_unavailable`, the queued public ask then runs.
+
+Progress is read from the shared lane's waiting count (`AskState.lane.stats()`) or the
+public ask's `queued` event, each `until` also exits on "llm got a second request", so a
+broken lane fails an assertion instead of a timeout. `afterEach` resolves every hold, so
+a failing test does not leave Jest waiting.
+
+Mutation check (each applied alone, then reverted; 7 new tests):
+| mutant | killed |
+|---|---|
+| `answer.service.ts`: no `acquire` when `capKey === null` | 6 of 7 (the survivor, "public asks fill the capacity", is about admission, which this mutant keeps) |
+| `ask.admission.ts`: internal tickets from a new `GenerationLane` | 7 of 7 |
+| `answer.service.ts`: no drain when `capKey === null` | 1 of 7 (the disconnect test, the only one aimed at it) |
+
+Not a useful mutant: removing either `ticket.release()` (`internal.controller.ts` or
+`answer.service.ts`) alone, because the other still releases after `run()` (release is
+idempotent), so behaviour does not change.

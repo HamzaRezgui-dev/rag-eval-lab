@@ -1172,3 +1172,29 @@ and settings (threads, context size, k).
   the tags are not). After this run both tags point at new image ids. Hamza's running
   containers were not touched, but his next `up` without `--build` uses these images
   (built from the same `db/` tree).
+
+### 2026-12-13: a lane test that passes without the lane, and a mutant that hung Jest (review S4)
+- Milestone: M4 (test-engineer, after the review).
+- What happened: the only test of "lane G applies to `/internal/answer`" (ADR-041) gave
+  the public ask a 500 ms prompt phase and then checked `maxConcurrent` 1. That is a
+  race with the host: if the public ask ends before the internal call reaches llm (a
+  stall, a slow retrieval), a route without the lane passes too. It also covered one
+  direction only and said nothing about order, capacity or release.
+- Fix: 7 tests on a fake of their own that holds each generation by a tag in its
+  question and records the order llm received them in. Each wait is
+  `until(<the api shows it is waiting> || <llm got a second request>)`, so a broken lane
+  fails an assertion at once instead of timing out. Three mutants, each applied alone
+  and reverted: no `acquire` for internal calls (6 of 7 tests fail), internal tickets
+  from a separate lane (7 of 7), no drain for internal calls (1 of 7, the disconnect
+  test, the only one aimed at it). Details in test-strategy.md.
+- Surprise: the first mutant run printed its result and then Jest never exited (the
+  run was stopped after 3 minutes). The failing tests had returned before resolving
+  their `hold`s, so the fake kept those streams open and the test apps were never
+  closed. `afterEach` now resolves every hold the test created and closes the apps in a
+  `finally`. With that, the same mutant run ends in 7.5 s.
+- Evidence: 10 of 10 full e2e runs passed (170 tests each); 10 of 10 runs of the new
+  block under the stall script (SIGSTOP 0.3 to 0.9 s every 1 to 2 s; 21 stalls in total)
+  passed.
+- Lesson: a concurrency test must fail when the guard is removed, and to know that, run
+  it against that mutant. Write its cleanup for the failing case too, or the mutant run
+  hangs instead of failing.
