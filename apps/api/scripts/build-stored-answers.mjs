@@ -19,6 +19,13 @@
 // Each prompt passage is stored as a content key, sha256(title + U+0000 + text) in hex
 // (the same function as passageKey() in stored-answers.ts); the api matches the keys
 // against the passages it retrieves live and maps the citations to their chunk ids.
+//
+// The api matches a stored answer only if the run's `in_prompt` list is a PREFIX of the
+// live retrieval (match() in stored-answers.ts). Since review N4 the prompt builder skips
+// a passage that is empty after sanitizing, so a run made after that can have an
+// `in_prompt` that is not a prefix of its retrieved list; such a question would silently
+// never match. Check that every `in_prompt` is a prefix of the run's retrieval before
+// committing a rebuilt file (ADR-048, amendment 2026-12-13).
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 

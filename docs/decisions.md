@@ -1466,12 +1466,14 @@ All four recommendations accepted. The implementer of each item writes the ADR.
     a stored answer for the ask's config and k (dense, 3), the ask is admitted
     "stored-only": PI-8 text check as usual, no breaker check, no token count, no lane G
     ticket.
-  - After live retrieval, the stored answer is used only if the top-3 retrieved
-    passages have exactly the stored content keys, in the same order. Its passage
-    numbers then map to this retrieval's chunk ids. Otherwise the stream ends with
-    `error daily_budget_reached` (with Retry-After), as before.
+  - After live retrieval, the stored answer is used only if the first N retrieved
+    passages, N being the number of stored prompt passages (up to k = 3, fewer when the
+    run's token budget dropped some), have exactly the stored content keys, in the same
+    order. Its passage numbers then map to this retrieval's chunk ids. Otherwise the
+    stream ends with `error daily_budget_reached` (with Retry-After), as before.
   - The same applies to an ask whose budget ran out while it waited for the slot.
-  - The per-client cap (429 `daily_limit`) is unchanged. Free text, another config or
+  - The per-client cap (429 `daily_limit`) is unchanged while the global budget lasts
+    (see the 2026-12-13 amendment for once it is used up). Free text, another config or
     k, and dataset questions outside gen200 still get `daily_budget_reached`.
   - Output: `done {outcome: "stored", answer, citations, passagesInPrompt, gold,
     timings (retrieval only), promptVersion of the run, stored: {runId, configName,
@@ -1493,6 +1495,28 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   it was not generated from. How many: measure on the VPS in M5.
 - Revisit when: production serves a corpus whose top-3 differs for many gen200
   questions (then store a run made on `full`), or the prompt or generator changes.
+- Amendment 2026-12-13 (M4 re-check, review S1 and N2):
+  - The per-client cap does not apply to stored-only asks once the global budget is
+    used up. `caps.check()` tests the global budget first, so a client that is also
+    over its own 20 per day gets `daily_budget_reached` and, for a stored question, is
+    admitted stored-only. Kept on purpose: a stored-only ask costs no generation (no
+    token count, no llm call, no cap unit), only one retrieval, and it still sits
+    behind the 4/min ask throttle and the one-ask-in-flight rule per client. The
+    per-client cap exists to share the generation budget (DOS-13); with that budget
+    gone there is nothing left for it to share. Free text and other non-stored asks
+    from that client get `daily_budget_reached`, not `daily_limit`. An e2e test in
+    `apps/api/test/ask.e2e-spec.ts` ("both caps used up") pins this order: it fails if
+    the two checks are swapped (checked by swapping them).
+  - Stored runs must have prompts that are a prefix of their retrieval. Since review
+    N4 (2026-12-12) the prompt builder skips a passage that is empty after sanitizing,
+    so a run made after that can have an `in_prompt` that is not a prefix of its
+    retrieved list. `match()` compares a prefix, so such a question would never match
+    and would always fall back to `daily_budget_reached`, silently. The current file
+    (gen200 on dev2000) has none. Whoever rebuilds the file from a new run should check
+    that every `in_prompt` is a prefix of its retrieval (noted at the top of
+    `apps/api/scripts/build-stored-answers.mjs`).
+  - Known limitation (review N3, not changed): the admission token count of a normal
+    ask does not stop when the client leaves; it is bounded by the 2 s llm timeout.
 
 ## ADR-049: ml-serve warms the HNSW index at startup, not a longer first timeout in api
 - Date: 2026-12-12
