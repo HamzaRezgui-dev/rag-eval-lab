@@ -44,6 +44,21 @@ jobs:
             e2e/package-lock.json
       - name: workflows - actionlint (shellcheck included)
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -no-color
+      - name: deploy scripts - node tests (post-deploy smoke, image pinning)
+        run: node --test 'scripts/*.test.mjs'
+      - name: production compose - static check, and the generator check on it (ADR-050)
+        # Placeholder values only: `config` needs every required variable to render.
+        # The rendered file stays in RUNNER_TEMP; the checks never print values.
+        run: |
+          for v in POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
+            export "$v=lint-only"
+          done
+          LLM_API_KEY=$(printf 'x%.0s' {1..40}) # 40 characters, placeholder
+          export LLM_API_KEY
+          docker compose -f docker-compose.prod.yml --profile tools config --format json \
+            > "$RUNNER_TEMP/prod.json"
+          node .github/scripts/check-compose-prod.mjs < "$RUNNER_TEMP/prod.json"
+          node .github/scripts/check-compose-llm.mjs < "$RUNNER_TEMP/prod.json"
       - name: ml - ruff
         working-directory: apps/ml
         run: |
@@ -426,7 +441,7 @@ jobs:
           docker image ls 'rag-eval-lab/*'
       - name: Non-root check
         run: |
-          for img in api web ml migrate llm; do
+          for img in db api web ml migrate llm; do
             u=$(docker image inspect "rag-eval-lab/$img:dev" --format '{{.Config.User}}')
             echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
           done
@@ -463,3 +478,111 @@ jobs:
                   --exit-code 1 "rag-eval-lab/$img:dev" || status=1
               done
               exit $status'
+
+  publish:
+    # ADR-023, ADR-050: the six deployable images go to GHCR on a push to main, after every
+    # other job of this run passed. Tags are sha-<commit>; tag@digest of each image goes
+    # into the `prod-images` artifact, which scripts/pin-prod-images.mjs writes into
+    # docker-compose.prod.yml (docs/deploy.md). Nothing is deployed from here: Coolify
+    # pulls only what a commit pins, and holds no GitHub token (no secrets in this job
+    # except the run's own GITHUB_TOKEN).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test-ml, ml-cli, test-api, test-web, e2e, security, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # The only job that can write anything, and only packages (SC-1).
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CODE_VERSION: ${{ github.sha }}
+      IMAGES: db migrate ml api web llm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build images (the images job's build, plus OCI labels)
+        # The source label links each GHCR package to this repository.
+        run: |
+          for v in POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
+            export "$v=build-only"
+          done
+          src="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          {
+            echo "services:"
+            for img in $IMAGES; do
+              echo "  $img:"
+              echo "    build:"
+              echo "      labels:"
+              echo "        org.opencontainers.image.source: \"$src\""
+              echo "        org.opencontainers.image.revision: \"$GITHUB_SHA\""
+              echo "        org.opencontainers.image.licenses: \"MIT\""
+            done
+          } > "$RUNNER_TEMP/labels.yml"
+          start=$(date +%s)
+          # shellcheck disable=SC2086 # IMAGES is a list of service names
+          docker compose -f docker-compose.yml -f "$RUNNER_TEMP/labels.yml" --profile gen \
+            build $IMAGES
+          echo "build seconds: $(( $(date +%s) - start ))"
+          docker image ls 'rag-eval-lab/*'
+      - name: Non-root check
+        run: |
+          for img in $IMAGES; do
+            u=$(docker image inspect "rag-eval-lab/$img:dev" --format '{{.Config.User}}')
+            echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
+          done
+      - name: Trivy image scan (fixable high and critical; same policy as the images job)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro -e IMAGES \
+            --entrypoint sh "$TRIVY_IMAGE" -c '
+              status=0
+              for img in $IMAGES; do
+                trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                  --exit-code 1 "rag-eval-lab/$img:dev" || status=1
+              done
+              exit $status'
+      - name: Push to GHCR (tag sha-<commit>) and record tag@digest
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          tag="sha-$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          out_dir="$RUNNER_TEMP/prod-images"
+          mkdir -p "$out_dir"
+          json="{\"commit\": \"$GITHUB_SHA\", \"images\": {"
+          sep=""
+          for img in $IMAGES; do
+            ref="ghcr.io/$owner/rag-eval-lab-$img"
+            docker tag "rag-eval-lab/$img:dev" "$ref:$tag"
+            pushed=$(docker push "$ref:$tag")
+            digest=$(printf '%s\n' "$pushed" | grep -o 'digest: sha256:[0-9a-f]\{64\}' | tail -n1 | cut -d' ' -f2 || true)
+            if [ -z "$digest" ]; then
+              digest=$(docker image inspect "$ref:$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+                | grep "^$ref@sha256:" | head -n1 | cut -d@ -f2 || true)
+            fi
+            test -n "$digest" || { echo "::error::no digest for $img"; exit 1; }
+            # The registry must serve exactly this digest under the name.
+            docker buildx imagetools inspect "$ref@$digest" > /dev/null
+            echo "$img $ref:$tag@$digest"
+            json="$json$sep\"$img\": \"$ref:$tag@$digest\""
+            sep=", "
+          done
+          docker logout ghcr.io
+          printf '%s}}\n' "$json" > "$out_dir/prod-images.json"
+          {
+            echo "### Images for docker-compose.prod.yml"
+            echo
+            echo '```json'
+            cat "$out_dir/prod-images.json"
+            echo '```'
+            echo
+            echo "Pin them (docs/deploy.md): \`gh run download $GITHUB_RUN_ID -n prod-images -D /tmp/prod-images\`,"
+            echo "then \`node scripts/pin-prod-images.mjs /tmp/prod-images/prod-images.json\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prod-images
+          path: ${{ runner.temp }}/prod-images/prod-images.json
+          retention-days: 90
+          if-no-files-found: error

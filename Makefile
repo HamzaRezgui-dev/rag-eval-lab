@@ -4,7 +4,7 @@ DOCKER ?= docker
 COMPOSE ?= $(DOCKER) compose
 WEB_PORT ?= 3000
 
-.PHONY: lock up down ingest health test test-ml test-api test-api-int test-web e2e lint build compare-fts
+.PHONY: lock up down ingest health test test-ml test-api test-api-int test-web e2e lint build compare-fts smoke test-scripts
 
 # Python locks: pinned uv (apps/ml/Dockerfile.uv) in the pinned Python image, so the
 # result does not depend on the host. Existing pins are kept unless the .in file changes.
@@ -72,6 +72,26 @@ lint: ## ruff, eslint, prettier, tsc
 	cd apps/web && npm ci && npm run lint && npm run typecheck
 	cd e2e && npm ci && npm run lint && npm run typecheck
 	$(COMPOSE) --profile gen config --format json | node .github/scripts/check-compose-llm.mjs
+	$(PROD_LINT_ENV) $(COMPOSE) -f docker-compose.prod.yml --profile tools config --format json \
+	  | node .github/scripts/check-compose-prod.mjs
+	$(PROD_LINT_ENV) $(COMPOSE) -f docker-compose.prod.yml --profile tools config --format json \
+	  | node .github/scripts/check-compose-llm.mjs
+	node --test 'scripts/*.test.mjs'
+
+# Placeholders so `config` can render docker-compose.prod.yml (never real values). WSLENV
+# passes them to docker.exe on WSL; it is ignored elsewhere.
+PROD_LINT_VARS = POSTGRES_PASSWORD RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD
+PROD_LINT_ENV = env $(foreach v,$(PROD_LINT_VARS),$(v)=lint-only) \
+  LLM_API_KEY=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \
+  WSLENV=$(subst $(eval) ,:,$(PROD_LINT_VARS)):LLM_API_KEY
+
+SMOKE_URL ?= http://127.0.0.1:$(WEB_PORT)
+
+smoke: ## post-deploy smoke (health, one search, one ask): make smoke SMOKE_URL=https://rag-eval-lab.hamzabuilds.dev
+	node scripts/smoke.mjs $(SMOKE_URL) $(SMOKE_ARGS)
+
+test-scripts: ## node tests of the deploy scripts (smoke, image pinning)
+	node --test 'scripts/*.test.mjs'
 
 build: ## build all images
 	$(COMPOSE) build db migrate ml api web
