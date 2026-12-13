@@ -1,0 +1,4 @@
+# Allow-list: the build copies only the entrypoint (llama-server comes from the pinned
+# upstream image). Keeps env files, models and anything else out of the build context.
+*
+!entrypoint.sh
