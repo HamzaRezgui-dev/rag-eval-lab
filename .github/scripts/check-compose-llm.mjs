@@ -86,9 +86,12 @@ check(llm.entrypoint == null, 'llm must keep the image entrypoint (key and LLAMA
 // Network: backend only, nothing published, no router labels.
 check(same(Object.keys(llm.networks ?? {}), ['backend']), 'llm networks must be [backend]');
 check(!llm.ports, 'llm must not publish ports');
+// Only `traefik.enable=false` is allowed (docker-compose.prod.yml sets it, EXP-1).
 check(
-  !Object.keys(llm.labels ?? {}).some((k) => k.startsWith('traefik.')),
-  'llm must have no traefik.* labels',
+  Object.entries(llm.labels ?? {}).every(
+    ([k, v]) => !k.startsWith('traefik.') || (k === 'traefik.enable' && v === 'false'),
+  ),
+  'llm must have no traefik.* labels other than traefik.enable=false',
 );
 // SC-12: non-root, read-only rootfs, no capabilities.
 check(llm.user === '65534:65534', 'llm user must be 65534:65534');

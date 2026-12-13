@@ -1,0 +1,425 @@
+# rag-eval-lab production stack for Coolify (Docker Compose build pack). docs/deploy.md
+# has the steps; ADR-023 and ADR-050 the reasons.
+#
+# - Images only, no `build:`. They are built, scanned and pushed to GHCR by the `publish`
+#   job of .github/workflows/ci.yml, and referenced by tag AND digest (threat model SC-2).
+#   `:unpublished` means "not pinned yet": scripts/pin-prod-images.mjs writes the
+#   tag@digest of a publish run here, and that commit is what gets deployed.
+# - Only `web` gets a domain (set in Coolify's UI, nothing here). No service publishes a
+#   port; every other service carries `traefik.enable=false` (EXP-1) and sits on the
+#   internal `backend` network. `models-init` and `llm-init` are the only services with
+#   egress, and they hold no credentials.
+# - Memory limits are plan.md section 10 (sum 4.75 GiB for the long-running services).
+#   llm, db and ml have memswap_limit = mem_limit, so they never swap.
+# - Never set INTERNAL_ROUTES_ENABLED or INTERNAL_TOKEN here (ADR-041, EXP-7).
+# - No YAML anchors or `x-` keys on purpose: Coolify rewrites this file, and plain keys
+#   are what it is known to keep. Checked by .github/scripts/check-compose-prod.mjs.
+#
+# Secrets are set in Coolify's Environment Variables tab (each random, 32+ characters,
+# different from every other environment); the `:?` makes a missing one fail the deploy.
+
+name: rag-eval-lab
+
+services:
+  db:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-db:unpublished
+    user: postgres
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      RAG_OWNER_PASSWORD: ${RAG_OWNER_PASSWORD:?set RAG_OWNER_PASSWORD}
+      OPS_PASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD}
+      API_RO_PASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD}
+      ML_RO_PASSWORD: ${ML_RO_PASSWORD:?set ML_RO_PASSWORD}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - effective_cache_size=448MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=20
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_parallel_maintenance_workers=0
+      - -c
+      - jit=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - log_min_duration_statement=500ms
+      # Never log bind parameters (they carry question text, PRIV-1).
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+    shm_size: 128m
+    mem_limit: 768m
+    memswap_limit: 768m
+    oom_score_adj: -500
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    labels:
+      - traefik.enable=false
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "rag"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-shot: dbmate as rag_owner. Forward-only plain SQL migrations (ADR-015).
+  migrate:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-migrate:unpublished
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: postgres://rag_owner@db:5432/rag?sslmode=disable
+      PGPASSWORD: ${RAG_OWNER_PASSWORD:?set RAG_OWNER_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 64m
+    networks: [backend]
+    labels:
+      - traefik.enable=false
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-shot: downloads the pinned bge files (268 MB) into `models` on the first deploy,
+  # and re-checks size and sha256 of every file on later starts (no download then).
+  # ml reads the volume read-only and checks the sha256 again before loading.
+  models-init:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:unpublished
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      MODELS_DIR: /cache
+    entrypoint: ["python", "-m", "rag_eval_ml", "fetch"]
+    command: ["--what", "bge"]
+    volumes:
+      - models:/cache
+    mem_limit: 256m
+    networks: [egress]
+    labels:
+      - traefik.enable=false
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ml:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:unpublished
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: ml_ro
+      PGPASSWORD: ${ML_RO_PASSWORD:?set ML_RO_PASSWORD}
+      PORT: "8000"
+      OMP_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      ORT_INTRA_OP_NUM_THREADS: "1"
+      ORT_INTER_OP_NUM_THREADS: "1"
+      MODELS_DIR: /cache
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      # Production serves the whole HotpotQA dev set (ADR-036). Fixed here, not an env
+      # variable, so it cannot drift from what the api lists.
+      SERVE_SUBSET: full
+    volumes:
+      - models:/cache:ro
+    cpuset: "0"
+    cpus: 1.0
+    mem_limit: 512m
+    memswap_limit: 512m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      models-init:
+        condition: service_completed_successfully
+    networks: [backend]
+    labels:
+      - traefik.enable=false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-api:unpublished
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      PORT: "3001"
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: api_ro
+      PGPASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD}
+      ML_URL: http://ml:8000
+      LIVE_CONFIGS: fts,dense,hybrid
+      SERVE_SUBSET: full
+      LLM_URL: http://llm:8080
+      # Required in production: without it Ask is off (503 ask_disabled) and llm refuses
+      # to start (exit 64, restart loop). Same value as llm's LLAMA_API_KEY.
+      LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY (32+ random characters)}
+      NODE_OPTIONS: --max-old-space-size=128
+    mem_limit: 256m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      ml:
+        condition: service_started
+    networks: [backend]
+    labels:
+      - traefik.enable=false
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # The only public service. Its domain is set in Coolify (docs/deploy.md step 4); Coolify
+  # adds the Traefik labels. Liveness only (/healthz): an api problem shows a banner
+  # instead of taking the site off the router (system-design 7.2).
+  web:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-web:unpublished
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      API_URL: http://api:3001
+      NODE_OPTIONS: --max-old-space-size=128
+    expose: ["3000"]
+    mem_limit: 256m
+    depends_on:
+      api:
+        condition: service_started
+    networks: [edge, backend]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Generator (ADR-040). Same command as docker-compose.yml, checked flag by flag by
+  # .github/scripts/check-compose-llm.mjs on both files.
+  llm:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-llm:unpublished
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      # Env, not argv (CFG-6).
+      LLAMA_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY (32+ random characters)}
+    command:
+      - -m
+      - /gguf/ibm-granite/granite-4.0-micro-GGUF/55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61/granite-4.0-micro-Q4_K_M.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -c
+      - "1536"
+      - -np
+      - "1"
+      - -t
+      - "3"
+      - -tb
+      - "3"
+      - -b
+      - "512"
+      - -ub
+      - "256"
+      - --load-mode
+      - none
+      - --cache-ram
+      - "0"
+      - -n
+      - "128"
+      - --timeout
+      - "120"
+      - --no-webui
+      - --no-slots
+      - --metrics
+      - --no-context-shift
+      - --fit
+      - "off"
+      - -fa
+      - auto
+      - --jinja
+      - --reasoning
+      - "off"
+    volumes:
+      - gguf:/gguf:ro
+    # Cores 1-3, three threads (ADR-020). No `cpus:` quota.
+    cpuset: "1-3"
+    mem_limit: 3g
+    memswap_limit: 3g
+    # Default 0, not -500 (Hamza, 2026-12-10, DOS-16): at a host OOM the largest process
+    # goes first and restarts; db keeps -500.
+    oom_score_adj: 0
+    depends_on:
+      llm-init:
+        condition: service_completed_successfully
+    networks: [backend]
+    labels:
+      - traefik.enable=false
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"
+      interval: 10s
+      timeout: 3s
+      # Loading 2.1 GB into anonymous memory; the VPS time is not measured yet.
+      start_period: 180s
+      retries: 3
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-shot: downloads the pinned GGUF (2.1 GB, SC-13) on the first deploy, re-verifies
+  # size and sha256 of the existing file on every later start; llm starts only after it.
+  llm-init:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:unpublished
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      MODELS_DIR: /cache
+    entrypoint: ["python", "-m", "rag_eval_ml", "fetch"]
+    command: ["--what", "gen"]
+    volumes:
+      - gguf:/cache
+    mem_limit: 256m
+    networks: [egress]
+    labels:
+      - traefik.enable=false
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Manual one-shot with write rights on corpus tables (release bundle import, coming in
+  # M5 from the data-engineer step). Not started by a deploy (profile `tools`).
+  ops:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:unpublished
+    user: "10001:10001"
+    profiles: [tools]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: ops
+      PGPASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD}
+    command: ["--help"]
+    mem_limit: 384m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [backend]
+    labels:
+      - traefik.enable=false
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  edge: {}
+  backend:
+    internal: true
+  # Outbound only, for models-init and llm-init (Hugging Face Hub). No credentials there.
+  egress: {}
+
+volumes:
+  pgdata: {}
+  # bge ONNX files (models-init writes, ml reads read-only).
+  models: {}
+  # The generator GGUF (llm-init writes, llm reads read-only).
+  gguf: {}
