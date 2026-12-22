@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -100,23 +101,45 @@ def compute_corpus_hash(
     docs: list[SourceDocument],
     questions: list[LabeledQuestion],
 ) -> str:
-    h = hashlib.sha256()
-    h.update(f"adapter={adapter_id}\nrevision={dataset_revision}\nsubset={subset}\n".encode())
-    for line in sorted(f"D\x1f{d.external_ref}\x1f{d.content_hash}" for d in docs):
-        h.update(line.encode() + b"\n")
-    q_lines = sorted(
-        json.dumps(
-            [
+    return corpus_hash_from_parts(
+        adapter_id,
+        dataset_revision,
+        subset,
+        ((d.external_ref, d.content_hash) for d in docs),
+        (
+            (
                 q.external_id,
                 q.text,
                 q.answer,
                 q.qtype,
                 q.level,
-                sorted([g.document_ref, list(g.sent_ids)] for g in q.gold),
-            ],
+                [(g.document_ref, list(g.sent_ids)) for g in q.gold],
+            )
+            for q in questions
+        ),
+    )
+
+
+def corpus_hash_from_parts(
+    adapter_id: str,
+    dataset_revision: str,
+    subset: str,
+    docs: Iterable[tuple[str, str]],
+    questions: Iterable[tuple[str, str, str, str, str, list[tuple[str, list[int]]]]],
+) -> str:
+    """The corpus_hash formula on plain values: docs as (external_ref, content_hash),
+    questions as (external_id, text, answer, qtype, level, [(document_ref, sent_ids)]).
+    Used by ingest (from the adapter) and by the bundle import (from database rows)."""
+    h = hashlib.sha256()
+    h.update(f"adapter={adapter_id}\nrevision={dataset_revision}\nsubset={subset}\n".encode())
+    for line in sorted(f"D\x1f{ref}\x1f{content_hash}" for ref, content_hash in docs):
+        h.update(line.encode() + b"\n")
+    q_lines = sorted(
+        json.dumps(
+            [ext, text, answer, qtype, level, sorted([ref, list(ids)] for ref, ids in gold)],
             ensure_ascii=False,
         )
-        for q in questions
+        for ext, text, answer, qtype, level, gold in questions
     )
     for line in q_lines:
         h.update(b"Q" + line.encode() + b"\n")

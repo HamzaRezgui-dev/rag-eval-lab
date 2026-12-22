@@ -31,6 +31,18 @@ eval gate --baseline eval/baselines/ci.json [--write-baseline]
                                        ci regression gate: ingest + embed the ci fixture,
                                        run fts, dense:bge and hybrid with exact search,
                                        compare with the baseline (exit 1 on regression)
+bundle export --subset S [--embedder bge] [--extra-subset T ...] --out PATH
+                                       release bundle of corpus S (with its bge vectors),
+                                       corpora T (no vectors) and their stored runs (ops,
+                                       read-only; writes PATH and PATH.sha256)
+bundle fetch URL SHA256 [--dest DIR]   download a bundle whose sha256 is committed in
+                                       releases/*.sha256 (egress, no database)
+bundle import PATH|URL SHA256 --by NAME [--no-activate]
+                                       verify, load into a new schema rag_rN, check, then
+                                       activate it (ops; ADR-022, threat model DB-4)
+bundle activate SCHEMA --by NAME       point api_ro/ml_ro at rag_rN (or back at rag)
+bundle rollback --by NAME              activate the release that was active before
+bundle status                          releases and the runtime roles' search_path
 db-sizes                               table and index sizes (pg_relation_size)
 compare-fts --k 10                     AND vs OR FTS on the ingested questions (read-only)
 """
@@ -662,6 +674,139 @@ def _add_index_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--maintenance-work-mem", default="192MB", choices=ALLOWED_MAINTENANCE_WORK_MEM)
 
 
+def _bundle_call(fn) -> int:
+    """Run a bundle command; refusals and failures print one JSON line and exit non-zero
+    (2 = bundle refused, 3 = release state does not allow it, 1 = verification failed)."""
+    from rag_eval_ml.bundle.archive import BundleRefused
+    from rag_eval_ml.bundle.release import ReleaseError
+    from rag_eval_ml.bundle.verify import VerificationError
+
+    try:
+        _print(fn())
+        return 0
+    except BundleRefused as exc:
+        print(json.dumps({"refused": exc.reason, "message": str(exc)}), file=sys.stderr)
+        return 2
+    except ReleaseError as exc:
+        print(json.dumps({"error": "release", "message": str(exc)}), file=sys.stderr)
+        return 3
+    except VerificationError as exc:
+        print(json.dumps({"error": "verification", "message": str(exc)}), file=sys.stderr)
+        return 1
+
+
+def cmd_bundle_export(args: argparse.Namespace) -> int:
+    from rag_eval_ml.bundle.export import export_bundle
+    from rag_eval_ml.embedders.registry import get_spec
+
+    def run():
+        with _connect(autocommit=False) as conn:
+            return export_bundle(
+                conn,
+                Path(args.out),
+                args.subset,
+                get_spec(args.embedder).id,
+                extra_subsets=args.extra_subset or [],
+                parity_run=args.parity_run,
+            )
+
+    return _bundle_call(run)
+
+
+def cmd_bundle_fetch(args: argparse.Namespace) -> int:
+    from rag_eval_ml.bundle.fetch import fetch_bundle
+
+    return _bundle_call(
+        lambda: fetch_bundle(args.url, args.sha256, Path(args.dest) if args.dest else None)
+    )
+
+
+def cmd_bundle_import(args: argparse.Namespace) -> int:
+    from rag_eval_ml.bundle.fetch import fetch_bundle
+    from rag_eval_ml.bundle.release import import_bundle
+
+    def run():
+        source = args.source
+        if source.startswith("https://"):
+            dest = Path(args.work_dir) if args.work_dir else None
+            source = str(fetch_bundle(source, args.sha256, dest)["path"])
+        with _connect(autocommit=False) as conn:
+            return import_bundle(
+                conn, Path(source), args.sha256, args.by, activate=not args.no_activate
+            )
+
+    return _bundle_call(run)
+
+
+def cmd_bundle_activate(args: argparse.Namespace) -> int:
+    from rag_eval_ml.bundle.release import activate
+
+    def run():
+        with _connect(autocommit=False) as conn:
+            return activate(conn, args.schema, args.by)
+
+    return _bundle_call(run)
+
+
+def cmd_bundle_rollback(args: argparse.Namespace) -> int:
+    from rag_eval_ml.bundle.release import rollback
+
+    def run():
+        with _connect(autocommit=False) as conn:
+            return rollback(conn, args.by)
+
+    return _bundle_call(run)
+
+
+def cmd_bundle_status(_: argparse.Namespace) -> int:
+    from rag_eval_ml.bundle.release import status
+
+    def run():
+        with _connect(autocommit=False) as conn:
+            return status(conn)
+
+    return _bundle_call(run)
+
+
+def _add_bundle_parser(sub) -> None:
+    b = sub.add_parser("bundle", help="release bundles (ADR-022)")
+    bsub = b.add_subparsers(dest="bundle_command", required=True)
+    exp = bsub.add_parser("export", help="write a release bundle (dev machine, ops, read-only)")
+    exp.add_argument("--subset", required=True, choices=sorted(SUBSET_SIZES), help="served")
+    exp.add_argument("--embedder", default="bge", help="the one embedder whose vectors ship")
+    exp.add_argument(
+        "--extra-subset",
+        action="append",
+        choices=sorted(SUBSET_SIZES),
+        help="also ship this corpus and its runs, without vectors (repeatable)",
+    )
+    exp.add_argument("--parity-run", default=None, help="run id of the ANN parity reference")
+    exp.add_argument("--out", required=True, help="bundle file to write (never overwritten)")
+    exp.set_defaults(func=cmd_bundle_export)
+    fet = bsub.add_parser("fetch", help="download a committed bundle (egress, no database)")
+    fet.add_argument("url")
+    fet.add_argument("sha256")
+    fet.add_argument("--dest", default=None, help="default $BUNDLE_DIR or /bundles")
+    fet.set_defaults(func=cmd_bundle_fetch)
+    imp = bsub.add_parser("import", help="verify and load a bundle into rag_rN, then activate")
+    imp.add_argument("source", help="bundle path (or https URL where egress exists)")
+    imp.add_argument("sha256", help="must be listed in releases/*.sha256")
+    imp.add_argument("--by", required=True, help="who runs it (recorded in public.release)")
+    imp.add_argument("--no-activate", action="store_true", help="import and verify only")
+    imp.add_argument(
+        "--work-dir", default=None, help="download directory for a URL (default $BUNDLE_DIR)"
+    )
+    imp.set_defaults(func=cmd_bundle_import)
+    act = bsub.add_parser("activate", help="switch api_ro/ml_ro to a release schema")
+    act.add_argument("schema", help="rag_rN, or rag (the template: dev/CI data, empty in prod)")
+    act.add_argument("--by", required=True)
+    act.set_defaults(func=cmd_bundle_activate)
+    rb = bsub.add_parser("rollback", help="activate the previously active release")
+    rb.add_argument("--by", required=True)
+    rb.set_defaults(func=cmd_bundle_rollback)
+    bsub.add_parser("status", help="releases and search_path").set_defaults(func=cmd_bundle_status)
+
+
 def build_parser() -> argparse.ArgumentParser:
     from rag_eval_ml.pins import ALL_REPOS
 
@@ -777,6 +922,8 @@ def build_parser() -> argparse.ArgumentParser:
     evg.add_argument("--report-dir", default=None)
     evg.add_argument("--report-name", default=None, help="report file stem (default: gate)")
     evg.set_defaults(func=cmd_eval_gate)
+
+    _add_bundle_parser(sub)
 
     sub.add_parser("db-sizes", help="table and index sizes").set_defaults(func=cmd_db_sizes)
 
