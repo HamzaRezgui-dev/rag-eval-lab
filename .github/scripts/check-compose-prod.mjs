@@ -22,6 +22,7 @@ const EXPECTED = {
   web: ['web', 256, null, true],
   llm: ['llm', 3072, 3072, true],
   'llm-init': ['ml', 256, null, false],
+  'bundle-fetch': ['ml', 256, null, false],
   ops: ['ml', 384, null, false],
 };
 const NETWORKS = {
@@ -33,10 +34,20 @@ const NETWORKS = {
   web: ['backend', 'edge'],
   llm: ['backend'],
   'llm-init': ['egress'],
+  'bundle-fetch': ['egress'],
   ops: ['backend'],
 };
 // Read-only rootfs as in docker-compose.yml (db and migrate are not, there either).
-const READ_ONLY = ['models-init', 'ml', 'api', 'web', 'llm', 'llm-init', 'ops'];
+const READ_ONLY = [
+  'models-init',
+  'ml',
+  'api',
+  'web',
+  'llm',
+  'llm-init',
+  'bundle-fetch',
+  'ops',
+];
 
 const errors = [];
 const check = (ok, msg) => {
@@ -172,6 +183,22 @@ check(
     svc('ml').volumes[0].read_only === true,
   'ml must mount exactly models read-only',
 );
+// Release bundles (ADR-051): the one-shot with egress has no credentials and writes only
+// the bundles volume; the one with database credentials has no egress and reads it
+// read-only. Neither runs at deploy time.
+const vols = (n) => (svc(n).volumes ?? []).map((v) => [v.source, v.read_only === true]);
+check(
+  same(vols('bundle-fetch'), [['bundles', false]]),
+  'bundle-fetch must mount exactly bundles (read-write)',
+);
+check(same(vols('ops'), [['bundles', true]]), 'ops must mount exactly bundles read-only');
+check(
+  Object.keys(svc('bundle-fetch').environment ?? {}).length === 0,
+  'bundle-fetch must not get any environment variable (no credentials)',
+);
+for (const n of ['bundle-fetch', 'ops']) {
+  check(same(svc(n).profiles, ['tools']), `${n} must only run on demand (profile tools)`);
+}
 check(cfg.networks?.backend?.internal === true, 'network backend must be internal');
 check(!cfg.networks?.egress?.internal, 'network egress must allow egress');
 

@@ -30,15 +30,18 @@ note() { echo "info $*"; }
 
 # Expected values (docker-compose.prod.yml). Memory in bytes.
 declare -A MEM=([db]=805306368 [migrate]=67108864 [models-init]=268435456 [ml]=536870912
-  [api]=268435456 [web]=268435456 [llm]=3221225472 [llm-init]=268435456 [ops]=402653184)
+  [api]=268435456 [web]=268435456 [llm]=3221225472 [llm-init]=268435456 [ops]=402653184
+  [bundle-fetch]=268435456)
 declare -A SWAP=([db]=805306368 [ml]=536870912 [llm]=3221225472)
 declare -A OOM=([db]=-500 [llm]=0)
 declare -A CPUSET=([ml]=0 [llm]=1-3)
 declare -A USR=([db]=postgres [migrate]=65534:65534 [models-init]=10001:10001
   [ml]=10001:10001 [api]=1000:1000 [web]=1000:1000 [llm]=65534:65534
-  [llm-init]=10001:10001 [ops]=10001:10001)
+  [llm-init]=10001:10001 [ops]=10001:10001 [bundle-fetch]=10001:10001)
 LONG_RUNNING="db ml api web llm"
-READ_ONLY="models-init ml api web llm llm-init ops"
+READ_ONLY="models-init ml api web llm llm-init ops bundle-fetch"
+# Run by hand (profile tools), so their exit state is reported but never a failure here.
+ON_DEMAND="ops bundle-fetch"
 
 ids=$(docker ps -a -q --filter "label=com.docker.compose.project=$project")
 if [ -z "$ids" ]; then
@@ -99,7 +102,9 @@ for id in $ids; do
     if [ "$state" = running ] && [ "$health" = healthy ]; then ok "$svc: running, healthy"; else bad "$svc: $state, health $health"; fi
   elif [ "$state" = exited ] && [ "$code" = 0 ]; then
     ok "$svc: one-shot exited 0"
-  elif [ "$svc" != ops ]; then
+  elif [[ " $ON_DEMAND " == *" $svc "* ]]; then
+    note "$svc: on-demand one-shot $state (exit $code)"
+  else
     bad "$svc: one-shot $state (exit $code)"
   fi
 

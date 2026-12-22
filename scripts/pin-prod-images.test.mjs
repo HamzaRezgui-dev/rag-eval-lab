@@ -26,8 +26,8 @@ test('pins every image line of the committed prod file and nothing else', () => 
   const before = readFileSync(composeFile, 'utf8');
   const after = pinCompose(before, manifest().images);
   const changed = before.split('\n').filter((l, i) => l !== after.split('\n')[i]);
-  // ml is used by ml, models-init, llm-init and ops.
-  assert.equal(changed.length, 9);
+  // ml is used by ml, models-init, llm-init, bundle-fetch and ops.
+  assert.equal(changed.length, 10);
   assert.ok(changed.every((l) => /^\s+image: ghcr\.io\//.test(l)));
   assert.equal(before.split('\n').length, after.split('\n').length);
   for (const n of IMAGES) assert.ok(after.includes(manifest().images[n]));

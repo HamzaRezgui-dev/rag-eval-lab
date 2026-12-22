@@ -380,8 +380,35 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Manual one-shot with write rights on corpus tables (release bundle import, coming in
-  # M5 from the data-engineer step). Not started by a deploy (profile `tools`).
+  # Manual one-shot: downloads a release bundle whose sha256 is committed in releases/
+  # (baked into this image) into the `bundles` volume. Egress, no credentials (ADR-051).
+  # Not started by a deploy (profile `tools`); docs/deploy.md step 11.
+  bundle-fetch:
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:unpublished
+    user: "10001:10001"
+    profiles: [tools]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    entrypoint: ["python", "-m", "rag_eval_ml", "bundle", "fetch"]
+    command: ["--help"]
+    volumes:
+      - bundles:/bundles
+    mem_limit: 256m
+    networks: [egress]
+    labels:
+      - traefik.enable=false
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Manual one-shot with write rights on corpus tables: `ml bundle import|activate|
+  # rollback|status` (ADR-022, ADR-051). Reads `bundles` read-only, no egress. Not
+  # started by a deploy (profile `tools`); docs/deploy.md step 11.
   ops:
     image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:unpublished
     user: "10001:10001"
@@ -396,6 +423,8 @@ services:
       PGUSER: ops
       PGPASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD}
     command: ["--help"]
+    volumes:
+      - bundles:/bundles:ro
     mem_limit: 384m
     depends_on:
       migrate:
@@ -414,7 +443,8 @@ networks:
   edge: {}
   backend:
     internal: true
-  # Outbound only, for models-init and llm-init (Hugging Face Hub). No credentials there.
+  # Outbound only, for models-init and llm-init (Hugging Face Hub) and bundle-fetch
+  # (GitHub release assets). No credentials there.
   egress: {}
 
 volumes:
@@ -423,3 +453,5 @@ volumes:
   models: {}
   # The generator GGUF (llm-init writes, llm reads read-only).
   gguf: {}
+  # Release bundles (bundle-fetch writes, ops reads read-only). Deletable after an import.
+  bundles: {}
