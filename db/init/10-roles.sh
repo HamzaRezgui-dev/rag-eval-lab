@@ -9,6 +9,12 @@
 #   ops        loads corpus data (ingest, later bundle import); used by the `ops` one-shot.
 #   api_ro     SELECT on corpus tables, INSERT/DELETE on public.request_timing.
 #   ml_ro      SELECT on corpus tables.
+#   rag_release NOLOGIN. Owns public.release_set_search_path() and nothing else: the one
+#              place that switches api_ro/ml_ro to a release schema (ADR-022, ADR-051).
+#              ALTER ROLE ... SET for another role needs CREATEROLE plus ADMIN on that
+#              role (PG16+), which no login role should hold, so it lives here, created
+#              once at first boot by the superuser. Databases initialized before
+#              2026-12-22 do not have it (import works there, activation does not).
 set -eu
 
 for v in RAG_OWNER_PASSWORD OPS_PASSWORD API_RO_PASSWORD ML_RO_PASSWORD; do
@@ -51,4 +57,39 @@ ALTER ROLE ml_ro SET idle_in_transaction_session_timeout = '10s';
 ALTER ROLE ml_ro SET search_path = rag, public;
 ALTER ROLE ops SET search_path = rag, public;
 ALTER ROLE ops SET idle_in_transaction_session_timeout = '60s';
+
+-- Release activation (ADR-022, ADR-051; threat model SQL-2, DB-4). ops calls it inside
+-- the activation transaction of `ml bundle activate|rollback|import`. It accepts `rag`
+-- (dev/CI, or the empty template in production) or a release schema name; the schema
+-- must exist, belong to rag_owner (created by public.release_create_schema) and already
+-- be readable by both runtime roles (granted only by public.release_finish_schema, at
+-- the end of an import). The name is checked against a fixed pattern and quoted with %I.
+CREATE ROLE rag_release NOLOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOINHERIT;
+GRANT api_ro, ml_ro TO rag_release WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+CREATE FUNCTION public.release_set_search_path(p_schema text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $fn$
+BEGIN
+  IF p_schema IS NULL OR p_schema !~ '^(rag|rag_r[1-9][0-9]{0,8})$' THEN
+    RAISE EXCEPTION 'invalid schema name for a release' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace
+                 WHERE nspname = p_schema AND nspowner = 'rag_owner'::regrole) THEN
+    RAISE EXCEPTION 'schema % does not exist or does not belong to rag_owner', p_schema
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF NOT (has_schema_privilege('api_ro', p_schema, 'USAGE')
+          AND has_schema_privilege('ml_ro', p_schema, 'USAGE')) THEN
+    RAISE EXCEPTION 'schema % is not readable by the runtime roles (import not finished)', p_schema
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  EXECUTE format('ALTER ROLE api_ro SET search_path = %I, public', p_schema);
+  EXECUTE format('ALTER ROLE ml_ro SET search_path = %I, public', p_schema);
+END
+$fn$;
+ALTER FUNCTION public.release_set_search_path(text) OWNER TO rag_release;
+REVOKE ALL ON FUNCTION public.release_set_search_path(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.release_set_search_path(text) TO ops;
 SQL

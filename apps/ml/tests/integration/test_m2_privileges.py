@@ -61,6 +61,16 @@ def test_definer_functions_pin_search_path_and_belong_to_rag_owner(ml_conn):
         assert config[1:] == expected_rest, name
 
 
+# M5 release bundles (migration 20261222120000, db/init/10-roles.sh; ADR-051): name ->
+# (signature, owner). Each pins search_path to pg_catalog, pg_temp and qualifies names.
+RELEASE_DEFINER_FUNCTIONS = {
+    "release_create_schema": ("public.release_create_schema(text)", "rag_owner"),
+    "release_finish_schema": ("public.release_finish_schema(text, text, int, int)", "rag_owner"),
+    "release_drop_schema": ("public.release_drop_schema(text)", "rag_owner"),
+    "release_set_search_path": ("public.release_set_search_path(text)", "rag_release"),
+}
+
+
 def test_no_other_security_definer_function_exists(ml_conn):
     """A new SECURITY DEFINER function widens what ops (or anyone) can do; it must be a
     deliberate, reviewed change that also updates this list."""
@@ -69,7 +79,44 @@ def test_no_other_security_definer_function_exists(ml_conn):
         "JOIN pg_namespace n ON n.oid = p.pronamespace "
         "WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')"
     ).fetchall()
-    assert sorted(r[0] for r in rows) == sorted(f"rag.{f}" for f in DEFINER_FUNCTIONS)
+    expected = [f"rag.{f}" for f in DEFINER_FUNCTIONS]
+    expected += [f"public.{f}" for f in RELEASE_DEFINER_FUNCTIONS]
+    assert sorted(r[0] for r in rows) == sorted(expected)
+
+
+@pytest.mark.parametrize("name", sorted(RELEASE_DEFINER_FUNCTIONS))
+def test_release_definer_functions_pin_search_path_and_only_ops_may_run_them(ml_conn, name):
+    signature, owner = RELEASE_DEFINER_FUNCTIONS[name]
+    secdef, config, got_owner = ml_conn.execute(
+        "SELECT prosecdef, proconfig, pg_get_userbyid(proowner) FROM pg_proc "
+        "WHERE oid = %s::regprocedure",
+        (signature,),
+    ).fetchone()
+    assert secdef and got_owner == owner
+    assert config[0] == "search_path=pg_catalog, pg_temp"
+    for role, allowed in (("ops", True), ("api_ro", False), ("ml_ro", False), ("public", False)):
+        got = ml_conn.execute(
+            "SELECT has_function_privilege(%s, %s, 'EXECUTE')", (role, signature)
+        ).fetchone()[0]
+        assert got is allowed, (role, signature)
+
+
+def test_rag_release_is_a_nologin_role_with_admin_on_the_runtime_roles_only(ml_conn):
+    login, createrole, superuser = ml_conn.execute(
+        "SELECT rolcanlogin, rolcreaterole, rolsuper FROM pg_roles WHERE rolname = 'rag_release'"
+    ).fetchone()
+    assert (login, createrole, superuser) == (False, True, False)
+    grants = ml_conn.execute(
+        "SELECT r.rolname, m.admin_option, m.inherit_option, m.set_option "
+        "FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid "
+        "WHERE m.member = 'rag_release'::regrole ORDER BY 1"
+    ).fetchall()
+    assert grants == [("api_ro", True, False, False), ("ml_ro", True, False, False)]
+    # Nobody can log in as it or become it.
+    members = ml_conn.execute(
+        "SELECT count(*) FROM pg_auth_members WHERE roleid = 'rag_release'::regrole"
+    ).fetchone()[0]
+    assert members == 0
 
 
 @pytest.mark.parametrize("signature", sorted(DEFINER_FUNCTIONS.values()))
