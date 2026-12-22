@@ -339,6 +339,11 @@ jobs:
             -v "$PWD/apps/api:/app" -v "$RUNNER_TEMP/api-int:/results" -w /app "$NODE_IMAGE" \
             npx jest --config test/jest-int.config.js --json --outputFile=/results/int.json
           node .github/scripts/jest-no-skips.mjs "$RUNNER_TEMP/api-int/int.json"
+      - name: Release bundle round trip (ADR-022, ADR-051; export, import, switch, rollback)
+        # Last on purpose: it deletes the template's ci corpus to prove that ml and api
+        # then serve the imported rag_rN (dense search through web), re-imports (no-op)
+        # and rolls back to `rag`. The sha256 is trusted from a throwaway releases dir.
+        run: bash .github/scripts/bundle-roundtrip.sh
       - name: Collect Playwright report
         if: failure()
         run: docker cp e2e-run:/e2e/playwright-report ./playwright-report || true
