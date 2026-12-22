@@ -1,8 +1,9 @@
 # ml-serve image (ADR-027: no torch) and, as target `cli`, the ml-cli image (torch,
 # sentence-transformers, ranx; dev machine and CI only, never deployed; ADR-032).
-# Build context: apps/ml, plus the named contexts `fixtures` = data/fixtures and
-# `eval` = eval (compose sets them; with plain docker build pass
-# --build-context fixtures=../../data/fixtures --build-context eval=../../eval).
+# Build context: apps/ml, plus the named contexts `fixtures` = data/fixtures,
+# `eval` = eval and (runtime target only) `releases` = releases (compose sets them; with
+# plain docker build pass --build-context fixtures=../../data/fixtures
+# --build-context eval=../../eval --build-context releases=../../releases).
 FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -40,17 +41,22 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONPATH=/app/src \
     FIXTURES_DIR=/app/data/fixtures \
     EVAL_DIR=/app/eval \
+    RELEASES_DIR=/app/releases \
+    BUNDLE_DIR=/bundles \
     OMP_NUM_THREADS=1 \
     TOKENIZERS_PARALLELISM=false
-# Mount point of the model/dataset cache volume, owned by the app user so a fresh named
-# volume inherits that ownership.
-RUN mkdir /cache && chown app:app /cache
+# Mount points of the model/dataset cache volume and of the release bundle volume,
+# owned by the app user so a fresh named volume inherits that ownership.
+RUN mkdir /cache /bundles && chown app:app /cache /bundles
 
 FROM os AS runtime
 COPY --from=deps /opt/venv /opt/venv
 COPY src /app/src
 COPY --from=fixtures ci /app/data/fixtures/ci
 COPY --from=eval configs /app/eval/configs
+# Committed release bundle hashes: the only sha256 values `ml bundle fetch|import` accept
+# (threat model DB-4, ADR-051). Part of the reviewed commit, so part of the pinned image.
+COPY --from=releases . /app/releases
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \

@@ -43,6 +43,8 @@ x-ml-build: &ml-build
   additional_contexts:
     fixtures: ./data/fixtures
     eval: ./eval
+    # Committed bundle hashes (releases/*.sha256), baked into the runtime image (DB-4).
+    releases: ./releases
   args:
     # git describe --always --dirty --abbrev=40; recorded in eval runs as code_version.
     CODE_VERSION: ${CODE_VERSION:-unknown}
@@ -308,6 +310,9 @@ services:
 
   # One-shot with write rights on corpus tables (never the serving process).
   #   docker compose run --rm ops ingest --subset ci
+  # Release bundles (ADR-022): reads ./bundles read-only; the sha256 must be committed in
+  # releases/ (baked into the image) unless RELEASES_DIR points at another folder:
+  #   docker compose run --rm ops bundle import /bundles/<file>.tar <sha256> --by <you>
   ops:
     build: *ml-build
     image: rag-eval-lab/ml:dev
@@ -320,6 +325,8 @@ services:
       PGDATABASE: rag
       PGUSER: ops
       PGPASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD in .env}
+    volumes:
+      - ./bundles:/bundles:ro
     command: ["--help"]
     mem_limit: 384m
     depends_on:
@@ -356,8 +363,10 @@ services:
   # ml-cli (ADR-032): torch image for ingest of the downloaded dataset, embedding and
   # eval. Dev machine and CI only, never deployed. Writes as `ops`, has no egress, and
   # reads the model cache read-only (every file is sha256-checked again before use).
-  # Reports go to ./eval/reports; run with CLI_UID/CLI_GID = your uid/gid so the files
-  # are yours.
+  # Reports go to ./eval/reports and release bundles to ./bundles (git-ignored); run with
+  # CLI_UID/CLI_GID = your uid/gid so the files are yours:
+  #   docker compose --profile tools run --rm --no-deps ml-cli bundle export \
+  #     --subset dev2000 --out /bundles/rag-eval-lab-dev2000.tar
   ml-cli:
     build:
       <<: *ml-build
@@ -380,6 +389,7 @@ services:
     volumes:
       - models:/cache:ro
       - ./eval/reports:/reports
+      - ./bundles:/bundles
     mem_limit: 3g
     memswap_limit: 3g
     depends_on:

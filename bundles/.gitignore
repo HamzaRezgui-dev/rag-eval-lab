@@ -1,0 +1,4 @@
+# Release bundles are large and published as GitHub Release assets, never committed
+# (ADR-022). Only their sha256 goes into git, in releases/.
+*
+!.gitignore
