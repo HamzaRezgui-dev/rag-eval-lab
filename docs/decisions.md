@@ -407,7 +407,8 @@ Numbers marked "est." are estimates, not measurements.
 
 ## ADR-022: Release bundles imported into versioned schemas, activated by role search_path
 - Date: 2026-12-05
-- Status: Proposed
+- Status: Accepted (M5, data-engineer, 2026-12-22), with the amendment at the end of this
+  record; how it is built is ADR-051
 - Context: Corpus, vectors and runs are produced on the dev machine. Production must serve
   exactly the evaluated vectors, and must be updated without downtime.
 - Options considered:
@@ -429,6 +430,30 @@ Numbers marked "est." are estimates, not measurements.
   `run_key`; HNSW is rebuilt on the VPS at import (a quiet-hour task), and the parity
   check measures the effect.
 - Revisit when: imports become frequent enough that a pipeline should run them.
+- Amendment (2026-12-22, M5, data-engineer; details and rejected options in ADR-051):
+  - Format: one uncompressed tar per release (a single sha256 to commit and one Release
+    asset) holding `manifest.json`, `LICENSE`, `NOTICE` and one gzip CSV COPY file per
+    table. The generated `chunk.tsv` is not shipped (the importing Postgres rebuilds it;
+    the FTS checks cover it).
+  - A bundle carries one corpus with vectors (the served subset) and optionally more
+    corpora without vectors whose stored runs the Eval lab shows (`--extra-subset`):
+    production serves `full` while the evaluated runs are on `dev2000`. Only the served
+    corpus's bge set ships, so ADR-036's one-set-per-embedder rule holds in a release.
+  - The design said "runs the migrations into" `rag_rN`. Instead `rag_rN` is cloned from
+    the template schema `rag` (which the migrations create, empty in production), and
+    the import refuses a bundle whose migration version or column lists differ.
+  - Import is one transaction from CREATE SCHEMA to "ready", so a half-imported schema
+    cannot exist; a release row left in `importing` by a killed run is dropped by the
+    next import. Rerun by manifest sha256 is a no-op.
+  - The bundle sha256 must be listed in `releases/*.sha256` (committed, baked into the
+    ml image) before the tar is opened; download (`bundle-fetch`, egress, no credentials)
+    and import (`ops`, credentials, no egress) are separate one-shots.
+  - The ANN parity reference is a stored complete dense run of the served corpus made
+    with exactly the shipped vectors: preferably an HNSW run (rebuilt graph vs dev
+    graph), otherwise an exact one (HNSW vs exact, as in CI). Threshold: mean overlap@10
+    >= 0.98. A stored fts run is also replayed (mean overlap@10 >= 0.99).
+  - Retention as designed: after an activation, inactive releases older than the
+    previous one are dropped.
 
 ## ADR-023: Build images in GitHub Actions and pull them from GHCR
 - Date: 2026-12-05
@@ -1614,3 +1639,81 @@ All four recommendations accepted. The implementer of each item writes the ADR.
 - Revisit when: releases become frequent enough that the manual pin is a chore (then a
   bot PR from the publish job, which needs `contents: write` and `pull-requests: write`),
   or Coolify turns out to drop a setting the stack depends on (vps-check).
+
+## ADR-051: How release bundles are built, trusted, imported and switched
+- Date: 2026-12-22
+- Status: Accepted (M5, data-engineer); the security audit should review the four
+  SECURITY DEFINER functions and the `rag_release` role
+- Context: ADR-022 fixed the idea (versioned schema, activation by the runtime roles'
+  `search_path`). Building it raised four questions the design left open. (1) `ops` has
+  no DDL (DB-1), and `ALTER ROLE api_ro SET ...` needs CREATEROLE plus ADMIN on the
+  target role (PostgreSQL 16+), which no role here has. (2) How to create `rag_rN` with
+  the same tables, constraints and functions as the migrations' `rag`, when every
+  migration names `rag.` explicitly. (3) Where the trusted sha256 comes from (DB-4: not
+  from the release page). (4) The prod `ops` one-shot has database credentials and no
+  egress, so it cannot download from GitHub.
+- Options considered (activation):
+  1. A NOLOGIN role `rag_release` with CREATEROLE and ADMIN (not INHERIT, not SET) on
+     api_ro and ml_ro, owning exactly one SECURITY DEFINER function
+     `public.release_set_search_path(name)`; created by `db/init/10-roles.sh` at first
+     boot (only the superuser can create it). Pros: the only place with role powers has
+     no login and one code path; the switch is transactional and per connection start,
+     as designed. Cons: databases initialized before 2026-12-22 lack it (Hamza's dev
+     volumes; activation fails there with a clear message, import works).
+  2. CREATEROLE for rag_owner. Cons: the migrate login role gets role powers.
+  3. A superuser-owned definer function. Cons: a bug in it runs as superuser.
+  4. Rename schemas (`rag_rN` becomes `rag`). Pros: no role setting at all. Cons: the
+     rename applies to every connection at once, including inside a running REPEATABLE
+     READ request (catalog lookups see the new name), so one /retrieve could resolve the
+     corpus in one release and search the next; migrations would then alter the live
+     release only.
+  5. api and ml set their own search_path from a `public.release` row at connect. Cons:
+     code changes in both services and a new failure mode on every new connection.
+  6. `ALTER DATABASE ... SET search_path` (rag_owner owns the database). Cons: role-level
+     settings override it, and dbmate looks for `schema_migrations` in `current_schema()`,
+     which would become `rag_rN`.
+- Options considered (creating `rag_rN`):
+  a. `public.release_create_schema(name)` (definer, rag_owner) clones the template:
+     `CREATE TABLE ... (LIKE rag.<t> INCLUDING ALL EXCLUDING DEFAULTS)` for the 11 tables
+     of a fixed list, drops any copied HNSW index, copies `or_tsquery` and
+     `embedding_index_name` from the template's catalog (ml-serve calls them
+     unqualified); `release_finish_schema` adds the template's foreign keys after the
+     load, builds HNSW (template name rule, bounded parameters, 256 MB cap, no parallel
+     workers), ANALYZEs, revokes ops INSERT and grants SELECT to api_ro/ml_ro. Pros: the
+     migrations stay the single source of the schema; a release matches `rag` by
+     construction. Cons: a migration that adds a function ml-serve calls unqualified must
+     also be added to the copy list (the function refuses to run if one is missing).
+  b. Run dbmate into the new schema. Cons: the migrations hard-code `rag.`; dbmate keeps
+     one version table.
+  c. Duplicate the DDL inside a function. Cons: two schema definitions to keep in sync.
+- Options considered (trust and transport):
+  i. `releases/rN.sha256` committed and COPYed into the ml image (`RELEASES_DIR`); the
+     sha256 typed on the command line must be one of them, and match the file, before the
+     tar is opened. Download in a separate `bundle-fetch` one-shot (ml image, egress
+     network, no environment, writes the `bundles` volume); `ops` mounts it read-only.
+  ii. sha256 on the command line only. Cons: nothing stops a value copied from the same
+     release page (DB-4).
+  iii. Give `ops` egress. Cons: credentials and egress in one container.
+- Decision: 1, a and i. Plus: schema names `rag_r<release id>` (never reused), checked
+  against `^rag_r[1-9][0-9]{0,8}$` in Python and in SQL and required to belong to a
+  release row in status `importing`; table names from a fixed list (the same list in
+  `bundle/sqlid.py` and `public.release_tables()`, compared by a test); column names
+  from the template's catalog, compared with (never taken from) the manifest; all
+  identifiers quoted with `psycopg.sql.Identifier` in one module that the static SQL
+  test allowlists. The import is one transaction from CREATE SCHEMA to `ready`; any
+  failure rolls it back and marks the release row failed. `public.release` and the
+  append-only `public.release_event` record who (`--by`, plus `session_user`), which
+  bundle and manifest sha256, when, and every activation and rollback (CFG-5); ops
+  cannot set `db_user` or timestamps, nor update or delete events.
+- Why: every privilege added is narrow and reachable through one checked code path;
+  the release schema cannot drift from the migrations; the trust anchor goes through
+  review and the CI build of the pinned image.
+- Consequences: production needs a fresh volume (it has one: not deployed yet).
+  Rollback = `ml bundle rollback` (activate the previously active release). The
+  migration version in the manifest must equal the database's, so a bundle must be
+  re-exported after any new migration (strict on purpose; revisit below). CI runs the
+  round trip twice: the pytest integration suite (synthetic vectors, every refusal and
+  failure path) and the e2e job (real bge vectors, a running stack, the switch observed
+  through web).
+- Revisit when: a migration that does not touch corpus tables blocks a needed import
+  (then compare column lists only), or several imports a month make a pipeline worth it.

@@ -22,8 +22,8 @@ Nothing is built on the VPS: a build there could OOM-kill the live stack (ADR-02
 Status of this guide (2026-12-13): written before the first deploy. The compose file and
 the scripts are checked locally (see "What is verified" at the end); the Coolify-side
 behaviours marked **verify** have not been observed yet. The release bundle import (the
-corpus, vectors and stored runs) is the next step, built by the data-engineer; until then
-the deployed stack is healthy but has no corpus to search.
+corpus, vectors and stored runs; step 11) was built on 2026-12-22 and run locally; until
+a bundle is imported the deployed stack is healthy but has no corpus to search.
 
 ---
 
@@ -217,6 +217,7 @@ UUID; nothing to configure):
 | `pgdata` | db | `/var/lib/postgresql/data` | corpus, vectors, eval runs, `request_timing` | not measured on `full` |
 | `models` | models-init (rw), ml (ro) | `/cache` | bge-small ONNX files, sha256-checked | 268 MB |
 | `gguf` | llm-init (rw), llm (ro) | `/cache` (init), `/gguf` (llm) | granite-4.0-micro Q4_K_M GGUF | 2,099,502,528 bytes |
+| `bundles` | bundle-fetch (rw), ops (ro) | `/bundles` | downloaded release bundles (step 11); deletable after an import | one bundle (dev2000: see STATUS.md) |
 
 Backups: none scheduled, on purpose. The corpus, vectors and runs are rebuilt from the
 release bundle (ADR-022, ADR-024); the models are re-downloaded and re-verified by the
@@ -307,16 +308,88 @@ project, deploy only on pin commits:
   commit.
 - CI never calls Coolify, and GitHub holds no Coolify token (threat model SC-1).
 
-## 11. Load the data (coming next: data-engineer, `ml bundle export/import`)
+## 11. Load the data: release bundle (ADR-022, ADR-051)
 
-Not built yet. The plan (ADR-022, system-design 2.3 and 6.5): on the dev machine,
-`ml bundle export` writes the `full` corpus, bge vectors and stored runs as a checksummed
-bundle, published as a GitHub Release asset. On the VPS, the `ops` one-shot
-(`docker-compose.prod.yml`, profile `tools`, role `ops`) imports it into a new schema,
-builds the indexes, checks counts, hashes and ANN parity, then activates it by switching
-the roles' `search_path`. The exact commands, the run of `ops` from the Coolify-managed
-compose file on the VPS, and the restore drill come with that step and will be added here.
-Never run ingest, embedding or eval on the VPS (plan.md section 10).
+The corpus, its bge vectors and the stored eval runs are produced on the dev machine and
+shipped as one checksummed bundle. Never run ingest, embedding or eval on the VPS (plan.md
+section 10). The VPS only downloads, verifies, loads, checks and switches.
+
+### 11.1 On the dev machine: export (Docker running, your dev stack's database)
+
+The served corpus must have a ready bge embedding set and a complete dense run made with
+those vectors (the ANN parity reference; `ml eval retrieval --config dense-bge-hnsw
+--subset <S>`). Production serves `full` (`SERVE_SUBSET: full` in the prod file); the
+Eval lab's runs are on `dev2000`, so ship that corpus too, without vectors:
+
+```sh
+# in projects/rag-eval-lab, CLI_UID/CLI_GID exported (and in WSLENV on WSL)
+docker compose --profile tools run --rm --no-deps ml-cli bundle export \
+  --subset full --extra-subset dev2000 --out /bundles/rag-eval-lab-r1.tar
+cat bundles/rag-eval-lab-r1.tar.sha256          # "<sha256>  rag-eval-lab-r1.tar"
+```
+
+It refuses to write a bundle that would not import (stored hashes differ from the rows,
+no parity run, a corpus not ready). `full` is not embedded or evaluated yet (STATUS.md):
+until it is, the only bundle that can be built is `--subset dev2000`, which needs
+`SERVE_SUBSET: dev2000` in the prod file (a decision for you, STATUS.md).
+
+### 11.2 Publish and commit the hash
+
+1. GitHub, Releases, new release (tag e.g. `data-r1`), attach `rag-eval-lab-r1.tar`.
+   Release notes: "Data: HotpotQA (Yang et al., 2018), CC BY-SA 4.0; paragraph text from
+   Wikipedia, CC BY-SA. Modified: deduplicated. LICENSE and NOTICE inside the bundle."
+2. `cp bundles/rag-eval-lab-r1.tar.sha256 releases/r1.sha256`, commit, push. CI builds
+   the ml image with `releases/` inside it; pin and deploy that publish run (step 1).
+   The VPS accepts only sha256 values that are in the deployed image.
+
+### 11.3 On the VPS: fetch, import, activate (quiet hour)
+
+The one-shots run from the compose file Coolify deployed. **Verify** where Coolify keeps
+it (assumption A3): usually `/data/coolify/applications/<resource uuid>/` with
+`docker-compose.yml` and the `.env` holding your variables. Use the project name of the
+running stack (`docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u`).
+
+```sh
+cd /data/coolify/applications/<uuid>
+P=<project name>
+URL=https://github.com/hamzarezgui-dev/rag-eval-lab/releases/download/data-r1/rag-eval-lab-r1.tar
+SHA=<the 64 hex characters from releases/r1.sha256>
+
+# 1. download (egress, no credentials); stored as /bundles/<sha256>.tar
+docker compose -p "$P" --profile tools run --rm bundle-fetch "$URL" "$SHA"
+# 2. verify, load into a new schema rag_rN, check, then activate (ops, no egress)
+docker compose -p "$P" --profile tools run --rm ops \
+  bundle import "/bundles/$SHA.tar" "$SHA" --by hamza
+# 3. what is active now, and the release log
+docker compose -p "$P" --profile tools run --rm ops bundle status
+```
+
+What `import` does (system-design 6.5, threat model DB-4), and stops at the first
+failure without touching the live release:
+
+1. the sha256 must be committed (in the image) and equal the file's, before the tar is
+   read; tar members must be plain allowlisted files; every gzip file is checked against
+   the manifest (size, sha256, decompressed size cap, decompressed sha256);
+2. the migration version and every table's columns must equal the database's;
+3. one transaction: create `rag_rN`, COPY every table, foreign keys, HNSW (single worker,
+   192 MB), ANALYZE, then check row counts, recomputed corpus and embeddings hashes, ANN
+   parity against the stored dense run (mean overlap@10 >= 0.98), an fts run replayed
+   (>= 0.99) and a title smoke query; a failure rolls everything back and the release
+   row says `failed` with the reason;
+4. activation: `api_ro` and `ml_ro` get `search_path = rag_rN, public`; new connections
+   use it, both pools roll over within 60 s (no restart); then releases older than the
+   previous one are dropped.
+
+The JSON it prints has the measured parity, the load, index and verify times. Paste the
+first one into lessons.md (VPS import time: not measured yet; dev machine: STATUS.md).
+Running it twice is safe: the same bundle is reported as `already imported`. Exit codes:
+2 = bundle refused (`refused` says why), 3 = release state (e.g. another import running),
+1 = a verification failed. `--no-activate` imports and verifies only; then
+`bundle activate rag_rN --by hamza`.
+
+Afterwards: `docker volume rm` is not needed; the bundle file can stay in the `bundles`
+volume (about the bundle's size) or be deleted with
+`docker compose -p "$P" --profile tools run --rm --entrypoint rm bundle-fetch /bundles/$SHA.tar`.
 
 After the import, re-run the smoke test, and measure on the VPS what M5 asks for (sre):
 the relevance gate on `full` (ADR-044), how many gen200 questions still get their stored
@@ -332,8 +405,13 @@ answer on `full` (ADR-048), TTFT and tok/s, RAM per container (ADR-028 switch ru
   commit that added a file in `db/migrations/`, check that the older code works with the
   newer schema (`git diff <old>..<new> -- db/migrations`); if not, do not roll back
   without a plan.
-- **Data release** (after step 11 exists): switch `search_path` back to the previous
-  `rag_rN` schema (kept for this purpose); runbook with the import step.
+- **Data release**: the previous release schema is kept until the next activation.
+  `docker compose -p "$P" --profile tools run --rm ops bundle rollback --by hamza`
+  activates the release that was active before (pools follow within 60 s); `bundle
+  activate rag_rN --by hamza` picks one explicitly; `bundle status` shows both and the
+  log. `bundle activate rag` points the site at the empty template (search answers 503
+  until a release is activated again). Every switch is recorded in
+  `public.release_event`.
 - **Whole resource gone wrong**: stop it in Coolify. The other apps on the VPS are not
   affected; the volumes stay until you delete them.
 
@@ -370,7 +448,9 @@ answer on `full` (ADR-048), TTFT and tok/s, RAM per container (ADR-028 switch ru
 - [ ] 9 Generated hostnames of internal services return 404 from outside
 - [ ] 9 Logs clean; `docker stats` and `free -m` after the deploy recorded
 - [ ] 10 Auto-deploy limited to `docker-compose.prod.yml` (watch paths) or off
-- [ ] 11 Bundle import (when built), then smoke with the ask
+- [ ] 11 Bundle exported, uploaded as a Release asset, `releases/rN.sha256` committed and
+  in the deployed image; `bundle-fetch` then `ops bundle import` exit 0; parity and
+  timings pasted into lessons.md; then smoke with the ask
 
 ## 15. Deployed releases
 

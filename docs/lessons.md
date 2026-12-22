@@ -1225,3 +1225,61 @@ and settings (threads, context size, k).
 - Lesson: `compose config` needs no daemon, so compose files can be checked anywhere; but
   every check written against a stub has to be re-run once on the real engine, which is
   why vps-check's first real output goes into this file.
+
+### 2026-12-22: release bundles: the design's ALTER ROLE needed a role nobody had
+- Milestone: M5 (data-engineer; ADR-022 amended, ADR-051, `docs/deploy.md` step 11).
+- What broke in the design: activation was "`ALTER ROLE api_ro SET search_path = rag_rN`,
+  run by the ops one-shot". Since PostgreSQL 16 that needs CREATEROLE plus ADMIN on the
+  target role; ops has no DDL at all and rag_owner (the migrate login) has no CREATEROLE.
+  Fix: a NOLOGIN role `rag_release` (CREATEROLE, ADMIN on api_ro/ml_ro only, no INHERIT,
+  no SET) owns one SECURITY DEFINER function, created by `db/init/10-roles.sh` because only
+  the superuser can create it. Checked on a throwaway database before writing any Python:
+  the switch works and rolls back with the transaction. Rejected on the way (ADR-051):
+  renaming `rag_rN` to `rag`, which looked simpler but switches every connection at once,
+  mid-request too, so one REPEATABLE READ /retrieve could resolve the corpus in one
+  release and search the next.
+- What broke in the code:
+  - The static SQL guard (`test_sql_safety.py`) failed on every identifier-built
+    statement (COPY into `rag_rN.<table>`). It was right to: SQL-2 asks for
+    `psycopg.sql.Identifier`, and the guard only knew plain strings. Fix: all such SQL
+    in one module of builder functions with allowlists; the guard accepts calls to those
+    builders and a new test checks the builders only format module constants. That test
+    first died with a KeyError: the AST helper only collects `x = ...`, and the WHERE
+    clauses were an annotated `x: dict[...] = ...`.
+  - The traversal test was refused for the wrong reason: a member-count cap ran before
+    the path checks, so `../evil` came back as `too_many_members`. The cap was redundant
+    (names are allowlisted, duplicates refused) and went. Second surprise:
+    `tarfile.data_filter` strips a leading `/` instead of refusing it (that is
+    `tar_filter` behaviour, inherited), so `/etc/cron.d/evil` would have been judged by
+    name only. The importer now also refuses a member whose filtered name differs.
+  - A test helper that "drops" a member by name dropped the planted symlink too, because
+    it had the same name as the real `LICENSE`.
+  - The CI script used `jq`, which this dev machine does not have; it reads JSON with
+    node now (already needed for the smoke script), so the same script runs here and on
+    the runner.
+- Measured (dev machine, Ryzen 7 7700, WSL; throwaway projects, a copy of the m4 dev2000
+  database as the dev side, a fresh database as the VPS side):
+  - dev2000 bundle: 47.9 MB (36 MB of it vectors), exported in 9.4 s; import + verify +
+    activate 23.5 s (load 4.0 s, foreign keys + HNSW + ANALYZE 5.4 s, verify 13.6 s of
+    which ANN parity 6.4 s); ops container peak 77 MB of its 384 MB.
+  - ANN parity (2,000 questions, HNSW rebuilt at import vs the stored dev run, ef 200):
+    mean overlap@10 0.99505, minimum 0.5, 88 questions below 1. A second import of the
+    same bundle: 0.9951, 86 below 1. pgvector draws graph levels at random, so every
+    rebuild is a slightly different graph; the threshold 0.98 leaves room for that.
+  - FTS replay: 50 of 50 identical top-10 lists. Live search through web after the
+    switch: dense, fts and hybrid answered from `rag_r1`, no restart; the Eval lab listed
+    the 4 shipped runs.
+  - CI script on a ci stack: 15 s. The switch reached the running pools 3 s and 6 s after
+    activation in two runs; a rollback took 53 s to show in ml's health. Pools replace a
+    connection older than 60 s when it is returned, so "within 60 s" holds, nothing
+    faster is guaranteed. The CI rollback check reads the role settings instead of
+    waiting a minute.
+- Setup note: the copied m4 database had role passwords from another env file; they
+  were reset on the copy through the container's local socket (the copy only).
+- Not measured: `full` (not embedded or evaluated yet). Est. about 170 MB with dev2000
+  as an extra corpus: 2.2 KB per chunk (text + vector, compressed) x 66,581 chunks, plus
+  questions and their vectors, plus dev2000 without vectors and the runs. Nothing on the
+  VPS either.
+- Lesson: before building on a design step that changes privileges, try the one SQL
+  statement as the intended role on a throwaway database. Ten minutes there saved a
+  design that could not run.

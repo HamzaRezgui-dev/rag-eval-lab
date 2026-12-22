@@ -157,6 +157,16 @@ Attribution text (UI footer, fixture folder, any data dump): "Questions and para
 from HotpotQA (Yang et al., 2018), licensed CC BY-SA 4.0; paragraph text from Wikipedia,
 CC BY-SA. Modified: paragraphs deduplicated and merged into a single pool."
 
+Release bundles (M5, ADR-022, ADR-051; `ml bundle export`) redistribute this data plus
+data derived from it (bge vectors, token counts, eval runs incl. generated answers)
+under CC BY-SA 4.0: every bundle holds `LICENSE` (license name and URL, and that the
+MIT code license does not apply) and `NOTICE` (the attribution above, source and
+revision, "Modified: deduplicated", the derived data listed); the importer refuses a
+bundle whose NOTICE lacks the CC BY-SA 4.0 notice (LIC-1). Release notes on GitHub
+repeat the attribution (`docs/deploy.md` step 11.2). The bundle code uses only the
+Python standard library (`tarfile`, `gzip`, `zlib`, `hashlib`) and psycopg, pydantic and
+numpy already listed above: no new dependency.
+
 ## Planned for M7 (ADR-045; not built, verify every row at implementation)
 
 | Component | Use | License | Pin | Source |

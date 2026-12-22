@@ -1,8 +1,11 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-13 (M5 devops step done locally: GHCR publish job, `docker-compose.prod.yml`, `docs/deploy.md`, smoke/pin/vps-check scripts, ADR-050; earlier the same day test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
+**Last updated**: 2026-12-22 (M5 data-engineer step done locally: release bundle
+export/import, ADR-022 accepted with an amendment, ADR-051; see "Next" item M5
+data-engineer. Before that, 2026-12-13, M5 devops step done locally: GHCR publish job, `docker-compose.prod.yml`, `docs/deploy.md`, smoke/pin/vps-check scripts, ADR-050; earlier the same day test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
 
-**Current stage**: M5 deploy, devops step done locally (not pushed); data-engineer bundle export/import next. (Before:M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
+**Current stage**: M5 deploy, devops and data-engineer (bundle) steps done locally (not
+pushed); security pre-deploy audit next. (Before:M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
 
 > Resume check 2026-12-13: STATUS said the M4 commits were local, but `origin/main` was already
 > at `3c20721` (Hamza pushed them on 2026-12-12). Items below marked "local, not pushed" up to
@@ -58,8 +61,78 @@
     "docker-compose.yml at code_version", not copied).
 
 ## Next
-M5 (deploy). Order: devops (done) -> data-engineer bundle export/import (ADR-022) ->
+M5 (deploy). Order: devops (done) -> data-engineer bundle export/import (ADR-022, done) ->
 security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Hamza deploys.
+
+- **M5 data-engineer, release bundles: done (2026-12-22), local commits, not pushed**
+  (`51d230c` db, `c97bab2` ml, `18cb9d7` build, `e7f6e3e` deploy, `9f70572` ci, `b56e3f3`
+  ml, plus the docs commit; ADR-022 Accepted with an amendment, ADR-051; lessons.md
+  "release bundles: the design's ALTER ROLE needed a role nobody had"; test-strategy.md
+  "M5 release bundles"; deploy.md step 11 and step 12 "Data release").
+  - built: `ml bundle export | fetch | import | activate | rollback | status`
+    (`apps/ml/src/rag_eval_ml/bundle/`); migration `20261222120000_release_schemas.sql`
+    (`public.release`, append-only `public.release_event`, definer functions
+    `release_create_schema`, `release_finish_schema`, `release_drop_schema`, all owned by
+    rag_owner); `db/init/10-roles.sh`: NOLOGIN role `rag_release` owning
+    `public.release_set_search_path` (the ALTER ROLE needs CREATEROLE + ADMIN, PG16+);
+    `releases/` (committed sha256 values, baked into the ml image as RELEASES_DIR);
+    prod compose: `bundle-fetch` one-shot (egress, no env) and `bundles` volume, ops mounts
+    it read-only (check-compose-prod enforces it); dev compose: `./bundles` (git-ignored);
+    CI e2e job: `.github/scripts/bundle-roundtrip.sh` as the last step.
+  - schema layout: no migration of existing tables was needed. Dev and CI keep serving
+    `rag`; production serves `rag_rN`, cloned from the empty template `rag`; api and
+    ml-serve queries are unqualified already, and the two functions they call unqualified
+    (`or_tsquery`, `embedding_index_name`) are copied into each release.
+  - verified:
+    - `make test-ml` 1054 passed / 26 skipped (was 963 / 26; +91 collected): 61 unit
+      tests in `test_bundle_archive.py` (every DB-4 refusal, identifiers, fetch), 24
+      integration tests in `test_bundle_roundtrip.py` (round trip on ci with synthetic
+      vectors, failure paths leave no schema, rollback, prune, privileges), 5 in
+      `test_m2_privileges.py` (the new definer functions, `rag_release`), 1 in the
+      static SQL guard (the identifier builders); `make lint` exit 0; prod compose check passes and 6 new
+      mutations each fail it; `make test-scripts` 15/15.
+    - SQL layer tried by hand first on a throwaway database (create, foreign keys, HNSW,
+      function copies, role switch, drop refused while active, rollback of all of it).
+    - dev2000 measured (throwaway copy of the m4 database as the dev side, a fresh
+      database as the VPS side): bundle 47.9 MB, export 9.4 s; import + verify + activate
+      23.5 s (load 4.0, foreign keys + HNSW + ANALYZE 5.4, verify 13.6 of which ANN
+      parity 6.4); ops peak 77 MB of 384; ANN parity mean overlap@10 0.99505 (min 0.5,
+      88 of 2,000 below 1; a second import 0.9951); FTS replay 50/50 identical; dense,
+      fts and hybrid then served through web from `rag_r1` without a restart, Eval lab
+      listed the 4 shipped runs.
+    - the CI round-trip script on a local ci stack (real bge, running services): 15 s;
+      search served from `rag_rN` 3 s and 6 s after activation with the template
+      emptied; re-import a no-op; rollback recorded.
+  - **unverified**: `full` (not embedded or evaluated, so no full bundle can be built;
+    est. about 170 MB with dev2000 as an extra corpus; I skipped it: embedding `full` is
+    est. 0.5 to 1.5 h of dev-machine CPU plus the eval runs); the CI step on GitHub (wall
+    time there, runner disk); `bundle-fetch` against a real GitHub Release (redirect to
+    the CDN host; unit-tested with a fake opener only); running the one-shots from the
+    Coolify-managed compose directory (assumption A3; deploy.md 11.3 says "verify");
+    every VPS number.
+  - for the security audit: review the four SECURITY DEFINER functions and `rag_release`
+    (CREATEROLE with ADMIN on api_ro/ml_ro only, NOLOGIN, no members); ops can now create
+    and drop release schemas, only through those functions and only for a release row in
+    `importing` (E8); a committed bundle is trusted content (CSV values are checked by
+    constraints, foreign keys and recomputed hashes, not further); `bundle-fetch` follows
+    HTTPS redirects to any host (integrity comes from the committed sha256); for up to
+    60 s after an activation api and ml may read different releases (system-design 5.3);
+    threat model rows DB-4, SQL-2, LIC-1 (bundle part) and CFG-5 (release log) can be
+    ticked if the audit agrees; ADR-051 rejected options are listed for the review.
+  - for Hamza:
+    1. Which corpus production serves first. The prod file and its check say `full`, but
+       `full` has no vectors or runs yet. (a) embed and evaluate `full` on the dev machine
+       (est. 0.5 to 1.5 h embed, then `ml eval retrieval --config dense-bge-hnsw` and
+       `fts` on full), export `--subset full --extra-subset dev2000`; or (b) ship dev2000
+       now (measured, ready): change `SERVE_SUBSET` to `dev2000` in
+       `docker-compose.prod.yml` and in check-compose-prod (devops). (a) matches the plan
+       and ADR-044's "re-measure the gate on full"; (b) deploys sooner.
+    2. Approve the push (the earlier 7 unpushed commits plus these).
+    3. When releasing data: GitHub Release with the `.tar`, commit `releases/rN.sha256`,
+       publish, pin, deploy, then deploy.md 11.3.
+    4. Your local volumes were initialized before this change: `bundle import` works
+       there, `bundle activate` does not (no `rag_release`). Only matters if you want to
+       try activation locally; `make down` recreates the volume (and deletes its data).
 
 - **M5 devops: done (2026-12-13), local commits, not pushed** (`b07cd44`, `83b8edc`,
   `eda0ca6`, `07eeab8`, `0048cc3`; ADR-050; lessons.md "preparing the Coolify deploy with
@@ -324,6 +397,11 @@ security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Ha
 - The HNSW rebuild tolerance and gate are calibrated; reranking dense's own top 20 and N=50 are not measured (ADR-039 next experiments).
 - Hamza's local stack (`rag-eval-lab` project, volume `rag-eval-lab_pgdata`) holds ci + dev2000
   corpora with bge vectors and 3 dev2000 eval runs; do not touch it.
+- Databases initialized before 2026-12-22 (Hamza's dev volumes, the m4 volume) have no
+  `rag_release` role: `ml bundle activate` fails there with a clear message; import,
+  export and everything else work. Production gets a fresh volume, so it has it.
+- `make test-ml` and `make lint` (2026-12-22) re-tagged `rag-eval-lab/{db,migrate,ml-test}:dev`
+  again (new init script and migration inside); Hamza's running containers were not touched.
 
 ## How to run
 ```sh
@@ -402,5 +480,10 @@ docker compose --profile tools run --rm --no-deps ml-cli eval gate --baseline /a
   cache of the DB files dropped, 3 runs each; ADR-049): first dense query 482 to 491 ms in
   the HNSW search before the warm-up, 5.8 to 6.2 ms after; warm-up 906 to 967 ms;
   `/health` 200 after 0.98 to 1.02 s before, 1.84 to 2.14 s after.
+- **Release bundle, dev2000** (2026-12-22, dev machine, throwaway projects; ADR-051,
+  lessons.md): 47.9 MB (vectors 36 MB), export 9.4 s; import + verify + activate 23.5 s
+  (load 4.0 s, foreign keys + HNSW + ANALYZE 5.4 s, verify 13.6 s); ops peak 77 MB;
+  ANN parity (HNSW rebuilt at import vs the stored dev run, 2,000 questions, ef 200)
+  mean overlap@10 0.99505 and 0.9951 in two imports; FTS replay 50/50 identical.
 - **Not measured yet**: anything on the VPS (incl. the ADR-028 `free -m` and VPS-TTFT
-  parts, and the gate on the `full` corpus).
+  parts, and the gate on the `full` corpus); a `full` bundle.

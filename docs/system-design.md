@@ -669,6 +669,11 @@ Each run records `corpus_hash`, `embeddings_hash` per embedding set, `config_has
   This saves est. 250 to 300 MB of disk and keeps their index out of RAM.
 - `ml bundle` lives in `ml-serve` (it needs only psycopg), so the ops one-shot uses
   the small image.
+- As built (M5, ADR-022 amendment and ADR-051): one uncompressed tar of gzip CSV files
+  plus `manifest.json`, `LICENSE`, `NOTICE`; the generated `tsv` column is not shipped;
+  one corpus with vectors (served) plus optional corpora without vectors for their runs;
+  the sha256 must be committed in `releases/` (baked into the ml image); a separate
+  `bundle-fetch` one-shot (egress, no credentials) downloads, `ops` (no egress) imports.
 
 ### 6.5 Updating production without downtime
 1. Hamza runs the ops one-shot on the VPS: `ml bundle import <url> <sha256>`.
@@ -690,6 +695,12 @@ Each run records `corpus_hash`, `embeddings_hash` per embedding set, `config_has
 
 Running one-shot services through Coolify must be checked in M5 (assumption A3). The ops
 role's credentials exist only in the ops service's environment.
+
+As built (M5, ADR-051): step 2 clones `rag_rN` from the template schema `rag` through
+SECURITY DEFINER functions instead of running the migrations into it, and steps 2 and 3
+are one transaction (a failure leaves no schema). Step 4's ALTER ROLE runs inside
+`public.release_set_search_path`, owned by the NOLOGIN role `rag_release`. Commands:
+`docs/deploy.md` step 11.
 
 ---
 

@@ -230,3 +230,35 @@ Mutation check (each applied alone, then reverted; 7 new tests):
 Not a useful mutant: removing either `ticket.release()` (`internal.controller.ts` or
 `answer.service.ts`) alone, because the other still releases after `run()` (release is
 idempotent), so behaviour does not change.
+
+## M5 release bundles (data-engineer, 2026-12-22; ADR-022, ADR-051)
+
+Three layers, cheapest first:
+- `apps/ml/tests/unit/test_bundle_archive.py` (no database, part of `make test-ml`):
+  one test per DB-4 refusal, each asserting the refusal code: uncommitted sha256 (the
+  file is not even opened), wrong bundle sha256 (tar parsing patched to fail if
+  reached), malformed committed hash files, a compressed tar, path traversal (`../`,
+  absolute, `a/../../x`), symlinks, hard links, devices, directories, a symlink named
+  `LICENSE`, unknown and duplicated members, a manifest naming an unknown table or a
+  hostile column name, an oversized manifest, a NOTICE without CC BY-SA, a tampered data
+  file, a gzip bomb (64 MiB of zeros declared as 2 KiB: refused before the first chunk
+  is yielded), trailing data after the gzip stream, truncated or corrupt gzip, a raw
+  sha256 mismatch, bad schema/table/column identifiers for every SQL builder, and
+  `import_bundle` refusing with a connection double that fails on any use. "Nothing
+  behind": directory listings before and after, no download file kept on a mismatch.
+- `apps/ml/tests/integration/test_bundle_roundtrip.py` (throwaway Postgres of `make
+  test-ml`, synthetic vectors): export of `ci`, import, verify, activate, then reads as
+  ml_ro (search_path, corpus resolution, dense readiness through the copied functions,
+  fts and dense results equal to the template's) and api_ro; re-import is a no-op;
+  failures leave no schema and keep the runtime roles unchanged: orphan rows (COPY
+  passes, foreign keys fail), a forced parity failure, a changed answer with recomputed
+  file hashes (corpus_hash catches it), another migration version (refused before any
+  row); an abandoned `importing` row and schema are cleaned up; activate, rollback and
+  prune across three releases; privileges of the four definer functions, the
+  `rag_release` role and the release log (ops cannot forge who/when or delete events).
+- `.github/scripts/bundle-roundtrip.sh` (CI e2e job, last step): real bge vectors on a
+  running stack; the template's ci corpus is deleted after activation, so dense search
+  through web can only pass if ml and api read `rag_rN`. Rehearsed locally (15 s).
+
+Not automated: `full` (not built yet), the VPS run (Hamza, `docs/deploy.md` step 11),
+the Coolify one-shot invocation (assumption A3).
