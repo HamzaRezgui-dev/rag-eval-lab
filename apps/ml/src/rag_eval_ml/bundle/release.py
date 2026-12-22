@@ -44,6 +44,7 @@ from rag_eval_ml.bundle.sqlid import (
     count_rows_sql,
     import_copy_sql,
 )
+from rag_eval_ml.runinfo import cgroup_mem_peak_mb
 
 log = logging.getLogger("rag_eval_ml.bundle")
 
@@ -307,6 +308,7 @@ def import_bundle(
         finally:
             _unlock(conn)
     report["total_seconds"] = round(time.perf_counter() - t_start, 2)
+    report["container_mem_peak_mb"] = cgroup_mem_peak_mb()  # ops has a 384 MB limit
     return report
 
 

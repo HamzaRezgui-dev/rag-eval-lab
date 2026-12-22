@@ -45,7 +45,7 @@ from rag_eval_ml.bundle.manifest import (
     data_name,
 )
 from rag_eval_ml.bundle.sqlid import TABLES, TEMPLATE_SCHEMA, export_copy_sql, export_count_sql
-from rag_eval_ml.runinfo import code_version, db_versions
+from rag_eval_ml.runinfo import cgroup_mem_peak_mb, code_version, db_versions
 
 log = logging.getLogger("rag_eval_ml.bundle")
 
@@ -312,4 +312,5 @@ def export_bundle(
             f.table: {"rows": f.rows, "bytes": f.bytes, "raw_bytes": f.raw_bytes} for f in files
         },
         "seconds": round(time.perf_counter() - t0, 2),
+        "container_mem_peak_mb": cgroup_mem_peak_mb(),
     }
