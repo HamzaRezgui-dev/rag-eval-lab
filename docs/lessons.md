@@ -1318,3 +1318,28 @@ and settings (threads, context size, k).
   waiver expired, one ID removed, or a stale ID added, the script exits 1.
 - Lesson: re-check the list before waiving. The audit named six IDs from older CI logs; the
   current scan reported five.
+
+### 2026-12-23: HEAD requests could crash the web server (H-1)
+- Milestone: M5 (pre-deploy audit fixes).
+- What happened: Next.js answers HEAD on a route that only exports GET by running GET and
+  dropping the body. In 16.5.0 our streamed proxy bodies stayed in memory, and 8,000 HEAD
+  requests from one client killed `web` (128 MB heap, exit 139).
+- Fix, twice: Next.js 16.5.2, and our own HEAD handler that returns 405 and never calls the
+  api. The same burst now ends at 102 MB with 0 api calls.
+- Lesson: a framework's implicit methods are part of the attack surface. Test the methods
+  you did not write.
+
+### 2026-12-23: the documented CSP matcher let the client switch the CSP off (I-1)
+- What happened: the Next.js guide skips the proxy function for requests with a prefetch
+  header. Any client can send that header, and got a page without a CSP.
+- Fix: the exception is gone; a test sends the prefetch headers and fails on the old matcher.
+- Lesson: a security header must not depend on a request header the client controls.
+
+### 2026-12-23: a "dependency" test failure was our own race
+- What happened: a Dependabot PR failed one focus test. Repeated 1,200 times on the old
+  versions, the same test failed twice.
+- Root cause: the error alert was focused in `useEffect`, a task after it was shown, so focus
+  was briefly on `<body>`.
+- Fix: `useLayoutEffect`. A test that checks focus at the moment the alert appears failed 5 of
+  5 on the old code; the repeated case then passed 1,200 of 1,200.
+- Lesson: repeat a failing test on the old versions before blaming the upgrade.

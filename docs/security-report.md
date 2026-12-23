@@ -12,6 +12,21 @@ mechanically: the `publish` job cannot go green as things stand. M-1 and M-2 sho
 handled before the first deploy (M-1 needs decisions made before the database volume is
 created).
 
+**Update, 2026-12-23, after the fixes** (written by the main session, not re-audited; the
+findings below are kept as the audit wrote them):
+
+| ID | Now | Commits |
+|---|---|---|
+| H-1 | Fixed: Next.js 16.5.2 and a 405 on HEAD. The same 8,000 HEAD burst no longer crashes `web` (102 MB after, 138 MB peak) | `a5d35f5`, `f49f273` |
+| M-1 | Fixed in the repository: superuser password removed at first boot, placeholders for unused secrets enforced in CI. To confirm on the VPS | `675b011`, `9be3ff0` |
+| M-2 | Accepted risk (ADR-053); `vps-check.sh` measures egress and warns | `ebceb0f` |
+| L-1 | Pebble removed; dbmate and Pillow waived until 2027-01-12 (ADR-052, ADR-047). Not run on GitHub yet | `119f11a` |
+| L-2 | Advisory check added to `docs/deploy.md`; Dependabot alerts are still off (Hamza) | `c52f7ab` |
+| L-3, L-4 | Open (Hamza; L-4 needs the log retention from the VPS) | - |
+| I-1 | Fixed: CSP on every page request | `31f3841` |
+| I-3 | `migrate` is read-only; `db` accepted | `9be3ff0` |
+| I-4 | Comment and STATUS.md corrected | `8b3c875`, `c52f7ab` |
+
 "Proven" = run during this audit. "Read" = concluded from code or upstream source only.
 
 ## 1. Findings

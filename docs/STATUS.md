@@ -5,8 +5,8 @@ production, local commits; see "Next". Before that, 2026-12-22, M5 data-engineer
 export/import, ADR-022 accepted with an amendment, ADR-051; see "Next" item M5
 data-engineer. Before that, 2026-12-13, M5 devops step done locally: GHCR publish job, `docker-compose.prod.yml`, `docs/deploy.md`, smoke/pin/vps-check scripts, ADR-050; earlier the same day test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
 
-**Current stage**: M5 deploy, devops and data-engineer (bundle) steps done locally (not
-pushed); security pre-deploy audit next. (Before:M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
+**Current stage**: M5 deploy: devops, bundles, the security audit (`docs/security-report.md`)
+and its fixes done locally (not pushed); reviewer, then push (Hamza), then sre. (Before: M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
 
 > Resume check 2026-12-13: STATUS said the M4 commits were local, but `origin/main` was already
 > at `3c20721` (Hamza pushed them on 2026-12-12). Items below marked "local, not pushed" up to
@@ -65,6 +65,17 @@ pushed); security pre-deploy audit next. (Before:M1 to M3 done and pushed; M4 bu
 M5 (deploy). Order: devops (done) -> data-engineer bundle export/import (ADR-022, done) ->
 security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Hamza deploys.
 
+- **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,
+  `f49f273`, `31f3841`, `558ee61`): H-1 (Next.js 16.5.2, HEAD on /api is 405), I-1 (CSP also
+  with prefetch headers), and an old focus race in `AskApp` that failed Dependabot PR 18.
+  Web 495 Vitest. Four Dependabot PRs fail CI (14, 16, 17, 18): the image scan fails on all
+  (L-1); details in security-report.md section 4.
+  - One run of the web suite in parallel with the api suites timed out on one Ask test (5 s
+    limit); it passed in 3 runs alone and 1 under load. Probably load; watch for it in CI.
+- **M5 data-engineer, audit fixes: done (2026-12-23), local commits, not pushed** (`675b011`,
+  `8a9046d`, `8b3c875`, `01545a9`): the superuser has no network login on a fresh volume
+  (M-1), with a test that needs the real password; I-4 comment. Hamza's existing local
+  volumes keep the old password (init does not rerun).
 - **M5 devops, audit fixes: done (2026-12-23), local commits, not pushed** (`b64e0bf`,
   `9be3ff0`, `ebceb0f`, `119f11a`, plus the docs commit; ADR-052, ADR-053, amendments to
   ADR-047 and ADR-050; lessons.md 2026-12-23; test-strategy.md "M5 deploy checks").

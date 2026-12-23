@@ -61,11 +61,11 @@ Exact versions in `apps/web/package-lock.json` (committed).
 
 | Library | License | Version | Source |
 |---|---|---|---|
-| Next.js | MIT | 16.5.0 | https://github.com/vercel/next.js |
+| Next.js | MIT | 16.5.2 | https://github.com/vercel/next.js |
 | React, React DOM | MIT | 19.3.1 | https://github.com/facebook/react |
 | sharp + libvips (optional dependency of next, unused: `images.unoptimized`) | Apache-2.0 (sharp), LGPL-3.0-or-later (libvips binaries) | 0.35.6 | https://github.com/lovell/sharp |
 | caniuse-lite (browser data used by the Next.js build) | CC-BY-4.0 (data) | via next | https://github.com/browserslist/caniuse-lite |
-| eslint-config-next (dev) | MIT | 16.5.0 | https://github.com/vercel/next.js |
+| eslint-config-next (dev) | MIT | 16.5.2 | https://github.com/vercel/next.js |
 | Vitest, Vite (dev) | MIT | 5.1.2, 8.4.1 | https://github.com/vitest-dev/vitest, https://github.com/vitejs/vite |
 | TypeScript, ESLint, Prettier (dev) | Apache-2.0, MIT, MIT | 6.0.3, 9.39.5, 3.10.2 | see api |
 | Testing Library: @testing-library/react, /dom, /user-event (dev, M3) | MIT | 16.3.3, 10.4.2, 14.6.14 | https://github.com/testing-library |
