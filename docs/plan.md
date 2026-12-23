@@ -265,7 +265,8 @@ vectors per embedder; HNSW index on top of that (pgvector HNSW is typically larg
 the raw vectors; exact size measured in M2). Chunk text est. tens of MB.
 
 Notes:
-- Only one corpus is expected per database (dev DB: `dev2000`, CI DB: `ci`, prod: `full`).
+- Only one corpus is expected per database (dev DB: `dev2000`, CI DB: `ci`, prod:
+  `dev2000` in the first release, `full` in the second; ADR-050 amendment).
   The schema allows several; if several share a DB, vector queries filter by corpus and
   use pgvector 0.8 iterative index scans (`hnsw.iterative_scan`).
 - `halfvec` would halve vector memory; not used initially, listed under "revisit" in ADR-005.
