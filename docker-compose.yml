@@ -410,6 +410,9 @@ services:
     environment:
       PGHOST: db
       PGDATABASE: rag
+      # Only to prove that the superuser cannot log in over the network with its real
+      # first-boot password (test_roles.py). Tests only; never in the prod file.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       OPS_PASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD in .env}
       API_RO_PASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD in .env}
       ML_RO_PASSWORD: ${ML_RO_PASSWORD:?set ML_RO_PASSWORD in .env}
