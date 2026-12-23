@@ -8,9 +8,12 @@
 -- search_path. Dev and CI keep using `rag` itself; nothing here changes it.
 --
 -- `ops` still has no DDL of its own (DB-1). Everything an import needs is behind the
--- SECURITY DEFINER functions below, owned by rag_owner, each with a pinned search_path,
--- a schema name that must match ^rag_r[1-9][0-9]{0,8}$ AND belong to a release row in
--- status `importing`, and table names from a fixed list (never from a bundle).
+-- SECURITY DEFINER functions below, owned by rag_owner, each with a pinned search_path
+-- and a schema name that must match ^rag_r[1-9][0-9]{0,8}$. Table names come from a fixed
+-- list (never from a bundle). release_create_schema and release_finish_schema also need a
+-- release row in status `importing`. release_drop_schema does not, because pruning drops
+-- finished releases: it takes any existing release schema owned by rag_owner that is not
+-- on a runtime role's search_path, so `ops` can also drop the rollback target.
 -- The switch itself (ALTER ROLE api_ro/ml_ro SET search_path) needs CREATEROLE, which
 -- rag_owner does not have: it is public.release_set_search_path(), owned by the NOLOGIN
 -- role rag_release and created by db/init/10-roles.sh (first boot only).
