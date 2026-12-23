@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import {
   ASK_KS,
@@ -218,7 +218,9 @@ export function AskApp() {
     }
   }, [busy, state.phase]);
 
-  useEffect(() => {
+  // A layout effect, so the alert is focused in the commit that shows it. A plain effect runs
+  // in a later task, leaving a gap with focus on <body> (Cancel is already gone).
+  useLayoutEffect(() => {
     if (problem) problemRef.current?.focus();
   }, [problem]);
 

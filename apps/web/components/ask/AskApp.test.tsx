@@ -467,6 +467,25 @@ describe('AskApp: errors', () => {
     expect((screen.getByRole('button', { name: 'Ask' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('focus is on the error as soon as it is shown, with no gap on <body>', async () => {
+    const { streams, user } = setup();
+    await typeAndAsk(user);
+    await waitFor(() => expect(streams).toHaveLength(1));
+    // Mutation callbacks run right after React's commit, before any later task.
+    const focusWhenShown: (Element | null)[] = [];
+    const observer = new MutationObserver(() => {
+      if (focusWhenShown.length === 0 && screen.queryByRole('alert')) {
+        focusWhenShown.push(document.activeElement);
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    streams[0].send('error', errorEvent('daily_budget_reached', 40000));
+    streams[0].close();
+    const alert = await screen.findByRole('alert');
+    observer.disconnect();
+    expect(focusWhenShown).toEqual([alert]);
+  });
+
   it('a stream that closes early is an error with Retry, and Retry asks again', async () => {
     const { fn, streams, user } = setup();
     await typeAndAsk(user);
