@@ -127,6 +127,9 @@ security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Ha
        now (measured, ready): change `SERVE_SUBSET` to `dev2000` in
        `docker-compose.prod.yml` and in check-compose-prod (devops). (a) matches the plan
        and ADR-044's "re-measure the gate on full"; (b) deploys sooner.
+       **Decided by Hamza (2026-12-23): (b) first, `full` as a second release.** To do by
+       devops after the security audit: the prod file, check-compose-prod, deploy.md and
+       an ADR-050 amendment. The gate re-measurement on `full` moves to the second release.
     2. Approve the push (the earlier 7 unpushed commits plus these).
     3. When releasing data: GitHub Release with the `.tar`, commit `releases/rN.sha256`,
        publish, pin, deploy, then deploy.md 11.3.

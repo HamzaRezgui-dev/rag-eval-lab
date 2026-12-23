@@ -401,18 +401,18 @@ M1
       never 500; a test asserts no application code concatenates user text into tsquery.
 - [ ] As `api_ro` and `ml_ro`: INSERT/UPDATE/DELETE on corpus tables, CREATE, DROP all fail
       (integration test). `api_ro` can INSERT/DELETE `public.request_timing` only.
-- [ ] `web` returns 404 for `/api/internal/answer`, `/api/%2e%2e/internal/answer`, and any
+- [x] `web` returns 404 for `/api/internal/answer`, `/api/%2e%2e/internal/answer`, and any
       path not in the allowlist, without calling `api` (unit test with a mock upstream).
 - [ ] A forged `X-Forwarded-For: 203.0.113.9, <x>` and a client-sent `X-Client-IP` do not
       change the rate-limit key (unit test on the `web` header logic and the `api` guard).
-- [ ] POST with `Content-Type: text/plain` gets 415; POST with `Origin: https://evil.example`
+- [x] POST with `Content-Type: text/plain` gets 415; POST with `Origin: https://evil.example`
       gets 403.
-- [ ] Response headers on `/` include CSP, HSTS, nosniff, Referrer-Policy, frame-ancestors.
+- [x] Response headers on `/` include CSP, HSTS, nosniff, Referrer-Policy, frame-ancestors.
 - [ ] A passage fixture containing `<img src=x onerror=...>` renders as literal text
       (Playwright).
-- [ ] CI runs gitleaks, npm audit, pip-audit, Trivy (fs, license); all actions pinned by
+- [x] CI runs gitleaks, npm audit, pip-audit, Trivy (fs, license); all actions pinned by
       SHA; workflow `permissions` set explicitly.
-- [ ] `docker compose config` of the prod-shaped file shows no `ports:` except `web`.
+- [x] `docker compose config` of the prod-shaped file shows no `ports:` except `web`.
 
 M2
 - [ ] Dataset Parquet, bge ONNX and tokenizer files pinned by commit SHA and sha256
@@ -445,7 +445,7 @@ M5 (deploy; pre-deploy audit produces `docs/security-report.md`)
       Coolify-generated hostnames of internal services return 404.
 - [ ] Through the real Traefik, a forged `X-Forwarded-For` does not evade the rate limit.
 - [ ] Prod compose references every image by digest; digests recorded in `docs/deploy.md`.
-- [ ] Bundle import refuses a bundle whose sha256 differs from the committed value, and a
+- [x] Bundle import refuses a bundle whose sha256 differs from the committed value, and a
       manifest naming a table outside the allowlist.
 - [ ] Traefik version and timeouts recorded; Docker log rotation confirmed on the VPS.
 - [ ] TLS valid, HTTP redirects to HTTPS, headers present on the live site.
@@ -615,3 +615,18 @@ Only real decisions. Each has a recommendation; pointers are in `decisions.md`.
 - [ ] **Privacy**: the marker test extended to asks, aborts and `invalid_output` finds
       zero hits (PRIV-4).
 - [ ] **HHEM**: loaded as decided in Q-M4-1, pinned, with no unpinned download (SC-14).
+
+## 14. M5 audit status (2026-12-23, commit `2028aa1`)
+
+Evidence and the full table are in `docs/security-report.md` section 3. Boxes ticked in
+section 8 on that date were verified by the audit; an unticked box means "not re-verified
+by the audit" or "needs the VPS", not "missing".
+
+- Implemented: DOS-13 (4), DB-2, DB-4, SQL-2, LIC-1 (bundle part), EXP-7, SC-1, and EXP-11
+  with ADR-041's deviation (daily caps skipped) confirmed as acceptable.
+- Implemented, not exercised yet: SC-2 (no image published or pinned so far).
+- Partial: CFG-5 (the request id is not passed to llm), EXP-5 and DB-5 (Coolify's rewrite
+  of the compose file, findings M-2 and M-1).
+- Missing: PRIV-3 (finding L-4).
+- V2 answered: Next.js 16.5.0 leaves an existing `X-Forwarded-For` unchanged, and sets it
+  to the peer address when it is absent.
