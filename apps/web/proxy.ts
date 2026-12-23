@@ -27,13 +27,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    {
-      source: '/((?!api|healthz|_next/static|_next/image|favicon.ico).*)',
-      missing: [
-        { type: 'header', key: 'next-router-prefetch' },
-        { type: 'header', key: 'purpose', value: 'prefetch' },
-      ],
-    },
-  ],
+  // The Next.js guide also skips requests with a prefetch header. We do not: any client can
+  // send one, and would get a page without a CSP (security report I-1).
+  matcher: ['/((?!api|healthz|_next/static|_next/image|favicon.ico).*)'],
 };
