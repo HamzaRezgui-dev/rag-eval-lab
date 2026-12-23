@@ -6,11 +6,18 @@
 #   `:unpublished` means "not pinned yet": scripts/pin-prod-images.mjs writes the
 #   tag@digest of a publish run here, and that commit is what gets deployed.
 # - Only `web` gets a domain (set in Coolify's UI, nothing here). No service publishes a
-#   port; every other service carries `traefik.enable=false` (EXP-1) and sits on the
-#   internal `backend` network. `models-init` and `llm-init` are the only services with
-#   egress, and they hold no credentials.
+#   port; every other service carries `traefik.enable=false` (EXP-1).
+# - In this file `backend` is internal, and `models-init`, `llm-init` and `bundle-fetch`
+#   (egress, no credentials) are apart. Coolify also attaches every service to a normal
+#   bridge of its own, so on the VPS the backend services do have egress: accepted for the
+#   first deploy (ADR-053, audit M-2).
 # - Memory limits are plan.md section 10 (sum 4.75 GiB for the long-running services).
 #   llm, db and ml have memswap_limit = mem_limit, so they never swap.
+# - `not-for-this-service`: Coolify adds `env_file: .env`, with every variable of the
+#   resource, to every service. `environment:` wins over `env_file`, so each service sets
+#   the secrets it does not read under that name to this literal (DB-5, audit M-1). Never
+#   leave one empty: Coolify replaces an empty value with the stored secret. A new secret
+#   needs a line in every service; the check below fails otherwise.
 # - Never set INTERNAL_ROUTES_ENABLED or INTERNAL_TOKEN here (ADR-041, EXP-7).
 # - No YAML anchors or `x-` keys on purpose: Coolify rewrites this file, and plain keys
 #   are what it is known to keep. Checked by .github/scripts/check-compose-prod.mjs.
@@ -33,6 +40,7 @@ services:
       OPS_PASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD}
       API_RO_PASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD}
       ML_RO_PASSWORD: ${ML_RO_PASSWORD:?set ML_RO_PASSWORD}
+      LLM_API_KEY: not-for-this-service
     command:
       - postgres
       - -c
@@ -88,9 +96,16 @@ services:
     user: "65534:65534"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    read_only: true
     environment:
       DATABASE_URL: postgres://rag_owner@db:5432/rag?sslmode=disable
       PGPASSWORD: ${RAG_OWNER_PASSWORD:?set RAG_OWNER_PASSWORD}
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     depends_on:
       db:
         condition: service_healthy
@@ -117,6 +132,12 @@ services:
     tmpfs: [/tmp]
     environment:
       MODELS_DIR: /cache
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     entrypoint: ["python", "-m", "rag_eval_ml", "fetch"]
     command: ["--what", "bge"]
     volumes:
@@ -152,9 +173,15 @@ services:
       MODELS_DIR: /cache
       HF_HUB_OFFLINE: "1"
       HF_HUB_DISABLE_TELEMETRY: "1"
-      # Production serves the whole HotpotQA dev set (ADR-036). Fixed here, not an env
-      # variable, so it cannot drift from what the api lists.
-      SERVE_SUBSET: full
+      # Release 1 serves dev2000; `full` is the second release (ADR-050 amendment). Fixed
+      # here, not an env variable, so it cannot drift from what the api lists (ADR-036).
+      SERVE_SUBSET: dev2000
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     volumes:
       - models:/cache:ro
     cpuset: "0"
@@ -201,12 +228,17 @@ services:
       PGPASSWORD: ${API_RO_PASSWORD:?set API_RO_PASSWORD}
       ML_URL: http://ml:8000
       LIVE_CONFIGS: fts,dense,hybrid
-      SERVE_SUBSET: full
+      SERVE_SUBSET: dev2000
       LLM_URL: http://llm:8080
       # Required in production: without it Ask is off (503 ask_disabled) and llm refuses
       # to start (exit 64, restart loop). Same value as llm's LLAMA_API_KEY.
       LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY (32+ random characters)}
       NODE_OPTIONS: --max-old-space-size=128
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
     mem_limit: 256m
     depends_on:
       migrate:
@@ -248,6 +280,12 @@ services:
       HOSTNAME: 0.0.0.0
       API_URL: http://api:3001
       NODE_OPTIONS: --max-old-space-size=128
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     expose: ["3000"]
     mem_limit: 256m
     depends_on:
@@ -283,6 +321,12 @@ services:
     environment:
       # Env, not argv (CFG-6).
       LLAMA_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY (32+ random characters)}
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     command:
       - -m
       - /gguf/ibm-granite/granite-4.0-micro-GGUF/55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61/granite-4.0-micro-Q4_K_M.gguf
@@ -365,6 +409,12 @@ services:
     tmpfs: [/tmp]
     environment:
       MODELS_DIR: /cache
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     entrypoint: ["python", "-m", "rag_eval_ml", "fetch"]
     command: ["--what", "gen"]
     volumes:
@@ -391,6 +441,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs: [/tmp]
+    environment:
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     entrypoint: ["python", "-m", "rag_eval_ml", "bundle", "fetch"]
     command: ["--help"]
     volumes:
@@ -407,7 +464,7 @@ services:
         max-file: "3"
 
   # Manual one-shot with write rights on corpus tables: `ml bundle import|activate|
-  # rollback|status` (ADR-022, ADR-051). Reads `bundles` read-only, no egress. Not
+  # rollback|status` (ADR-022, ADR-051). Reads `bundles` read-only, needs no egress. Not
   # started by a deploy (profile `tools`); docs/deploy.md step 11.
   ops:
     image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:unpublished
@@ -422,6 +479,12 @@ services:
       PGDATABASE: rag
       PGUSER: ops
       PGPASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD}
+      POSTGRES_PASSWORD: not-for-this-service
+      RAG_OWNER_PASSWORD: not-for-this-service
+      OPS_PASSWORD: not-for-this-service
+      API_RO_PASSWORD: not-for-this-service
+      ML_RO_PASSWORD: not-for-this-service
+      LLM_API_KEY: not-for-this-service
     command: ["--help"]
     volumes:
       - bundles:/bundles:ro

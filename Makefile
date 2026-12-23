@@ -76,7 +76,7 @@ lint: ## ruff, eslint, prettier, tsc
 	  | node .github/scripts/check-compose-prod.mjs
 	$(PROD_LINT_ENV) $(COMPOSE) -f docker-compose.prod.yml --profile tools config --format json \
 	  | node .github/scripts/check-compose-llm.mjs
-	node --test 'scripts/*.test.mjs'
+	node --test 'scripts/*.test.mjs' '.github/scripts/*.test.mjs'
 
 # Placeholders so `config` can render docker-compose.prod.yml (never real values). WSLENV
 # passes them to docker.exe on WSL; it is ignored elsewhere.
@@ -90,8 +90,8 @@ SMOKE_URL ?= http://127.0.0.1:$(WEB_PORT)
 smoke: ## post-deploy smoke (health, one search, one ask): make smoke SMOKE_URL=https://rag-eval-lab.hamzabuilds.dev
 	node scripts/smoke.mjs $(SMOKE_URL) $(SMOKE_ARGS)
 
-test-scripts: ## node tests of the deploy scripts (smoke, image pinning)
-	node --test 'scripts/*.test.mjs'
+test-scripts: ## node tests of the deploy scripts (smoke, image pinning, prod compose check)
+	node --test 'scripts/*.test.mjs' '.github/scripts/*.test.mjs'
 
 build: ## build all images
 	$(COMPOSE) build db migrate ml api web

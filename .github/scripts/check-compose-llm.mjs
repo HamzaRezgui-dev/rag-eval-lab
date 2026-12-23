@@ -77,7 +77,16 @@ check(same(llm.command, COMMAND), `llm command differs from the committed list`)
 for (const arg of llm.command ?? []) {
   check(!FORBIDDEN.some((re) => re.test(arg)), `llm command has a forbidden flag: ${arg}`);
 }
-const envKeys = Object.keys(llm.environment ?? {});
+// docker-compose.prod.yml also sets the secrets a service does not use to this literal, so
+// that Coolify's env_file cannot fill them in (audit M-1); those keys carry nothing.
+const PLACEHOLDER = 'not-for-this-service';
+const realKeys = (env) => Object.keys(env ?? {}).filter((k) => env[k] !== PLACEHOLDER);
+const envKeys = realKeys(llm.environment);
+check(llm.environment?.LLAMA_API_KEY !== PLACEHOLDER, 'llm LLAMA_API_KEY must not be a placeholder');
+check(
+  !Object.keys(llm.environment ?? {}).some((k) => k.startsWith('LLAMA_ARG_')),
+  'llm must have no LLAMA_ARG_* variable, whatever its value',
+);
 check(
   envKeys.every((k) => k === 'LLAMA_API_KEY'),
   `llm env keys must be a subset of {LLAMA_API_KEY}, got ${JSON.stringify(envKeys)}`,
@@ -123,7 +132,7 @@ check(same(init.entrypoint, ['python', '-m', 'rag_eval_ml', 'fetch']), 'llm-init
 check(same(init.command, ['--what', 'gen']), 'llm-init must fetch --what gen');
 check(same(Object.keys(init.networks ?? {}), ['egress']), 'llm-init networks must be [egress]');
 check(
-  Object.keys(init.environment ?? {}).every((k) => k === 'MODELS_DIR'),
+  realKeys(init.environment).every((k) => k === 'MODELS_DIR'),
   'llm-init must hold no credentials (env: MODELS_DIR only)',
 );
 check(

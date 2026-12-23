@@ -6,9 +6,16 @@
 // first publish). With it, every image must be `:sha-<git sha>@sha256:<digest>`, all from
 // one commit: run it before deploying. Never prints environment values (the rendered
 // config contains the interpolated secrets).
+// The secret checks (DB-5, audit M-1) also need the file before interpolation, to see which
+// secret goes where: docker-compose.prod.yml, or `--source <file>` (used by the tests).
 import { readFileSync } from 'node:fs';
 
 const requirePinned = process.argv.includes('--require-pinned');
+const sourceArg = process.argv.indexOf('--source');
+const source = readFileSync(
+  sourceArg > 0 ? process.argv[sourceArg + 1] : new URL('../../docker-compose.prod.yml', import.meta.url),
+  'utf8',
+);
 const REGISTRY = 'ghcr.io/hamzarezgui-dev/rag-eval-lab-';
 
 // service -> [image, mem_limit MiB, memswap MiB or null, long-running]
@@ -37,8 +44,29 @@ const NETWORKS = {
   'bundle-fetch': ['egress'],
   ops: ['backend'],
 };
-// Read-only rootfs as in docker-compose.yml (db and migrate are not, there either).
+// The only places a secret may go: service -> { environment key: secret }.
+const PLACEHOLDER = 'not-for-this-service';
+const USES = {
+  db: {
+    POSTGRES_PASSWORD: 'POSTGRES_PASSWORD',
+    RAG_OWNER_PASSWORD: 'RAG_OWNER_PASSWORD',
+    OPS_PASSWORD: 'OPS_PASSWORD',
+    API_RO_PASSWORD: 'API_RO_PASSWORD',
+    ML_RO_PASSWORD: 'ML_RO_PASSWORD',
+  },
+  migrate: { PGPASSWORD: 'RAG_OWNER_PASSWORD' },
+  'models-init': {},
+  ml: { PGPASSWORD: 'ML_RO_PASSWORD' },
+  api: { PGPASSWORD: 'API_RO_PASSWORD', LLM_API_KEY: 'LLM_API_KEY' },
+  web: {},
+  llm: { LLAMA_API_KEY: 'LLM_API_KEY' },
+  'llm-init': {},
+  'bundle-fetch': {},
+  ops: { PGPASSWORD: 'OPS_PASSWORD' },
+};
+// Read-only rootfs: every service but db, which writes its data directory and sockets.
 const READ_ONLY = [
+  'migrate',
   'models-init',
   'ml',
   'api',
@@ -62,6 +90,29 @@ check(
   same(Object.keys(services).sort(), Object.keys(EXPECTED).sort()),
   `services must be exactly ${Object.keys(EXPECTED).sort().join(', ')} (render with --profile tools)`,
 );
+
+// Every `${NAME...}` of the source file is a variable of the Coolify resource, so Coolify
+// puts it in every container (env_file). Collect them all, and who asks for which.
+// Line-based on purpose: no YAML parser here, and the file has no anchors. A reference the
+// scan cannot place (not a plain `KEY: ${NAME}` line of a service) is an error.
+const secrets = new Set();
+const uses = {};
+let current = null;
+for (const [i, line] of source.split('\n').entries()) {
+  if (/^\s*#/.test(line)) continue;
+  // The rendered config has env_file already merged into environment, so look here.
+  check(!/^\s*env_file:/.test(line), `line ${i + 1}: no env_file (only Coolify adds one)`);
+  if (/^\S/.test(line)) current = null;
+  const service = /^ {2}([a-z][a-z0-9-]*):\s*$/.exec(line);
+  if (service) current = service[1];
+  const refs = [...line.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
+  if (!refs.length) continue;
+  refs.forEach((r) => secrets.add(r));
+  const entry = /^ {6}([A-Za-z_][A-Za-z0-9_]*): \$\{([A-Za-z_][A-Za-z0-9_]*):\?[^}]*\}\s*$/.exec(line);
+  if (current && entry && refs.length === 1) (uses[current] ??= {})[entry[1]] = entry[2];
+  else errors.push(`line ${i + 1}: use a variable only as a whole value, KEY: \${NAME:?message}`);
+}
+check(secrets.size > 0, 'no variable found in the source file; the secret checks saw nothing');
 
 const shas = new Set();
 for (const [name, s] of Object.entries(services)) {
@@ -150,8 +201,27 @@ for (const [name, s] of Object.entries(services)) {
   );
 
   // The internal eval route never exists in production (ADR-041, EXP-7).
-  const env = Object.keys(s.environment ?? {});
-  check(!env.some((k) => k.startsWith('INTERNAL_')), `${name}: no INTERNAL_* variable`);
+  const env = s.environment ?? {};
+  check(!Object.keys(env).some((k) => k.startsWith('INTERNAL_')), `${name}: no INTERNAL_* variable`);
+
+  // Secrets (DB-5, audit M-1): exactly the committed uses, and a placeholder under the name
+  // of every other secret, so that Coolify's env_file cannot fill it in.
+  const own = USES[name];
+  const got = uses[name] ?? {};
+  for (const key of new Set([...Object.keys(own), ...Object.keys(got)])) {
+    check(
+      own[key] === got[key],
+      `${name}: ${key} must come from ${own[key] ?? 'no secret'}, found ${got[key] ?? 'none'}`,
+    );
+    check(
+      env[key] !== PLACEHOLDER && String(env[key] ?? '') !== '',
+      `${name}: ${key} must render to a real value, not to the placeholder`,
+    );
+  }
+  for (const secret of secrets) {
+    if (secret in own) continue;
+    check(env[secret] === PLACEHOLDER, `${name}: set ${secret} to "${PLACEHOLDER}" (not used here)`);
+  }
 }
 
 if (shas.size > 1)
@@ -163,8 +233,10 @@ check((svc('llm').oom_score_adj ?? 0) === 0, 'llm: oom_score_adj must be 0 (DOS-
 check(svc('db').oom_score_adj === -500, 'db: oom_score_adj must be -500');
 check(svc('llm').cpuset === '1-3', 'llm: cpuset must be 1-3 (ADR-020)');
 check(svc('ml').cpuset === '0', 'ml: cpuset must be 0 (ADR-020)');
-check(svc('ml').environment?.SERVE_SUBSET === 'full', 'ml: SERVE_SUBSET must be full');
-check(svc('api').environment?.SERVE_SUBSET === 'full', 'api: SERVE_SUBSET must be full');
+// Release 1 serves dev2000 (ADR-050 amendment 2026-12-23). The second release changes both
+// lines here and in the compose file to `full`, with the bundle that holds it.
+check(svc('ml').environment?.SERVE_SUBSET === 'dev2000', 'ml: SERVE_SUBSET must be dev2000');
+check(svc('api').environment?.SERVE_SUBSET === 'dev2000', 'api: SERVE_SUBSET must be dev2000');
 check(
   String(svc('api').environment?.LLM_API_KEY ?? '').length >= 32,
   'api: LLM_API_KEY must render to 32+ characters (use a placeholder that long when linting)',
@@ -193,8 +265,8 @@ check(
 );
 check(same(vols('ops'), [['bundles', true]]), 'ops must mount exactly bundles read-only');
 check(
-  Object.keys(svc('bundle-fetch').environment ?? {}).length === 0,
-  'bundle-fetch must not get any environment variable (no credentials)',
+  Object.values(svc('bundle-fetch').environment ?? {}).every((v) => v === PLACEHOLDER),
+  'bundle-fetch must only get placeholders (no credentials, no settings)',
 );
 for (const n of ['bundle-fetch', 'ops']) {
   check(same(svc(n).profiles, ['tools']), `${n} must only run on demand (profile tools)`);
