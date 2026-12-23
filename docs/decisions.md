@@ -1454,6 +1454,16 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   `cli_waived` block and restore the plain ml-cli pip-audit line.
 - Revisit when: orjson publishes a fixed release, ranx drops or makes orjson optional,
   or on 2027-01-12, whichever comes first.
+- Amendment 2026-12-23 (pre-deploy audit, L-1): Pillow added to the same waiver, same lock,
+  same review date.
+  - `CVE-2026-137940` (GHSA-rr9w-vmjp-9cg9, published 2026-12-22) in Pillow 13.0.0: an
+    ImageMath integer division of `INT32_MIN` by -1 crashes the process. `CVE-2026-137940`
+    is the ID pip-audit prints. 13.0.0 is the latest on PyPI and OSV lists no fix.
+  - Pillow is only in `requirements-cli.lock`, via matplotlib. Neither our code nor any
+    other package in the ml-cli image imports `ImageMath` (searched in the installed
+    packages), and ml-cli opens no images from outside.
+  - orjson re-checked the same day: 3.13.0 is still the latest and none of the four IDs
+    has a fix version.
 
 ## ADR-048: Stored gen200 answers come from a committed file, matched by passage content
 - Date: 2026-12-12
@@ -1639,6 +1649,17 @@ All four recommendations accepted. The implementer of each item writes the ADR.
 - Revisit when: releases become frequent enough that the manual pin is a chore (then a
   bot PR from the publish job, which needs `contents: write` and `pull-requests: write`),
   or Coolify turns out to drop a setting the stack depends on (vps-check).
+- Amendment 2026-12-23 (Hamza): production serves `dev2000` first, `full` is a second
+  release. `SERVE_SUBSET` is now the literal `dev2000` for ml and api, and
+  `check-compose-prod.mjs` requires it.
+  - Why: the dev2000 bundle is built and measured, while `full` has no vectors or eval runs.
+    The relevance gate (ADR-044) and the stored answers (ADR-048) were both measured on
+    dev2000, so release 1 serves the corpus they belong to.
+  - Moved to the second release: embedding `full`, its eval runs, re-measuring the
+    relevance gate on it (ADR-044), and re-checking how many stored answers still match
+    their passages (ADR-048). Where those ADRs say "M5", read "second release".
+  - Cost: the public demo searches 19,327 paragraphs instead of 66,581, and the switch to
+    `full` needs a compose change, a deploy and an import (`docs/deploy.md` 11.1).
 
 ## ADR-051: How release bundles are built, trusted, imported and switched
 - Date: 2026-12-22
@@ -1717,3 +1738,65 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   through web).
 - Revisit when: a migration that does not touch corpus tables blocks a needed import
   (then compare column lists only), or several imports a month make a pipeline worth it.
+
+## ADR-052: Dated Trivy waiver for the Go advisories in dbmate, on the migrate image only
+- Date: 2026-12-23
+- Status: Accepted (Hamza chose the waiver over a source build). Expires 2027-01-12.
+- Context: the image scan fails on fixable HIGH findings, so `publish` could never run (audit
+  L-1). Trivy reports five IDs in `/usr/local/bin/dbmate` 2.38.2 (Go 1.27.4,
+  golang.org/x/net 0.62.0): CVE-2026-97044, -97048, -97049, -97050 and -97053. The audit also
+  listed -97047; Trivy did not report it at our severity policy on 2026-12-23, so it is not
+  waived. dbmate 2.39.0, the latest release, has the same five.
+- Exposure: resource exhaustion while parsing hostile HTTP headers, JSON or hostnames, and a
+  leak through an HTTPS proxy. dbmate is a one-shot that connects to our own Postgres with a
+  fixed URL and serves nothing.
+- Options considered:
+  1. Build dbmate from source with a fixed Go. Cons: a Go toolchain stage and a build of our
+     own to maintain, to patch code that never runs here.
+  2. `.trivyignore` at the repository root. Cons: applies to every image and to the
+     filesystem scan.
+  3. A waiver file per image, limited to IDs and to the binary's path, with an expiry.
+- Decision: option 3, `.github/trivy-waivers/migrate.yaml`. `.github/scripts/trivy-images.sh`
+  is now the one scan script of the `images` and `publish` jobs, and passes a waiver file
+  only to the image it is named after. Trivy's own `expired_at` ends the waiver;
+  `trivy-waivers.py` also fails the job when an ID is no longer reported (drop the waiver),
+  when the date is reached, or when an entry has no path or date.
+- The same advisories in `/usr/bin/pebble` (llm image) are not waived: the binary is deleted.
+  It comes with the Ubuntu 26.04 base, belongs to no package, and nothing starts it.
+- Consequences: CI goes red on 2027-01-12 at the latest, the same day as ADR-047's review.
+- Revisit when: a dbmate release is built with Go 1.27.5 or later and x/net 0.64.0 or later,
+  or on the expiry date.
+
+## ADR-053: On Coolify, placeholders keep secrets apart; backend egress is accepted for now
+- Date: 2026-12-23
+- Status: Accepted (Hamza, for the first deploy). The Coolify behaviour was read in its
+  public source (branch `v4.x`), not observed; `scripts/vps-check.sh` checks it on the VPS.
+- Context: Coolify rewrites the compose file. It adds `env_file: .env`, holding every
+  variable of the resource, to every service (audit M-1). It also attaches every service to a
+  normal bridge named after the resource, which its proxy joins (M-2), so
+  `backend: internal: true` no longer blocks egress.
+- Options considered (secrets):
+  1. A literal placeholder in each service for every secret it does not use. Compose gives
+     `environment:` precedence over `env_file`. Cons: 54 repetitive lines (no YAML anchors in
+     this file, ADR-050).
+  2. An empty value. Cons: Coolify replaces an empty value with the stored secret.
+  3. Coolify's raw compose mode, which skips the rewrite. Cons: Traefik labels by hand.
+- Options considered (egress): accept it; a `DOCKER-USER` firewall rule on the host for that
+  network, with exceptions for the three downloading one-shots; raw compose mode.
+- Decision: placeholders (`not-for-this-service`), and accept the egress. The check reads the
+  `${VAR}` references of the compose file, so a new secret fails in every service that has
+  neither a declared use nor a placeholder. At 20 characters the placeholder is below the
+  32 that llm and api require of a key, so it can never act as one. The superuser password is
+  removed at first boot, so `POSTGRES_PASSWORD` opens nothing over the network.
+- Accepted risk: code execution in `llm`, `ml`, `api` or `db` could send data out or fetch
+  tools. What limits it: the data is public (HotpotQA) and no user data is stored; each
+  service holds only its own credentials; no other app is on that network; containers are
+  non-root, without capabilities, and read-only except db.
+- Evidence (Docker 29.7.2, Compose v5.4.0, dummy secrets): with the rewrite applied, each of
+  the ten services had only the secrets it uses; without the placeholders, every service had
+  all six. A container on the extra bridge reached the internet, on `backend` alone it did
+  not.
+- Revisit when: the stack stores anything private or user-supplied; another app joins that
+  network; `vps-check.sh` shows something else than its expected warnings; a
+  code-execution advisory affects llama.cpp, ONNX Runtime, PostgreSQL or Node.js as deployed;
+  or at the second release (`full`), whichever comes first.

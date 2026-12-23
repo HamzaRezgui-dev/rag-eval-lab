@@ -262,3 +262,16 @@ Three layers, cheapest first:
 
 Not automated: `full` (not built yet), the VPS run (Hamza, `docs/deploy.md` step 11),
 the Coolify one-shot invocation (assumption A3).
+
+## M5 deploy checks (devops, 2026-12-23; ADR-052, ADR-053)
+
+- `.github/scripts/check-compose-prod.test.mjs` (`make test-scripts`, CI lint job, 18 tests):
+  mutations of `docker-compose.prod.yml` that must each fail: a missing placeholder in each
+  of the nine services that need one for `POSTGRES_PASSWORD`, an empty placeholder, a new
+  secret, a new service, a secret given to a service that does not use it, the wrong secret
+  under the right key, a placeholder where the real value belongs, an `env_file`, another
+  served corpus. Every run also asserts that no dummy secret is printed.
+- Trivy waivers, by hand on the real scan: an expired date, a stale ID and an ID left out of
+  the waiver each fail; the previous llm image (with pebble) still fails.
+- `vps-check.sh`, by hand on a real engine with Coolify's rewrite simulated: see
+  `docs/deploy.md`, "What is verified". It is not automated: CI has no Coolify.

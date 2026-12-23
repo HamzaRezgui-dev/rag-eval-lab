@@ -1283,3 +1283,38 @@ and settings (threads, context size, k).
 - Lesson: before building on a design step that changes privileges, try the one SQL
   statement as the intended role on a throwaway database. Ten minutes there saved a
   design that could not run.
+
+### 2026-12-23: the platform rewrote the compose file, and two safeguards with it (M-1, M-2)
+- Milestone: M5 (pre-deploy audit fixes; ADR-053).
+- What happened: the audit read Coolify's source and found that it adds `env_file: .env` with
+  every secret to every service, and attaches every service to a normal bridge. Our "each
+  service gets only its credentials" and "the backend is internal" were true of the file, not
+  of what would run.
+- The database half: the `postgres` superuser accepted network logins although no service
+  used it. With all secrets in every container, a bug in any service could have become
+  superuser. Fix: the init script removes the password (`ALTER ROLE CURRENT_USER PASSWORD
+  NULL`, `675b011`) as its first statement, because the image never reruns init on a
+  non-empty volume, so a later failure must not leave the password behind (read in the
+  entrypoint, not tested with a failing init).
+- The compose half: a non-empty placeholder for every secret a service does not use.
+  Evidence with Coolify's change applied and dummy secrets: before, ten of ten services held
+  all six secrets; after, each holds only those it uses.
+- A check that lied: `vps-check.sh` printed `ok` next to `internal false`. It now measures
+  egress from inside the containers and prints an accepted deviation as `warn`. It uses `web`
+  as a control, because "no connection" alone could also mean that the target is down.
+- Testing lesson: Postgres returns the same error for a wrong password and for no password,
+  so a "login refused" test means nothing without the real password. It was run against the
+  old init script too, where it fails.
+- Lesson: check what the platform runs, not only what the repository says.
+
+### 2026-12-23: new advisories blocked the release without any change of ours (L-1)
+- Milestone: M5 (ADR-052, ADR-047 amendment).
+- What happened: the image scan went red on Go advisories in two binaries we did not build:
+  dbmate, and `pebble`, which the Ubuntu 26.04 base ships outside any package (`dpkg -S` finds
+  no owner), so `apt-get upgrade` never touches it.
+- Fix: delete pebble; waive five IDs for dbmate's path in the migrate image only, until
+  2027-01-12; add Pillow's CVE to the ml-cli waiver.
+- Evidence: Trivy with the CI policy reports 0 findings on both rebuilt images. With the
+  waiver expired, one ID removed, or a stale ID added, the script exits 1.
+- Lesson: re-check the list before waiving. The audit named six IDs from older CI logs; the
+  current scan reported five.

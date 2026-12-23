@@ -19,7 +19,9 @@ flowchart LR
 
 Nothing is built on the VPS: a build there could OOM-kill the live stack (ADR-023).
 
-Status of this guide (2026-12-13): written before the first deploy. The compose file and
+Status of this guide (2026-12-23): written before the first deploy; updated after the
+pre-deploy audit (`docs/security-report.md`). Release 1 serves the `dev2000` corpus; `full`
+is a second release (ADR-050 amendment). The compose file and
 the scripts are checked locally (see "What is verified" at the end); the Coolify-side
 behaviours marked **verify** have not been observed yet. The release bundle import (the
 corpus, vectors and stored runs; step 11) was built on 2026-12-22 and run locally; until
@@ -81,9 +83,16 @@ open for the HTTP challenge).
 
 ## 1. Publish and pin the images
 
+0. **Read the Next.js advisories first, before every deploy.** `npm audit` in CI missed the
+   HEAD crash that 16.5.2 fixed (audit H-1, L-2): the vendor publishes before the advisory
+   reaches the database npm reads. Compare `next` in `apps/web/package.json` with
+   <https://github.com/vercel/next.js/releases> and
+   <https://github.com/vercel/next.js/security/advisories>. If a newer patch release
+   mentions a security fix, upgrade before you publish images.
 1. Push to `main` (after your usual review). `ci.yml` runs; when every job is green, the
    `publish` job builds the six images, checks they are non-root, scans them with Trivy
-   (fixable HIGH/CRITICAL fail the job, as in the `images` job), pushes
+   (fixable HIGH/CRITICAL fail the job, with the same dated waivers as the `images` job:
+   `.github/trivy-waivers/`, ADR-052; they expire on 2027-01-12), pushes
    `ghcr.io/hamzarezgui-dev/rag-eval-lab-<name>:sha-<commit>` and uploads the artifact
    `prod-images` (tag@digest of each image). The job summary shows the same JSON.
 2. **First time only: make the six packages public.** GHCR creates new packages as
@@ -132,7 +141,7 @@ done
 
 | Variable | Used by | Requirement |
 |---|---|---|
-| `POSTGRES_PASSWORD` | db (superuser, first boot only; no service connects with it) | random, 32+ characters |
+| `POSTGRES_PASSWORD` | db, first boot only: the image needs it to create the database, then the init script removes it, so the superuser has no network login | random, 32+ characters |
 | `RAG_OWNER_PASSWORD` | migrate (dbmate, schema owner) | random, 32+ characters |
 | `OPS_PASSWORD` | ops one-shot (bundle import) | random, 32+ characters |
 | `API_RO_PASSWORD` | api (read-only role) | random, 32+ characters |
@@ -140,12 +149,28 @@ done
 | `LLM_API_KEY` | api and llm (same value; llm refuses to start with fewer than 32 characters, exit 64) | random, 32+ characters |
 
 Never set `INTERNAL_ROUTES_ENABLED` or `INTERNAL_TOKEN` in production: they enable the
-eval-only `/internal/answer` route (ADR-041, EXP-7). `SERVE_SUBSET` is fixed to `full` in
-the compose file, not a variable.
+eval-only `/internal/answer` route (ADR-041, EXP-7). `SERVE_SUBSET` is fixed to `dev2000`
+in the compose file, not a variable.
+
+Coolify copies all six values into every container (`env_file: .env`; read in its source,
+audit M-1). The compose file therefore sets each secret a service does not use to the
+literal `not-for-this-service`, which wins over `env_file`. The six real values belong only
+in Coolify's Environment Variables: never paste the placeholder there.
 
 The role passwords are read by the db init script on the **first** boot of an empty
 `pgdata` volume only. Changing them later in Coolify does not change the roles: that needs
 `ALTER ROLE` in the database (ask for a runbook first).
+
+Admin access to the database is over the local socket only, from inside the db container:
+
+```sh
+docker exec -it <db container> psql -U postgres -d rag
+```
+
+No password is asked there, and `POSTGRES_PASSWORD` does not work over the network. Do not
+set a password on `postgres` again: that reopens network login for the superuser. A volume
+created before 2026-12-23 keeps the old password, because the init script runs only on a
+fresh volume (this concerns local volumes; production has none yet).
 
 ## 3. Create the Coolify resource
 
@@ -183,12 +208,23 @@ EXP-1). In the service list of the resource:
 Coolify lists the variables it finds in the compose file. Set the six from step 2. For
 each: not a Build Variable (nothing is built on the VPS; there is no `NEXT_PUBLIC_*`
 variable in this project), and mark it as secret/locked if your Coolify version offers it.
-Do not add any other variable.
+Do not add any other variable: Coolify would hand it to every container, and only the six
+known names have a placeholder.
+
+**verify** before deploying: the six variables hold your generated values. Coolify's current
+source does not store a literal from the compose file as a variable, but if your version
+shows `not-for-this-service` as a value, replace it; otherwise db would be created with it.
 
 ## 6. Resource settings
 
 - **Connect to Predefined Network**: leave **off**. db, ml, api and llm must not share a
   network with other apps on the VPS (EXP-5).
+- **Known and accepted: the backend has outbound internet access on Coolify** (ADR-053,
+  audit M-2). Even with that option off, Coolify attaches every service to a network named
+  after the resource, a normal bridge that its proxy also joins. `internal: true` on
+  `backend` therefore does not stop db, ml, api or llm from connecting out. Other apps are
+  not on that network. Accepted for the first deploy, without a host firewall rule; the
+  ADR says when to revisit.
 - **Health check** fields of the Coolify UI: leave them empty/disabled. Each service has
   its own Docker health check in the compose file, which is what counts here:
 
@@ -230,7 +266,7 @@ Click **Deploy**. Expected order (system-design 7.3):
 
 1. `db` healthy, then `migrate` runs the SQL migrations and exits 0.
 2. `models-init` downloads the bge files (first deploy) or re-verifies them (later deploys,
-   no network needed), exits 0; then `ml` starts. ml reports `degraded` until a `full`
+   no network needed), exits 0; then `ml` starts. ml reports `degraded` until the `dev2000`
    corpus is imported (step 11).
 3. `llm-init` downloads the GGUF (first deploy) or re-verifies size and sha256 (later
    deploys), exits 0; then `llm` loads the model into memory (up to the 180 s start period).
@@ -262,7 +298,8 @@ shows `ml degraded` and the question lookup fails (no corpus to read it from), s
 smoke stops there; use `make smoke SMOKE_URL=... SMOKE_ARGS=--no-ask` and expect exactly
 those two failures.
 
-On the VPS (read-only; it changes nothing):
+On the VPS (it changes nothing; to test egress it opens a TCP connection to 1.1.1.1:443 from
+five containers and sends no data):
 
 ```sh
 # copy scripts/vps-check.sh to the VPS (or open it from a checkout there), then:
@@ -273,9 +310,16 @@ bash vps-check.sh <that project name>
 It fails on: Traefik router labels on anything but web, any published port, memory,
 memswap, cpuset, `oom_score_adj` (llm 0, db -500) or user that differs from the compose
 file, a non-read-only rootfs where the file asks for one, an unhealthy service or a failed
-one-shot, db/ml/api/llm sharing a network with another project's container, swap off,
-swappiness not 10, and Docker without swap-limit support. Paste its output into
-lessons.md the first time: several of these are Coolify behaviours nobody has seen yet.
+one-shot, a secret that is not the placeholder in a container that does not use it (names
+only, values are never printed), an `INTERNAL_*` variable, db/ml/api/llm sharing a network
+with another app, swap off, swappiness not 10, and Docker without swap-limit support. Paste
+its output into lessons.md the first time: several of these are Coolify behaviours nobody
+has seen yet.
+
+`warn` lines are the accepted deviations of ADR-053 and do not fail the script. Expect them
+for db, ml, api and llm: a network that is not internal, `coolify-proxy` on that network,
+and "CAN reach the internet". If they are absent, your Coolify version behaves better than
+its source suggests: note it, and update ADR-053.
 
 Also:
 
@@ -318,20 +362,25 @@ section 10). The VPS only downloads, verifies, loads, checks and switches.
 
 The served corpus must have a ready bge embedding set and a complete dense run made with
 those vectors (the ANN parity reference; `ml eval retrieval --config dense-bge-hnsw
---subset <S>`). Production serves `full` (`SERVE_SUBSET: full` in the prod file); the
-Eval lab's runs are on `dev2000`, so ship that corpus too, without vectors:
+--subset <S>`). Release 1 serves `dev2000` (`SERVE_SUBSET: dev2000` in the prod file), which
+is also the corpus of the Eval lab's runs, so one corpus is enough:
 
 ```sh
 # in projects/rag-eval-lab, CLI_UID/CLI_GID exported (and in WSLENV on WSL)
 docker compose --profile tools run --rm --no-deps ml-cli bundle export \
-  --subset full --extra-subset dev2000 --out /bundles/rag-eval-lab-r1.tar
+  --subset dev2000 --out /bundles/rag-eval-lab-r1.tar
 cat bundles/rag-eval-lab-r1.tar.sha256          # "<sha256>  rag-eval-lab-r1.tar"
 ```
 
 It refuses to write a bundle that would not import (stored hashes differ from the rows,
-no parity run, a corpus not ready). `full` is not embedded or evaluated yet (STATUS.md):
-until it is, the only bundle that can be built is `--subset dev2000`, which needs
-`SERVE_SUBSET: dev2000` in the prod file (a decision for you, STATUS.md).
+no parity run, a corpus not ready).
+
+**Second release (`full`), not now.** `full` is not embedded or evaluated yet. That release
+needs, in order: embed `full` and run its evals on the dev machine; re-measure the relevance
+gate on it (ADR-044) and re-check how many stored answers still match (ADR-048); export with
+`--subset full --extra-subset dev2000`; set `SERVE_SUBSET: full` in the prod file (ml and
+api) and in `check-compose-prod.mjs`; then publish, pin, deploy and import. Between that
+deploy and the activation, search is unavailable, because the active release has no `full`.
 
 ### 11.2 Publish and commit the hash
 
@@ -357,7 +406,7 @@ SHA=<the 64 hex characters from releases/r1.sha256>
 
 # 1. download (egress, no credentials); stored as /bundles/<sha256>.tar
 docker compose -p "$P" --profile tools run --rm bundle-fetch "$URL" "$SHA"
-# 2. verify, load into a new schema rag_rN, check, then activate (ops, no egress)
+# 2. verify, load into a new schema rag_rN, check, then activate (ops, needs no egress)
 docker compose -p "$P" --profile tools run --rm ops \
   bundle import "/bundles/$SHA.tar" "$SHA" --by hamza
 # 3. what is active now, and the release log
@@ -391,9 +440,10 @@ Afterwards: `docker volume rm` is not needed; the bundle file can stay in the `b
 volume (about the bundle's size) or be deleted with
 `docker compose -p "$P" --profile tools run --rm --entrypoint rm bundle-fetch /bundles/$SHA.tar`.
 
-After the import, re-run the smoke test, and measure on the VPS what M5 asks for (sre):
-the relevance gate on `full` (ADR-044), how many gen200 questions still get their stored
-answer on `full` (ADR-048), TTFT and tok/s, RAM per container (ADR-028 switch rule).
+After the import, re-run the smoke test, and measure on the VPS what M5 asks for (sre): TTFT
+and tok/s, RAM per container (ADR-028 switch rule). The relevance gate and the stored
+answers were measured on `dev2000`, the corpus served; they are re-measured with the second
+release.
 
 ## 12. Rollback
 
@@ -423,7 +473,7 @@ answer on `full` (ADR-048), TTFT and tok/s, RAM per container (ADR-028 switch ru
 | A container exits 137 | out of memory (its own limit, or the host) | `docker inspect -f '{{.State.OOMKilled}}' <c>`; `free -m`; compare with the limits; do not raise limits without updating plan.md section 10 |
 | llm restarts with exit 64 | `LLM_API_KEY` missing or under 32 characters, or a `LLAMA_ARG_*` variable | step 5 |
 | llm never healthy | GGUF still downloading (llm-init), or loading slower than 180 s | llm-init and llm logs |
-| `/api/health` shows `ml: degraded` | no `full` corpus yet, or bge files missing | step 11; models-init logs |
+| `/api/health` shows `ml: degraded` | no `dev2000` corpus in the active release yet, or bge files missing | step 11; models-init logs |
 | Certificate not issued for minutes | DNS not resolving to the VPS, or port 80 blocked | `dig rag-eval-lab.hamzabuilds.dev`; Traefik logs in Coolify |
 | Site 404 from Traefik | domain not on web, or wrong port suffix | step 4; vps-check prints the router rule and port |
 | Two services claim the domain | a domain left on another service | step 4 |
@@ -433,18 +483,21 @@ answer on `full` (ADR-048), TTFT and tok/s, RAM per container (ADR-028 switch ru
 
 - [ ] 0.1 Swapfile 2 GB on, swappiness 10, `docker info` has swap-limit support
 - [ ] 0.1 `free -m` recorded before the deploy
+- [ ] 1 Next.js release notes and advisories read, no newer security release (every deploy)
 - [ ] 1 CI green on the commit; `publish` job green; `prod-images` artifact downloaded
 - [ ] 1.2 Six GHCR packages public (first time)
 - [ ] 1.3 `docker-compose.prod.yml` pinned, `--require-pinned` check passes, pin commit pushed
 - [ ] 2 Six secrets generated, 32+ characters, not reused anywhere
 - [ ] 3 Resource: repository, branch `main`, build pack Docker Compose, `/docker-compose.prod.yml`
 - [ ] 4 Domain only on web: `rag-eval-lab.hamzabuilds.dev` with port 3000; every other domain empty
-- [ ] 5 Six variables set, none as Build Variable; no `INTERNAL_*`
+- [ ] 5 Six variables set to the generated values (none shows `not-for-this-service`), none as
+  Build Variable; no `INTERNAL_*`, no other variable
 - [ ] 6 Predefined network off; Coolify UI health check left to the compose health checks
 - [ ] 7 Volumes `pgdata`, `models`, `gguf` created (no backup schedule needed)
 - [ ] 8 Deploy: one-shots exit 0, long-running services healthy
 - [ ] 9 Padlock valid, `http://` redirects, `make smoke SMOKE_URL=https://rag-eval-lab.hamzabuilds.dev` passes (`--no-ask` and `ml degraded` until step 11)
-- [ ] 9 `bash vps-check.sh <project>` passes on the VPS; output pasted into lessons.md
+- [ ] 9 `bash vps-check.sh <project>` has no FAIL on the VPS, and its `warn` lines are only the
+  ADR-053 ones; output and the Coolify version pasted into lessons.md
 - [ ] 9 Generated hostnames of internal services return 404 from outside
 - [ ] 9 Logs clean; `docker stats` and `free -m` after the deploy recorded
 - [ ] 10 Auto-deploy limited to `docker-compose.prod.yml` (watch paths) or off
@@ -477,14 +530,27 @@ Verified on the dev machine (2026-12-13, Docker Desktop off, so no image was bui
   accepts; every new `run:` block passes `bash -n`. `scripts/vps-check.sh` was run against
   a stub `docker` (a clean and a broken deployment).
 
-Not verified (needs Docker running, GitHub, or the VPS):
+Verified on 2026-12-23, on Docker 29.7.2 with Compose v5.4.0:
+
+- With `env_file` holding six dummy secrets added to every service, as Coolify does, each of
+  the ten services (one-shots and `tools` profile included) got only the secrets it uses.
+- `vps-check.sh` on a real engine, against a copy of this stack with Coolify's rewrite
+  (llm and the model one-shots replaced by placeholders): real `docker inspect` output, a
+  leaked secret, an `INTERNAL_*` variable, a foreign container and `coolify-proxy` on the
+  network, egress open and closed. No dummy secret appeared in its output.
+- `migrate` applied every migration with a read-only rootfs.
+- Trivy with the CI script passes on all six rebuilt images.
+
+Not verified (needs GitHub or the VPS):
 
 - The `publish` job on GitHub (login, push, digests from a real push, `imagetools
-  inspect`), actionlint/shellcheck of the new steps, and its wall time (not measured).
+  inspect`) and its wall time (not measured).
 - Coolify: that it keeps `traefik.enable=false`, `internal: true`, `cpuset`,
   `oom_score_adj`, `memswap_limit`, `read_only`, `shm_size`, the `depends_on` conditions
   and the json-file log options; which network it attaches Traefik to; the domain-with-port
   syntax; that it skips the `tools` profile; `${VAR:?}` handling in its UI; watch paths.
   `vps-check.sh` exists to check most of these after the first deploy.
-- `vps-check.sh` against a real Docker engine (template output of `docker inspect`).
-- `smoke.mjs` against a real stack (local or deployed).
+- That the installed Coolify version treats `env_file`, literals and networks as its public
+  source did on 2026-12-23.
+- `smoke.mjs` against the deployed stack. Locally, `--no-ask` passed on `dev2000`
+  (2026-12-23); the streamed ask was not run.

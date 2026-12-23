@@ -1,6 +1,7 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-22 (M5 data-engineer step done locally: release bundle
+**Last updated**: 2026-12-23 (M5 devops: audit fixes M-1, M-2, L-1, L-2, I-3 and dev2000 in
+production, local commits; see "Next". Before that, 2026-12-22, M5 data-engineer step done locally: release bundle
 export/import, ADR-022 accepted with an amendment, ADR-051; see "Next" item M5
 data-engineer. Before that, 2026-12-13, M5 devops step done locally: GHCR publish job, `docker-compose.prod.yml`, `docs/deploy.md`, smoke/pin/vps-check scripts, ADR-050; earlier the same day test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
 
@@ -64,6 +65,23 @@ pushed); security pre-deploy audit next. (Before:M1 to M3 done and pushed; M4 bu
 M5 (deploy). Order: devops (done) -> data-engineer bundle export/import (ADR-022, done) ->
 security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Hamza deploys.
 
+- **M5 devops, audit fixes: done (2026-12-23), local commits, not pushed** (`b64e0bf`,
+  `9be3ff0`, `ebceb0f`, `119f11a`, plus the docs commit; ADR-052, ADR-053, amendments to
+  ADR-047 and ADR-050; lessons.md 2026-12-23; test-strategy.md "M5 deploy checks").
+  - M-1 (compose part): placeholders for every unused secret, enforced by
+    `check-compose-prod.mjs` with 18 tests. M-2: egress accepted (ADR-053), measured and
+    reported as `warn` by `vps-check.sh`. L-1: pebble removed, dated waivers. L-2:
+    deploy.md step 1 and checklist. I-3: `migrate` runs read-only. `SERVE_SUBSET: dev2000`.
+  - verified: Coolify's rewrite simulated on a real engine; `make test-ml` 1055 passed / 26
+    skipped; `make test-scripts` 33/33; both compose checks, actionlint and shellcheck
+    clean; Trivy (CI script and policy) on all six images rebuilt at `119f11a` (web still on
+    Next.js 16.5.0 there); the pip-audit CI step.
+  - **unverified**: Coolify's real behaviour (its source was read, not the installed
+    version); the changed jobs on GitHub.
+  - **waivers expire 2027-01-12** (dbmate, Pillow, orjson): CI goes red then, or sooner if a
+    waived ID gets a fix or disappears.
+  - second release (`full`): embed and evaluate it, re-measure the gate (ADR-044), re-check
+    the stored answers (ADR-048); steps in deploy.md 11.1.
 - **M5 data-engineer, release bundles: done (2026-12-22), local commits, not pushed**
   (`51d230c` db, `c97bab2` ml, `18cb9d7` build, `e7f6e3e` deploy, `9f70572` ci, `b56e3f3`
   ml, plus the docs commit; ADR-022 Accepted with an amendment, ADR-051; lessons.md
@@ -112,8 +130,9 @@ security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Ha
     every VPS number.
   - for the security audit: review the four SECURITY DEFINER functions and `rag_release`
     (CREATEROLE with ADMIN on api_ro/ml_ro only, NOLOGIN, no members); ops can now create
-    and drop release schemas, only through those functions and only for a release row in
-    `importing` (E8); a committed bundle is trusted content (CSV values are checked by
+    and drop release schemas, only through those functions (E8): create and finish need a
+    release row in `importing`; drop accepts any release schema owned by rag_owner that is
+    not on a runtime role's search_path, including the rollback target (corrected, I-4); a committed bundle is trusted content (CSV values are checked by
     constraints, foreign keys and recomputed hashes, not further); `bundle-fetch` follows
     HTTPS redirects to any host (integrity comes from the committed sha256); for up to
     60 s after an activation api and ml may read different releases (system-design 5.3);
@@ -127,9 +146,8 @@ security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Ha
        now (measured, ready): change `SERVE_SUBSET` to `dev2000` in
        `docker-compose.prod.yml` and in check-compose-prod (devops). (a) matches the plan
        and ADR-044's "re-measure the gate on full"; (b) deploys sooner.
-       **Decided by Hamza (2026-12-23): (b) first, `full` as a second release.** To do by
-       devops after the security audit: the prod file, check-compose-prod, deploy.md and
-       an ADR-050 amendment. The gate re-measurement on `full` moves to the second release.
+       **Decided by Hamza (2026-12-23): (b) first, `full` as a second release.** Done by
+       devops the same day (prod file, check-compose-prod, deploy.md, ADR-050 amendment). The gate re-measurement on `full` moves to the second release.
     2. Approve the push (the earlier 7 unpushed commits plus these).
     3. When releasing data: GitHub Release with the `.tar`, commit `releases/rN.sha256`,
        publish, pin, deploy, then deploy.md 11.3.
@@ -367,8 +385,8 @@ security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Ha
   959 passed, 26 skipped. Update 2026-12-12 (backend-dev, after the review fixes):
   `make test-ml` 963 passed, 26 skipped; full `make lint` (ruff in ml-test, the compose
   llm check included) exit 0.
-- orjson waiver (ADR-047) expires 2027-01-12: CI goes red then, or sooner if orjson
-  ships a fix.
+- orjson and Pillow waivers (ADR-047) and the dbmate waiver (ADR-052) expire 2027-01-12: CI
+  goes red then, or sooner if a fix ships.
 - Stored answers (ADR-048) were made on dev2000. On `full` (M5) some gen200 questions may
   retrieve another top-3 and then fall back to `daily_budget_reached`: measure how many
   on the VPS. The unit test fails when `PROMPT_VERSION` changes (re-run gen200, rebuild

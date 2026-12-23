@@ -11,7 +11,8 @@ License and vulnerability scans in CI, and what each one covers:
 - Python (ml): `pip-audit` (vulnerabilities, from the hash-locked requirements) and
   `pip-licenses` (licenses, allowlist). `trivy fs` does not cover the Python
   dependencies here: it does not read uv-compiled `requirements*.lock` files.
-- Images: `trivy image` on all five built images (OS packages and bundled binaries).
+- Images: `trivy image` on all six built images (OS packages and bundled binaries). One dated
+  waiver: Go advisories in dbmate, migrate image only (ADR-052).
 - `license-checker` is not used (Trivy covers npm licenses).
 
 ## Runtime services and infrastructure
