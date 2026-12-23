@@ -1,9 +1,13 @@
-"""DB-1: runtime roles are read-only; api_ro may only INSERT/DELETE request_timing."""
+"""DB-1: runtime roles are read-only; api_ro may only INSERT/DELETE request_timing.
+M-1: the superuser cannot log in over the network."""
+
+import os
 
 import psycopg
 import pytest
+from psycopg.conninfo import make_conninfo
 
-from .conftest import connect
+from .conftest import ROLE_PASSWORD_ENV, connect
 
 FORBIDDEN_FOR_RUNTIME = [
     "INSERT INTO chunk (corpus_id, document_id, ordinal, title, text, sentences) "
@@ -63,3 +67,27 @@ def test_runtime_roles_have_statement_timeouts(ingest_report):
             assert conn.execute("SHOW statement_timeout").fetchone()[0] == "2s"
             with pytest.raises(psycopg.errors.QueryCanceled):
                 conn.execute("SELECT pg_sleep(3)")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("POSTGRES_PASSWORD"),
+    reason="POSTGRES_PASSWORD not set: a refusal only means something with the real password",
+)
+def test_superuser_cannot_log_in_over_the_network_with_its_password():
+    """db/init/10-roles.sh removes the superuser's password (security audit M-1).
+
+    PGHOST is another container, so this goes through the scram line of pg_hba.conf that
+    every service meets. The server gives the same error for a wrong password and for no
+    stored password, hence the skip without the real one."""
+    for role in ROLE_PASSWORD_ENV:  # the network path itself works
+        with connect(role) as conn:
+            assert conn.execute("SELECT current_user").fetchone()[0] == role
+            assert conn.execute("SELECT inet_server_addr() IS NOT NULL").fetchone()[0]
+            superusers = conn.execute(
+                "SELECT rolname FROM pg_roles WHERE rolsuper AND rolcanlogin"
+            ).fetchall()
+    assert len(superusers) == 1
+    (superuser,) = superusers[0]
+    conninfo = make_conninfo("", user=superuser, password=os.environ["POSTGRES_PASSWORD"])
+    with pytest.raises(psycopg.OperationalError, match="password authentication failed"):
+        psycopg.connect(conninfo).close()
