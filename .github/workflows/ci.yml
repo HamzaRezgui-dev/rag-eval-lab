@@ -44,8 +44,8 @@ jobs:
             e2e/package-lock.json
       - name: workflows - actionlint (shellcheck included)
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -no-color
-      - name: deploy scripts - node tests (post-deploy smoke, image pinning)
-        run: node --test 'scripts/*.test.mjs'
+      - name: deploy scripts - node tests (post-deploy smoke, image pinning, prod compose check)
+        run: node --test 'scripts/*.test.mjs' '.github/scripts/*.test.mjs'
       - name: production compose - static check, and the generator check on it (ADR-050)
         # Placeholder values only: `config` needs every required variable to render.
         # The rendered file stays in RUNNER_TEMP; the checks never print values.
@@ -391,12 +391,16 @@ jobs:
           /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements-dev.lock
           # ml-cli (dev/CI tool image). torch 2.x+cpu is not on PyPI, so pip-audit skips it
           # and says so; the other packages are audited.
-          # Waiver (ADR-047), this line only, review by 2027-01-12: orjson 3.13.0 (latest,
-          # no fixed release) comes in via ranx, which imports it unconditionally. ml-cli
-          # is a dev-machine/CI-only image, never deployed, and our ranx calls never reach
-          # orjson.loads/dumps. Every other audit above stays strict. The waiver check
-          # fails once a fix is published, an ID stops being reported, or the date passes.
-          cli_waived=(PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406)
+          # Waivers (ADR-047), this lock only, review by 2027-01-12. ml-cli is a
+          # dev-machine/CI-only image, never deployed. Every other audit above stays strict.
+          # - PYSEC-*: orjson 3.13.0 (latest, no fixed release) comes in via ranx, which
+          #   imports it unconditionally; our ranx calls never reach orjson.loads/dumps.
+          # - CVE-2026-137940: Pillow 13.0.0 (latest, no fixed release) comes in via
+          #   matplotlib; the bug is in ImageMath, which we never use.
+          # The waiver check fails once a fix is published, an ID stops being reported, or
+          # the date passes.
+          cli_waived=(PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
+            CVE-2026-137940)
           cli_ignore=()
           for id in "${cli_waived[@]}"; do cli_ignore+=(--ignore-vuln "$id"); done
           /tmp/audit/bin/pip-audit --require-hashes --disable-pip -r requirements-cli.lock \
@@ -471,18 +475,10 @@ jobs:
           echo "gguf/curl/wget in the image: ${found:-none}"
           test -z "$found"
       - name: Trivy image scan (fixable high and critical)
-        # One container scans all six images, so the vulnerability DB is downloaded once.
-        # Trivy sees the OS packages; llama-server itself is a C++ binary without package
-        # metadata, so its advisories are checked by hand at every pin (ADR-040).
-        run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
-            --entrypoint sh "$TRIVY_IMAGE" -c '
-              status=0
-              for img in db migrate ml api web llm; do
-                trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-                  --exit-code 1 "rag-eval-lab/$img:dev" || status=1
-              done
-              exit $status'
+        # Trivy sees the OS packages and Go binaries; llama-server itself is a C++ binary
+        # without package metadata, so its advisories are checked by hand at every pin
+        # (ADR-040). Dated waivers, per image: .github/trivy-waivers/ (ADR-052).
+        run: bash .github/scripts/trivy-images.sh db migrate ml api web llm
 
   publish:
     # ADR-023, ADR-050: the six deployable images go to GHCR on a push to main, after every
@@ -536,16 +532,10 @@ jobs:
             u=$(docker image inspect "rag-eval-lab/$img:dev" --format '{{.Config.User}}')
             echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
           done
-      - name: Trivy image scan (fixable high and critical; same policy as the images job)
+      - name: Trivy image scan (fixable high and critical; same script and waivers as the images job)
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro -e IMAGES \
-            --entrypoint sh "$TRIVY_IMAGE" -c '
-              status=0
-              for img in $IMAGES; do
-                trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-                  --exit-code 1 "rag-eval-lab/$img:dev" || status=1
-              done
-              exit $status'
+          # shellcheck disable=SC2086 # IMAGES is a list of image names
+          bash .github/scripts/trivy-images.sh $IMAGES
       - name: Push to GHCR (tag sha-<commit>) and record tag@digest
         env:
           GHCR_TOKEN: ${{ github.token }}

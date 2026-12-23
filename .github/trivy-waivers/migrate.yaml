@@ -1,0 +1,30 @@
+# Trivy waiver for the migrate image only (ADR-052). The file name is the image name:
+# .github/scripts/trivy-images.sh passes this file to the scan of that image and no other.
+# Go standard library and golang.org/x/net advisories in the upstream dbmate binary
+# (2.38.2, Go 1.27.4). dbmate 2.39.0, the latest release, reports the same five IDs.
+# Exposure: DoS in HTTP header, JSON and hostname parsing, and HTTPS-proxy handling.
+# dbmate runs once per deploy, connects only to our own Postgres with a fixed URL, and
+# serves nothing.
+# An ID not listed here, or one of these in another file of the image, still fails.
+# From `expired_at` on Trivy reports them again, and trivy-waivers.py fails the job.
+vulnerabilities:
+  - id: CVE-2026-97044
+    paths: [usr/local/bin/dbmate]
+    expired_at: 2027-01-12
+    statement: ADR-052, no dbmate release built with Go 1.27.5 and x/net 0.64.0
+  - id: CVE-2026-97048
+    paths: [usr/local/bin/dbmate]
+    expired_at: 2027-01-12
+    statement: ADR-052, no dbmate release built with Go 1.27.5
+  - id: CVE-2026-97049
+    paths: [usr/local/bin/dbmate]
+    expired_at: 2027-01-12
+    statement: ADR-052, no dbmate release built with Go 1.27.5
+  - id: CVE-2026-97050
+    paths: [usr/local/bin/dbmate]
+    expired_at: 2027-01-12
+    statement: ADR-052, no dbmate release built with Go 1.27.5
+  - id: CVE-2026-97053
+    paths: [usr/local/bin/dbmate]
+    expired_at: 2027-01-12
+    statement: ADR-052, no dbmate release built with Go 1.27.5

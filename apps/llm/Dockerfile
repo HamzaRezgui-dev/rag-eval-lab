@@ -21,10 +21,13 @@ FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5
 # libgomp1 (OpenMP, CPU backend), libssl3t64 (linked by llama-server for its HTTP client,
 # never used here: no -hf, no downloads), zlib and zstd (already in the base). Upgrade
 # picks up OS fixes published after the base digest (same trade-off as the other images).
+# /usr/bin/pebble (Canonical's service manager) ships in the Ubuntu 26.04 base outside any
+# package, so apt cannot patch it, and its Go runtime carries CVEs. Nothing here starts it.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends libgomp1 libssl3t64 \
- && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && rm -f /usr/bin/pebble
 COPY --from=upstream /out/ /app/
 COPY --chmod=0755 entrypoint.sh /app/entrypoint.sh
 WORKDIR /app
