@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as healthz } from '@/app/healthz/route';
-import { GET, POST } from '@/app/api/[...path]/route';
+import { GET, HEAD, POST } from '@/app/api/[...path]/route';
 
 /**
  * The /api route handler wired end to end with a mocked upstream fetch (threat model
@@ -109,6 +109,23 @@ describe('refusals never reach api', () => {
     expect(res.status).toBe(413);
     expect(upstream).not.toHaveBeenCalled();
   });
+});
+
+describe('HEAD is refused (security report H-1)', () => {
+  // Called with a request, as Next does, although the handler ignores it.
+  const head = HEAD as (req: Request) => Response;
+
+  it.each(['/api/runs', '/api/health', '/api/questions?type=bridge', '/api/internal/answer'])(
+    'HEAD %s -> 405 with Allow and no body, api never called',
+    (path) => {
+      const res = head(new Request(`http://${HOST}${path}`, { method: 'HEAD' }));
+      expect(res.status).toBe(405);
+      expect(res.headers.get('allow')).toBe('GET, POST');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.body).toBeNull();
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('what reaches api', () => {

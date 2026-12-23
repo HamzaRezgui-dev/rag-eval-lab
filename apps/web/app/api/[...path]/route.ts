@@ -140,3 +140,15 @@ export function GET(req: Request): Promise<Response> {
 export function POST(req: Request): Promise<Response> {
   return forward(req, 'POST');
 }
+
+/**
+ * Without this export Next answers HEAD by running GET and dropping the streamed body,
+ * which 16.5.0 kept in memory (security report H-1, GHSA-88fg-wmqf-r2vf). Nothing uses
+ * HEAD on /api, so refuse it here and never call api.
+ */
+export function HEAD(): Response {
+  return new Response(null, {
+    status: 405,
+    headers: { allow: 'GET, POST', 'cache-control': 'no-store' },
+  });
+}
