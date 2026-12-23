@@ -69,16 +69,13 @@ def test_runtime_roles_have_statement_timeouts(ingest_report):
                 conn.execute("SELECT pg_sleep(3)")
 
 
-@pytest.mark.skipif(
-    not os.environ.get("POSTGRES_PASSWORD"),
-    reason="POSTGRES_PASSWORD not set: a refusal only means something with the real password",
-)
 def test_superuser_cannot_log_in_over_the_network_with_its_password():
     """db/init/10-roles.sh removes the superuser's password (security audit M-1).
 
     PGHOST is another container, so this goes through the scram line of pg_hba.conf that
     every service meets. The server gives the same error for a wrong password and for no
-    stored password, hence the skip without the real one."""
+    stored password, so the test fails, not skips, without the real one."""
+    assert os.environ.get("POSTGRES_PASSWORD"), "ml-test needs the real POSTGRES_PASSWORD"
     for role in ROLE_PASSWORD_ENV:  # the network path itself works
         with connect(role) as conn:
             assert conn.execute("SELECT current_user").fetchone()[0] == role
