@@ -1,7 +1,8 @@
 #!/bin/sh
 # First-boot init, run once by the postgres image as the superuser (DB-1, DB-3).
-# Creates the extension and the least-privilege roles. Table grants live in the
-# dbmate migrations (run by rag_owner), so they are versioned with the schema.
+# Removes the superuser's password, creates the extension and the least-privilege roles.
+# Table grants live in the dbmate migrations (run by rag_owner), so they are versioned
+# with the schema.
 #
 # Roles:
 #   rag_owner  owns the database (and so the public schema) and every table; used by
@@ -29,6 +30,15 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   -v db="$POSTGRES_DB" \
   -v owner_pw="$RAG_OWNER_PASSWORD" -v ops_pw="$OPS_PASSWORD" \
   -v api_pw="$API_RO_PASSWORD" -v ml_pw="$ML_RO_PASSWORD" <<'SQL'
+-- No network login for the superuser (security audit M-1). POSTGRES_PASSWORD is only what
+-- the image needs to run initdb; without a stored password, scram refuses every TCP
+-- login from another container, whatever password it sends. Admin access stays on the
+-- local socket (`docker exec`, "trust" in the image's pg_hba.conf), which is also what
+-- the image uses for the rest of this init. CURRENT_USER is $POSTGRES_USER here.
+-- First statement on purpose: if a later one fails, the image does not rerun init on the
+-- half-initialized volume, and the superuser must not be left with a password.
+ALTER ROLE CURRENT_USER PASSWORD NULL;
+
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE ROLE rag_owner LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB CONNECTION LIMIT 3
