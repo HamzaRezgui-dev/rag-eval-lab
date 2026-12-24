@@ -8,6 +8,14 @@ data-engineer. Before that, 2026-12-13, M5 devops step done locally: GHCR publis
 **Current stage**: M5 deploy: devops, bundles, the security audit (`docs/security-report.md`)
 and its fixes done locally (not pushed); reviewer, then push (Hamza), then sre. (Before: M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
 
+> Resume check 2026-12-24: everything up to `9d5f7a5` was pushed on 2026-12-23, so items below
+> marked "local, not pushed" up to that commit are in fact pushed. CI run 51447074723 is green
+> on all 9 jobs, including the first `publish` run (artifact `prod-images`), and the eval gate
+> is green. Rerun locally: api 470 unit + 171 e2e, web 495, ml 1055 passed / 26 skipped,
+> scripts 33. No reviewer pass on the M5 commits was recorded before the push; it runs now on
+> `b639b30..9d5f7a5`, in parallel with the sre step. Hamza approved pushing as we go
+> (2026-12-24); the deploy itself stays with him.
+
 > Resume check 2026-12-13: STATUS said the M4 commits were local, but `origin/main` was already
 > at `3c20721` (Hamza pushed them on 2026-12-12). Items below marked "local, not pushed" up to
 > `3c20721` are in fact pushed. api 470 unit + 163 e2e and web 477 matched; ml not run (Docker off).
