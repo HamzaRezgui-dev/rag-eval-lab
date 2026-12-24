@@ -4,7 +4,7 @@ DOCKER ?= docker
 COMPOSE ?= $(DOCKER) compose
 WEB_PORT ?= 3000
 
-.PHONY: lock up down ingest health test test-ml test-api test-api-int test-web e2e lint build compare-fts smoke test-scripts
+.PHONY: lock up down ingest health test test-ml test-api test-api-int test-web e2e lint build compare-fts smoke measure loadtest shellcheck test-scripts
 
 # Python locks: pinned uv (apps/ml/Dockerfile.uv) in the pinned Python image, so the
 # result does not depend on the host. Existing pins are kept unless the .in file changes.
@@ -77,6 +77,7 @@ lint: ## ruff, eslint, prettier, tsc
 	$(PROD_LINT_ENV) $(COMPOSE) -f docker-compose.prod.yml --profile tools config --format json \
 	  | node .github/scripts/check-compose-llm.mjs
 	node --test 'scripts/*.test.mjs' '.github/scripts/*.test.mjs'
+	$(MAKE) shellcheck
 
 # Placeholders so `config` can render docker-compose.prod.yml (never real values). WSLENV
 # passes them to docker.exe on WSL; it is ignored elsewhere.
@@ -90,7 +91,26 @@ SMOKE_URL ?= http://127.0.0.1:$(WEB_PORT)
 smoke: ## post-deploy smoke (health, one search, one ask): make smoke SMOKE_URL=https://rag-eval-lab.hamzabuilds.dev
 	node scripts/smoke.mjs $(SMOKE_URL) $(SMOKE_ARGS)
 
-test-scripts: ## node tests of the deploy scripts (smoke, image pinning, prod compose check)
+measure: ## latency of a deployed stack, one visitor's limits (docs/runbook.md): make measure SMOKE_URL=https://... MEASURE_ARGS="--label idle --out idle.json"
+	node scripts/measure-prod.mjs $(SMOKE_URL) $(MEASURE_ARGS)
+
+# k6 (AGPL-3.0) as a tool image, never linked or shipped. --network host: reaches a local
+# stack on 127.0.0.1. Usage report off. RATE (per minute, max 25) and MINUTES are optional.
+K6_IMAGE = grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+
+loadtest: ## k6 smoke of /api/search at a low rate: make loadtest [SMOKE_URL=https://...] [SUBSET=ci]
+	$(DOCKER) run --rm -i --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
+	  --memory 256m --cpus 1 -e K6_NO_USAGE_REPORT=true -e BASE_URL=$(SMOKE_URL) \
+	  $(foreach v,SUBSET RATE MINUTES,$(if $($(v)),-e $(v)=$($(v)))) \
+	  $(K6_IMAGE) run --quiet - < loadtest/search-smoke.js
+
+# shellcheck from the actionlint image CI already uses.
+ACTIONLINT_IMAGE = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+shellcheck: ## the shell scripts run on the VPS
+	$(DOCKER) run --rm --entrypoint shellcheck -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -x scripts/*.sh
+
+test-scripts: ## node tests of the deploy and measurement scripts
 	node --test 'scripts/*.test.mjs' '.github/scripts/*.test.mjs'
 
 build: ## build all images

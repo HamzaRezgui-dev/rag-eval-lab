@@ -44,7 +44,9 @@ jobs:
             e2e/package-lock.json
       - name: workflows - actionlint (shellcheck included)
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -no-color
-      - name: deploy scripts - node tests (post-deploy smoke, image pinning, prod compose check)
+      - name: VPS scripts - shellcheck (from the actionlint image)
+        run: docker run --rm --entrypoint shellcheck -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -x scripts/*.sh
+      - name: deploy scripts - node tests (smoke, measurement, image pinning, prod compose check)
         run: node --test 'scripts/*.test.mjs' '.github/scripts/*.test.mjs'
       - name: production compose - static check, and the generator check on it (ADR-050)
         # Placeholder values only: `config` needs every required variable to render.
