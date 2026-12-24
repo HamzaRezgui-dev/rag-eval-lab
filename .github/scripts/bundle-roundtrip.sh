@@ -17,7 +17,9 @@
 # 3. The template's ci corpus is deleted; dense search through web must succeed three
 #    times in a row within 150 s (pools roll over in 60 s), so ml and api read rag_rN.
 # 4. A second import of the same bundle is a no-op.
-# 5. Rollback to `rag`: both runtime roles point at it again, the release is inactive.
+# 5. Switch to `rag`: both runtime roles point at it again, the release is inactive.
+# 6. Retries (ADR-051 amendment): importing the replaced release again exits 3 and switches
+#    nothing; `rollback --to` it works, and a second time is a no-op. Ends on `rag`.
 set -euo pipefail
 COMPOSE=${COMPOSE:-docker compose}
 WEB=${WEB_URL:-http://127.0.0.1:3000}
@@ -80,16 +82,36 @@ again=$(js "$work/again.json" r.skipped)
 [[ "$again" == "already imported"* ]] || { echo "second import was not a no-op: $again"; exit 1; }
 echo "second import: $again"
 
-# Rollback uses the same switch as step 2, whose effect on the running pools step 3
+# Steps 5 and 6 use the same switch as step 2, whose effect on the running pools step 3
 # already observed, so only the role settings and the release log are checked here
 # (waiting for the pools again would add up to a minute to every CI run).
-ops bundle activate rag --by ci > "$work/rollback.json"
-js "$work/rollback.json" r
-ops bundle status > "$work/status.json"
-js "$work/status.json" \
-  '({paths: r.runtime_search_path, releases: r.releases.map((x) => x.schema + " " + x.status)})'
-test "$(js "$work/status.json" 'r.runtime_search_path.ml_ro + "|" + r.runtime_search_path.api_ro')" \
-  = "rag, public|rag, public"
-test "$(S="$schema" js "$work/status.json" \
-  'r.releases.find((x) => x.schema === process.env.S).status')" = inactive
-echo "rolled back to rag; $schema kept as inactive"
+# expect_live SCHEMA STATUS: both runtime roles read SCHEMA; the release has STATUS.
+expect_live() {
+  ops bundle status > "$work/status.json"
+  js "$work/status.json" \
+    '({paths: r.runtime_search_path, releases: r.releases.map((x) => x.schema + " " + x.status)})'
+  test "$(js "$work/status.json" 'r.runtime_search_path.ml_ro + "|" + r.runtime_search_path.api_ro')" \
+    = "$1, public|$1, public"
+  test "$(S="$schema" js "$work/status.json" \
+    'r.releases.find((x) => x.schema === process.env.S).status')" = "$2"
+}
+ops bundle activate rag --by ci > "$work/activate.json"
+js "$work/activate.json" r
+expect_live rag inactive
+echo "switched to rag; $schema kept as inactive"
+
+rc=0
+ops bundle import "/bundles/$name" "$sha" --by ci > "$work/stale.txt" 2>&1 || rc=$?
+cat "$work/stale.txt"
+test "$rc" = 3 || { echo "stale import: exit $rc, expected 3"; exit 1; }
+expect_live rag inactive
+echo "stale import of $schema refused, rag still active"
+
+for changed in true false; do
+  ops bundle rollback --to "$schema" --by ci > "$work/rollback.json"
+  js "$work/rollback.json" r
+  test "$(js "$work/rollback.json" r.changed)" = "$changed"
+done
+expect_live "$schema" active
+echo "rolled back to $schema; the repeated rollback was a no-op"
+ops bundle activate rag --by ci > /dev/null
