@@ -21,7 +21,12 @@ Import (threat model DB-4, ADR-022, system-design 6.5):
    public.release_set_search_path (ALTER ROLE api_ro/ml_ro SET search_path) and moves
    the statuses; new connections use the release, pools roll over within their 60 s
    max lifetime. Then releases older than the previous one are dropped.
-Rollback = activate the release that was active before.
+   A retried import never replaces a later decision (ADR-051 amendment 2026-12-24): a
+   bundle goes live through `import` at most once, and only if nothing else was activated
+   after it was imported. Otherwise ReleaseError names the explicit `bundle activate`. An
+   import whose activation failed or was interrupted is still `ready`: retrying it
+   activates it.
+Rollback = activate a named release that was live before; a no-op if it is active already.
 """
 
 from __future__ import annotations
@@ -106,9 +111,20 @@ ACTIVATE_SQL = """
 UPDATE public.release SET status = 'active', activated_at = now()
 WHERE schema_name = %(schema)s::text
 """
-PREVIOUS_SQL = """
+ACTIVE_SQL = "SELECT schema_name FROM public.release WHERE status = 'active'"
+# The same bundle may have several rows (dropped, then imported again).
+WAS_LIVE_SQL = """
 SELECT schema_name FROM public.release
-WHERE status = 'inactive' ORDER BY deactivated_at DESC NULLS LAST, id DESC LIMIT 1
+WHERE manifest_sha256 = %(manifest)s::text AND activated_at IS NOT NULL
+ORDER BY activated_at DESC LIMIT 1
+"""
+# Event ids follow the order of the switches: every writer holds the advisory lock.
+ACTIVATED_SINCE_SQL = """
+SELECT schema_name FROM public.release_event
+WHERE event = 'activated' AND id > (
+  SELECT max(id) FROM public.release_event
+  WHERE schema_name = %(schema)s::text AND event = 'imported')
+ORDER BY id DESC LIMIT 1
 """
 PRUNE_CANDIDATES_SQL = """
 SELECT schema_name FROM public.release
@@ -160,6 +176,8 @@ def _lock(conn: Connection) -> None:
 
 
 def _unlock(conn: Connection) -> None:
+    if conn.closed:  # connection lost: the server released the lock with the session
+        return
     conn.rollback()
     conn.execute(UNLOCK_SQL, {"key": LOCK_KEY})
     conn.commit()
@@ -268,6 +286,31 @@ def _verify(conn: Connection, bundle: Bundle, schema: str) -> dict[str, Any]:
     return out
 
 
+def _check_may_go_live(conn: Connection, manifest_sha256: str, done: tuple | None) -> None:
+    """Refuse an import that would undo a later activation or rollback (a retry after a lost
+    SSH session, an old command from the shell history). `done`: the imported release of
+    this bundle (schema, status), None if it has to be loaded first."""
+    if done is not None and done[1] == "active":
+        return
+    was_live = conn.execute(WAS_LIVE_SQL, {"manifest": manifest_sha256}).fetchone()
+    since = conn.execute(ACTIVATED_SINCE_SQL, {"schema": done[0]}).fetchone() if done else None
+    if was_live is None and since is None:
+        return
+    row = conn.execute(ACTIVE_SQL).fetchone()
+    active = row[0] if row else TEMPLATE_SCHEMA
+    if done is None:
+        raise ReleaseError(
+            f"this bundle was live before as {was_live[0]}, since dropped; import does not put "
+            f"it back live (active now: {active}). To serve it again: `bundle import` with "
+            "--no-activate, then `bundle activate` the new schema"
+        )
+    why = "was live before" if was_live else f"was imported before {since[0]} was activated"
+    raise ReleaseError(
+        f"{done[0]} is already imported ({done[1]}) and {why}; import does not put it live "
+        f"(active now: {active}). To serve it: `bundle activate {done[0]} --by NAME`"
+    )
+
+
 def import_bundle(
     conn: Connection,
     path: Path,
@@ -294,6 +337,8 @@ def import_bundle(
         try:
             _check_compatible(conn, bundle)
             done = conn.execute(DONE_SQL, {"manifest": bundle.manifest_sha256}).fetchone()
+            if activate:
+                _check_may_go_live(conn, bundle.manifest_sha256, done)
             conn.rollback()
             if done is not None:
                 schema, status = done
@@ -357,6 +402,8 @@ def _import(conn: Connection, bundle: Bundle, actor: str, report: dict[str, Any]
         _event(conn, schema, "imported", actor, **timings)
         conn.commit()
     except BaseException as exc:
+        if conn.closed:  # connection lost: the next import cleans up the `importing` row
+            raise
         conn.rollback()
         reason = getattr(exc, "reason", type(exc).__name__)
         conn.execute(DROP_SQL, {"schema": schema})  # nothing there after the rollback
@@ -423,17 +470,21 @@ def activate(conn: Connection, schema: str, actor: str) -> dict[str, Any]:
         _unlock(conn)
 
 
-def rollback(conn: Connection, actor: str) -> dict[str, Any]:
-    """Activate the release that was active before the current one."""
+def rollback(conn: Connection, actor: str, to: str) -> dict[str, Any]:
+    """Activate `to`, a release that was live before. The target is explicit, so a retry
+    is a no-op: "the previous release" would name the bad one after the first run."""
     check_actor(actor)
     conn.rollback()
     _lock(conn)
     try:
-        row = conn.execute(PREVIOUS_SQL).fetchone()
+        row = conn.execute(STATUS_OF_SQL, {"schema": to}).fetchone()
         conn.rollback()
-        if row is None:
-            raise ReleaseError("no previous release to roll back to")
-        return _activate(conn, row[0], actor)
+        if row is None or row[0] not in ("active", "inactive"):
+            raise ReleaseError(
+                f"cannot roll back to {to!r} ({row[0] if row else 'unknown'}): only to a release "
+                "that was live and is still kept (`bundle status`: inactive)"
+            )
+        return _activate(conn, to, actor)
     finally:
         _unlock(conn)
 

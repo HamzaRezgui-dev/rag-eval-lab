@@ -10,12 +10,14 @@ release log rows stay, as in production).
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import psycopg
 import pytest
 from pgvector.psycopg import register_vector
 
+from rag_eval_ml import cli
 from rag_eval_ml.bundle import release, sqlid, verify
 from rag_eval_ml.bundle.archive import BundleRefused, open_bundle, write_bundle
 from rag_eval_ml.bundle.export import ExportError, export_bundle, license_texts
@@ -387,13 +389,208 @@ def test_activate_rollback_and_prune(area):
     assert _release_row(first)[0] == "dropped" and first not in _schemas()
     assert _release_row(r2)[0] == "inactive" and r2 in _schemas()
     with _ops() as conn:
-        back = release.rollback(conn, "pytest")
+        back = release.rollback(conn, "pytest", r2)
     assert back == {"active": r2, "previous": r3, "changed": True}
     assert _role_paths()["ml_ro"] == f"{r2}, public"
     assert _events(r2)[-1] == "activated" and _events(r3)[-1] == "deactivated"
     with _ops() as conn:
         rows = release.status(conn)["releases"]
     assert {r["schema"]: r["status"] for r in rows}[r3] == "inactive"
+
+
+# --- retries never put a replaced release back live (ADR-051 amendment 2026-12-24) ------------
+
+
+@pytest.fixture
+def pair(area, request):
+    """Two fresh releases: `good` (replaced) and `bad` (active), with their bundles."""
+    name = request.node.name[:40]
+    good = _repack(area, f"{name}-good.tar", "corpus", lambda raw: raw)
+    bad = _repack(area, f"{name}-bad.tar", "corpus", lambda raw: raw)
+    return {
+        "good": _import(area, good)["schema"],
+        "bad": _import(area, bad)["schema"],
+        "good_bundle": good,
+        "bad_bundle": bad,
+    }
+
+
+def _assert_live(schema: str) -> None:
+    assert _role_paths() == {"api_ro": f"{schema}, public", "ml_ro": f"{schema}, public"}
+    assert _release_row(schema)[0] == "active"
+
+
+def _rollback(to: str) -> dict:
+    with _ops() as conn:
+        return release.rollback(conn, "pytest", to)
+
+
+def test_a_repeated_rollback_stays_on_the_target(pair):
+    assert _rollback(pair["good"])["changed"] is True
+    events = _events(pair["good"]), _events(pair["bad"])
+    for _ in range(2):
+        again = _rollback(pair["good"])
+        assert again == {"active": pair["good"], "previous": None, "changed": False}
+        _assert_live(pair["good"])
+    assert (_events(pair["good"]), _events(pair["bad"])) == events  # nothing was switched
+
+
+def test_rollback_only_goes_to_a_release_that_was_live(area, pair):
+    never_live = _import(
+        area, _repack(area, "never-live.tar", "corpus", lambda raw: raw), activate=False
+    )["schema"]
+    for target in (never_live, "rag_r999999", "rag", "public", "rag_r1; DROP SCHEMA rag"):
+        with pytest.raises(release.ReleaseError, match="cannot roll back"):
+            _rollback(target)
+    _assert_live(pair["bad"])
+
+
+def test_importing_a_rolled_back_release_again_does_not_activate_it(area, pair):
+    _rollback(pair["good"])
+    schemas = _schemas()
+    for _ in range(2):
+        with pytest.raises(release.ReleaseError) as exc:
+            _import(area, pair["bad_bundle"])
+        assert f"bundle activate {pair['bad']}" in str(exc.value)
+        assert f"active now: {pair['good']}" in str(exc.value)
+        _assert_live(pair["good"])
+    assert _schemas() == schemas
+    # Without an activation there is nothing to refuse, and the active one is a no-op.
+    rep = _import(area, pair["bad_bundle"], activate=False)
+    assert rep["skipped"] == "already imported (inactive)" and "activation" not in rep
+    assert _import(area, pair["good_bundle"])["activation"]["changed"] is False
+    _assert_live(pair["good"])
+    # The explicit way still works.
+    with _ops() as conn:
+        assert release.activate(conn, pair["bad"], "pytest")["changed"] is True
+    _assert_live(pair["bad"])
+
+
+def test_importing_an_older_release_again_does_not_activate_it(area, pair):
+    """Older by one (inactive, schema kept) and older by two (pruned: its schema is gone,
+    so an import would load it as a new release and used to put it live)."""
+    with pytest.raises(release.ReleaseError, match=f"bundle activate {pair['good']}"):
+        _import(area, pair["good_bundle"])
+    _assert_live(pair["bad"])
+    newest = _import(area, _repack(area, "newest.tar", "corpus", lambda raw: raw))["schema"]
+    assert _release_row(pair["good"])[0] == "dropped"
+    schemas = _schemas()
+    with pytest.raises(release.ReleaseError, match="--no-activate"):
+        _import(area, pair["good_bundle"])
+    assert _schemas() == schemas
+    _assert_live(newest)
+    # The path the message names: load without activating, then an explicit activate.
+    loaded = _import(area, pair["good_bundle"], activate=False)["schema"]
+    assert loaded not in schemas
+    with pytest.raises(release.ReleaseError, match=f"bundle activate {loaded}"):
+        _import(area, pair["good_bundle"])
+    _assert_live(newest)
+
+
+def _import_with_interrupted_activation(area, bundle, monkeypatch) -> str:
+    """The import commits `ready`, then the activation dies before its commit."""
+
+    def dies(*_):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(release, "_activate", dies)
+        with pytest.raises(KeyboardInterrupt):
+            _import(area, bundle)
+    with connect("ops") as conn:
+        schema, status = conn.execute(
+            "SELECT schema_name, status FROM public.release WHERE bundle_sha256 = %s",
+            (bundle["sha256"],),
+        ).fetchone()
+    assert status == "ready"
+    return schema
+
+
+def test_retrying_an_import_whose_activation_was_interrupted_activates_it(area, pair, monkeypatch):
+    bundle = _repack(area, "interrupted.tar", "corpus", lambda raw: raw)
+    schema = _import_with_interrupted_activation(area, bundle, monkeypatch)
+    _assert_live(pair["bad"])
+    rep = _import(area, bundle)
+    assert rep["schema"] == schema and rep["skipped"] == "already imported (ready)"
+    assert rep["activation"] == {"active": schema, "previous": pair["bad"], "changed": True}
+    _assert_live(schema)
+    assert _import(area, bundle)["activation"]["changed"] is False
+
+
+def test_an_interrupted_import_does_not_override_a_later_switch(area, pair, monkeypatch):
+    """Never live, but someone activated another release after it was imported: that later
+    decision wins, the stale retry is refused."""
+    bundle = _repack(area, "overtaken.tar", "corpus", lambda raw: raw)
+    schema = _import_with_interrupted_activation(area, bundle, monkeypatch)
+    _rollback(pair["good"])
+    with pytest.raises(release.ReleaseError, match=f"bundle activate {schema}"):
+        _import(area, bundle)
+    _assert_live(pair["good"])
+    assert _release_row(schema)[0] == "ready"
+
+
+# --- the command line: one JSON line and a documented exit code --------------------------------
+
+
+@pytest.fixture
+def run_cli(area, monkeypatch, capsys):
+    monkeypatch.setenv("PGUSER", "ops")
+    monkeypatch.setenv("PGPASSWORD", os.environ["OPS_PASSWORD"])
+    monkeypatch.setenv("RELEASES_DIR", str(area["releases"]))
+
+    def run(*argv: str) -> tuple[int, dict]:
+        capsys.readouterr()
+        rc = cli.main(["bundle", *argv])
+        out = capsys.readouterr()
+        if rc == 0:
+            return rc, json.loads(out.out)
+        assert out.out == "" and "Traceback" not in out.err
+        return rc, json.loads(out.err.strip().splitlines()[-1])
+
+    return run
+
+
+def test_cli_rollback_and_import_retries(pair, run_cli):
+    bad = pair["bad_bundle"]
+    rollback = ("rollback", "--to", pair["good"], "--by", "pytest")
+    assert run_cli(*rollback)[1]["changed"] is True
+    assert run_cli(*rollback) == (0, {"active": pair["good"], "changed": False, "previous": None})
+    rc, err = run_cli("import", bad["path"], bad["sha256"], "--by", "pytest")
+    assert (rc, err["error"]) == (3, "release")
+    _assert_live(pair["good"])
+
+
+def test_cli_reports_a_refused_export(area, run_cli):
+    rc, err = run_cli("export", "--subset", "ci", "--out", area["first"]["path"])
+    assert (rc, err["error"]) == (5, "export") and "never overwritten" in err["message"]
+
+
+def test_cli_rows_the_database_rejects_are_a_failed_verification(area, run_cli):
+    bad = _repack(area, "not-csv.tar", "corpus", lambda raw: b"not,a,corpus\n")
+    rc, err = run_cli("import", bad["path"], bad["sha256"], "--by", "pytest")
+    assert (rc, err["error"]) == (1, "verification")
+
+
+def test_cli_a_connection_lost_during_an_import_is_reported_and_can_be_retried(
+    area, pair, run_cli, monkeypatch
+):
+    bundle = _repack(area, "lost.tar", "corpus", lambda raw: raw)
+    argv = ("import", bundle["path"], bundle["sha256"], "--by", "pytest")
+
+    def terminate(conn, *_):
+        with connect("ops") as other:
+            other.execute("SELECT pg_terminate_backend(%s, 5000)", (conn.info.backend_pid,))
+        conn.execute("SELECT 1")
+
+    with monkeypatch.context() as m:
+        m.setattr(release, "_verify", terminate)
+        rc, err = run_cli(*argv)
+    assert (rc, err["error"]) == (4, "database")
+    assert "terminating connection" in err["message"]  # the cause, not the failed cleanup
+    _assert_live(pair["bad"])
+    rc, rep = run_cli(*argv)
+    assert rc == 0 and len(rep["abandoned_dropped"]) == 1
+    _assert_live(rep["schema"])
 
 
 def test_only_finished_release_schemas_can_be_activated(area):

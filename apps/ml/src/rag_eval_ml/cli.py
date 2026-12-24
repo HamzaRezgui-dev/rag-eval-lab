@@ -39,9 +39,11 @@ bundle fetch URL SHA256 [--dest DIR]   download a bundle whose sha256 is committ
                                        releases/*.sha256 (egress, no database)
 bundle import PATH|URL SHA256 --by NAME [--no-activate]
                                        verify, load into a new schema rag_rN, check, then
-                                       activate it (ops; ADR-022, threat model DB-4)
+                                       activate it (ops; ADR-022, threat model DB-4); never
+                                       puts a replaced release back live (exit 3)
 bundle activate SCHEMA --by NAME       point api_ro/ml_ro at rag_rN (or back at rag)
-bundle rollback --by NAME              activate the release that was active before
+bundle rollback --to rag_rN --by NAME  go back to a release that was live before (no-op if
+                                       it is active already)
 bundle status                          releases and the runtime roles' search_path
 db-sizes                               table and index sizes (pg_relation_size)
 compare-fts --k 10                     AND vs OR FTS on the ingested questions (read-only)
@@ -675,24 +677,48 @@ def _add_index_args(p: argparse.ArgumentParser) -> None:
 
 
 def _bundle_call(fn) -> int:
-    """Run a bundle command; refusals and failures print one JSON line and exit non-zero
-    (2 = bundle refused, 3 = release state does not allow it, 1 = verification failed)."""
+    """Run a bundle command; every failure ends in one JSON line on stderr and its own exit
+    code (docs/deploy.md): 1 = verification failed, including rows the database rejects;
+    2 = bundle refused; 3 = release state does not allow it; 4 = file, network or database
+    problem, nothing was judged; 5 = export refused; 70 = a bug (traceback above the line)."""
+    import http.client
+    import traceback
+
+    import psycopg
+
     from rag_eval_ml.bundle.archive import BundleRefused
+    from rag_eval_ml.bundle.export import ExportError
     from rag_eval_ml.bundle.release import ReleaseError
     from rag_eval_ml.bundle.verify import VerificationError
+
+    def fail(code: int, error: str, exc: Exception, key: str = "error") -> int:
+        message = str(exc) or type(exc).__name__
+        print(json.dumps({key: error, "message": message}), file=sys.stderr)
+        return code
 
     try:
         _print(fn())
         return 0
     except BundleRefused as exc:
-        print(json.dumps({"refused": exc.reason, "message": str(exc)}), file=sys.stderr)
-        return 2
+        return fail(2, exc.reason, exc, key="refused")
     except ReleaseError as exc:
-        print(json.dumps({"error": "release", "message": str(exc)}), file=sys.stderr)
-        return 3
+        return fail(3, "release", exc)
     except VerificationError as exc:
-        print(json.dumps({"error": "verification", "message": str(exc)}), file=sys.stderr)
-        return 1
+        return fail(1, "verification", exc)
+    except ExportError as exc:
+        return fail(5, "export", exc)
+    except psycopg.errors.InvalidParameterValue as exc:
+        # Raised by our release functions (a DataError, but not about loaded rows).
+        return fail(4, "database", exc)
+    except (psycopg.IntegrityError, psycopg.DataError) as exc:
+        return fail(1, "verification", exc)
+    except psycopg.Error as exc:
+        return fail(4, "database", exc)
+    except (OSError, http.client.HTTPException) as exc:
+        return fail(4, "io", exc)
+    except Exception as exc:  # noqa: BLE001 (exit 1 must only mean "verification failed")
+        traceback.print_exc()
+        return fail(70, "internal", exc)
 
 
 def cmd_bundle_export(args: argparse.Namespace) -> int:
@@ -753,7 +779,7 @@ def cmd_bundle_rollback(args: argparse.Namespace) -> int:
 
     def run():
         with _connect(autocommit=False) as conn:
-            return rollback(conn, args.by)
+            return rollback(conn, args.by, args.to)
 
     return _bundle_call(run)
 
@@ -801,7 +827,10 @@ def _add_bundle_parser(sub) -> None:
     act.add_argument("schema", help="rag_rN, or rag (the template: dev/CI data, empty in prod)")
     act.add_argument("--by", required=True)
     act.set_defaults(func=cmd_bundle_activate)
-    rb = bsub.add_parser("rollback", help="activate the previously active release")
+    rb = bsub.add_parser("rollback", help="go back to a release that was live before")
+    rb.add_argument(
+        "--to", required=True, metavar="rag_rN", help="target (`bundle status`); no-op if active"
+    )
     rb.add_argument("--by", required=True)
     rb.set_defaults(func=cmd_bundle_rollback)
     bsub.add_parser("status", help="releases and search_path").set_defaults(func=cmd_bundle_status)
