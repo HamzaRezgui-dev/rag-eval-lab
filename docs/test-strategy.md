@@ -275,3 +275,14 @@ the Coolify one-shot invocation (assumption A3).
   the waiver each fail; the previous llm image (with pebble) still fails.
 - `vps-check.sh`, by hand on a real engine with Coolify's rewrite simulated: see
   `docs/deploy.md`, "What is verified". It is not automated: CI has no Coolify.
+
+## M5 measurement tools (sre, 2026-12-24; ADR-054)
+
+- `scripts/measure-prod.test.mjs` (12 tests, a fake web origin): the plan stays under every
+  production limit, stops at the daily caps, leaves out the warm-up and stored answers, keeps
+  question and answer text out of the report.
+- `scripts/vps-tools.test.mjs` (10 tests, a stub `docker`): the bench never runs beside llm or
+  with too little memory, and llm is started again after a refusal, an out-of-memory kill and a
+  SIGHUP; memory rules, log parsing, rate bounds. Both files run in CI, as does shellcheck.
+- `loadtest/search-smoke.js` (k6) is run by hand, not in CI: it needs a running stack.
+- By hand on a real engine: `docs/runbook.md` section 5.

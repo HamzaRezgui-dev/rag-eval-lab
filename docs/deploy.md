@@ -440,8 +440,8 @@ Afterwards: `docker volume rm` is not needed; the bundle file can stay in the `b
 volume (about the bundle's size) or be deleted with
 `docker compose -p "$P" --profile tools run --rm --entrypoint rm bundle-fetch /bundles/$SHA.tar`.
 
-After the import, re-run the smoke test, and measure on the VPS what M5 asks for (sre): TTFT
-and tok/s, RAM per container (ADR-028 switch rule). The relevance gate and the stored
+After the import, re-run the smoke test, then follow `docs/runbook.md`: TTFT and tok/s, memory
+per container (ADR-028 switch rule), the llama-bench sweep, the uptime monitor. The relevance gate and the stored
 answers were measured on `dev2000`, the corpus served; they are re-measured with the second
 release.
 

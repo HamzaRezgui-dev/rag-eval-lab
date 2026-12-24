@@ -184,7 +184,7 @@ numpy already listed above: no new dependency.
 | GitHub Actions (free tier, public repo; hosting exception) | service | n/a | https://github.com/features/actions |
 | GitHub Container Registry (public images; hosting exception, deploy-time only, ADR-023) | service | n/a | https://ghcr.io |
 | GitHub Releases (release bundles of CC BY-SA data; hosting exception, deploy-time only, ADR-022) | service | n/a | https://docs.github.com/repositories/releasing-projects-on-github |
-| llama-bench (part of llama.cpp, `full` image variant; VPS measurement only) | MIT | same build as llama-server | https://github.com/ggml-org/llama.cpp |
+| llama-bench (part of llama.cpp, run as `llama bench`; VPS measurement only, ADR-054) | MIT | b13119, the upstream `server` image our llm image copies from, same digest | https://github.com/ggml-org/llama.cpp |
 | actions/checkout, setup-node, setup-python, upload-artifact, cache | MIT | v7.0.1, v7.2.0, v7.1.0, v7.0.2, v6.1.0, pinned by commit SHA in `ci.yml` | https://github.com/actions |
 | docker/build-push-action, setup-buildx-action | Apache-2.0 | not used in M1 (`docker compose build`) | https://github.com/docker |
 | Trivy | Apache-2.0 | 0.77.0, image `aquasec/trivy@sha256:6c905f47...4a36` | https://github.com/aquasecurity/trivy |
@@ -194,7 +194,9 @@ numpy already listed above: no new dependency.
 | pip-licenses | MIT | 6.0.1 | https://github.com/raimon49/pip-licenses |
 | license-checker | BSD-3-Clause | not used: npm licenses are covered by `trivy fs` (license scanner) over installed node_modules | https://github.com/davglass/license-checker |
 | Dependabot (GitHub, free) | service | `.github/dependabot.yml` | https://docs.github.com/code-security/dependabot |
-| k6 | AGPL-3.0 | to pin (M5) | https://github.com/grafana/k6 |
+| k6 (load test, run by hand) | AGPL-3.0 | 2.4.0, image `grafana/k6:2.4.0@sha256:d41bb79c...a276` | https://github.com/grafana/k6 |
+| ShellCheck (from the actionlint image) | GPL-3.0 | 0.11.0 | https://github.com/koalaman/shellcheck |
+| Uptime Kuma (suggested monitor, on Hamza's machine) | MIT | not installed; pin when used | https://github.com/louislam/uptime-kuma |
 
 ## Flags and uncertainties
 
@@ -208,7 +210,8 @@ numpy already listed above: no new dependency.
 - FastAPI 0.165 depends on `opentelemetry-api`: the API package only, no SDK and no
   exporter are installed, so it is a no-op and sends nothing.
 - Next.js telemetry is disabled (`NEXT_TELEMETRY_DISABLED=1`) in the image build and CI.
-- k6 is AGPL-3.0: used as a standalone tool only, no obligation for project code.
+- k6 (AGPL-3.0) and ShellCheck (GPL-3.0): unmodified tool images, not linked or shipped, so no
+  obligation for project code. k6's usage report is switched off.
 - numpy declares a compound license for bundled components (`BSD-3-Clause AND 0BSD AND
   MIT AND Zlib AND CC0-1.0`); CC0-1.0 is a public-domain dedication (FSF-free, not an
   OSI license). protobuf reports "3-Clause BSD License", tqdm "MPL-2.0 AND MIT",
