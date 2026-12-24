@@ -1343,3 +1343,37 @@ and settings (threads, context size, k).
 - Fix: `useLayoutEffect`. A test that checks focus at the moment the alert appears failed 5 of
   5 on the old code; the repeated case then passed 1,200 of 1,200.
 - Lesson: repeat a failing test on the old versions before blaming the upgrade.
+
+### 2026-12-24: retrying a rollback put the bad release back live (S2, N3)
+- Milestone: M5 review (data-engineer; ADR-051 amendment).
+- What happened: `bundle rollback` run twice returned to the release it had just left, and
+  `bundle import` of a rolled-back release activated it again. If SSH drops after a rollback,
+  the natural retry puts the bad release live. The import was called idempotent because it
+  loaded nothing twice; nobody had asked what a second run did to the live release.
+- Root cause: both commands were relative to the current state ("the previous one", "activate
+  whatever this bundle is") instead of naming the state wanted.
+- Found while fixing: a release older than the previous one is pruned, so importing its
+  bundle again loaded it as a new release and activated it. Checking for `inactive` alone
+  would have missed that; the check looks at the bundle's whole history.
+- Also fixed: a missing file, a lost connection or a refused export ended in a traceback with
+  exit 1, documented as "a verification failed". They now have their own codes. When the
+  connection was lost, the failed cleanup also hid the cause ("the connection is lost" instead
+  of "terminating connection due to administrator command").
+- Evidence: integration tests for a repeated rollback, repeated imports of a rolled-back, an
+  older and a pruned release, an interrupted activation, and a backend killed in mid-import.
+- Lesson: test a command that changes production by running it twice, and compare the live
+  state, not only the row counts.
+
+### 2026-12-24: what the measurement tools got wrong before they measured anything
+- Milestone: M5 (sre; ADR-054). Found on a throwaway stack with the fake llm; no VPS number yet.
+- Stopping `docker exec` does not stop the process inside the container. A search load ended
+  that way would have gone on in ml. The loop now ends when its input closes; checked with TERM
+  and with `kill -9`.
+- `vps-watch.sh` passed on a stack without llm: the rule about llm's memory was skipped without
+  a word. A container that is not running now fails the check.
+- A direct local client has no `X-Forwarded-For`, so it shares the bucket of unknown clients (10
+  requests a minute). The k6 test at 20 a minute would have failed locally for a reason that
+  does not exist in production. Both tools send one fixed address, on localhost only.
+- The plan asked for `-tb 3` against `-tb 4` in llama-bench, which has no such option. Prompt
+  processing at 4 threads and generation at 3 say the same.
+- Lesson: a check that can be skipped must say so, or it counts as passed.
