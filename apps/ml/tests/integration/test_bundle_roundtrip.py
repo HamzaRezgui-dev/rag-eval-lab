@@ -41,6 +41,12 @@ DENSE = RetrievalConfig(
 FTS = RetrievalConfig(name="fts", retriever="fts", search_mode="fts")
 
 
+@pytest.fixture(autouse=True)
+def no_prune_grace(monkeypatch):
+    """Switches here are milliseconds apart; the grace period has its own test."""
+    monkeypatch.setattr(release, "PRUNE_GRACE", "0 seconds")
+
+
 def _ops() -> psycopg.Connection:
     conn = connect("ops", autocommit=False)
     register_vector(conn)
@@ -398,6 +404,27 @@ def test_activate_rollback_and_prune(area):
     assert {r["schema"]: r["status"] for r in rows}[r3] == "inactive"
 
 
+def test_a_release_live_moments_ago_is_not_pruned(area, monkeypatch):
+    """Two switches in a row: a pooled connection opened under the first release still reads
+    it. A later activation, after the grace period, drops it."""
+    r1, r2, r3 = (
+        _import(area, _repack(area, f"grace-{i}.tar", "corpus", lambda raw: raw), activate=False)[
+            "schema"
+        ]
+        for i in range(3)
+    )
+    with _ops() as conn:
+        release.activate(conn, r1, "pytest")
+        with connect("ml_ro") as pooled:
+            monkeypatch.setattr(release, "PRUNE_GRACE", "2 minutes")
+            release.activate(conn, r2, "pytest")
+            assert release.activate(conn, r3, "pytest")["pruned"] == []
+            assert pooled.execute("SELECT count(*) FROM chunk").fetchone()[0] > 0
+        monkeypatch.setattr(release, "PRUNE_GRACE", "0 seconds")
+        assert r1 in release.activate(conn, r3, "pytest")["pruned"]
+    assert r1 not in _schemas() and {r2, r3} <= _schemas()
+
+
 # --- retries never put a replaced release back live (ADR-051 amendment 2026-12-24) ------------
 
 
@@ -527,6 +554,31 @@ def test_an_interrupted_import_does_not_override_a_later_switch(area, pair, monk
         _import(area, bundle)
     _assert_live(pair["good"])
     assert _release_row(schema)[0] == "ready"
+
+
+def test_a_failed_import_retried_after_a_later_switch_is_refused(area, pair, monkeypatch):
+    """Never finished loading, then another release went live: the old command, run again,
+    must not load it and replace that release."""
+    bundle = _repack(area, "failed-then-overtaken.tar", "corpus", lambda raw: raw)
+
+    def fails(*_):
+        raise verify.VerificationError("forced")
+
+    with monkeypatch.context() as m:
+        m.setattr(release, "_verify", fails)
+        with pytest.raises(verify.VerificationError):
+            _import(area, bundle)
+    _rollback(pair["good"])
+    schemas = _schemas()
+    with pytest.raises(release.ReleaseError, match=r"never finished loading.*--no-activate"):
+        _import(area, bundle)
+    assert _schemas() == schemas
+    _assert_live(pair["good"])
+    # The path the message names.
+    loaded = _import(area, bundle, activate=False)["schema"]
+    with _ops() as conn:
+        assert release.activate(conn, loaded, "pytest")["changed"] is True
+    _assert_live(loaded)
 
 
 # --- the command line: one JSON line and a documented exit code --------------------------------

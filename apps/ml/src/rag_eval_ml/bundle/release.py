@@ -20,10 +20,13 @@ Import (threat model DB-4, ADR-022, system-design 6.5):
 4. Activation (unless --no-activate): one transaction calls
    public.release_set_search_path (ALTER ROLE api_ro/ml_ro SET search_path) and moves
    the statuses; new connections use the release, pools roll over within their 60 s
-   max lifetime. Then releases older than the previous one are dropped.
+   max lifetime. Then releases older than the previous one are dropped, except those
+   deactivated less than PRUNE_GRACE ago (pooled connections may still read them); a
+   later activation drops them.
    A retried import never replaces a later decision (ADR-051 amendment 2026-12-24): a
    bundle goes live through `import` at most once, and only if nothing else was activated
-   after it was imported. Otherwise ReleaseError names the explicit `bundle activate`. An
+   after it was imported (or, if it never finished loading, after its first attempt
+   started). Otherwise ReleaseError names the explicit `bundle activate`. An
    import whose activation failed or was interrupted is still `ready`: retrying it
    activates it.
 Rollback = activate a named release that was live before; a no-op if it is active already.
@@ -56,6 +59,7 @@ log = logging.getLogger("rag_eval_ml.bundle")
 ACTOR_RE = re.compile(r"^[A-Za-z0-9._@-]{1,64}$")
 ACTIVATABLE_RE = re.compile(r"^(rag|rag_r[1-9][0-9]{0,8})$")
 LOCK_KEY = "rag-eval-lab:release-bundle"
+PRUNE_GRACE = "2 minutes"  # api and ml pools keep a connection for up to 60 s
 MAINTENANCE_WORK_MEM = "192MB"  # system-design 6.5; the db container has 768 MB
 
 LOCK_SQL = "SELECT pg_try_advisory_lock(hashtext(%(key)s::text))"
@@ -126,9 +130,23 @@ WHERE event = 'activated' AND id > (
   WHERE schema_name = %(schema)s::text AND event = 'imported')
 ORDER BY id DESC LIMIT 1
 """
+# For a bundle with no imported release: anything activated since its first attempt?
+ACTIVATED_SINCE_START_SQL = """
+SELECT schema_name FROM public.release_event
+WHERE event = 'activated' AND id > (
+  SELECT min(e.id) FROM public.release_event e
+  JOIN public.release r USING (schema_name)
+  WHERE r.manifest_sha256 = %(manifest)s::text AND e.event = 'import_started')
+ORDER BY id DESC LIMIT 1
+"""
+# The grace period is outside the subquery: the rollback target is chosen first, then the
+# older ones are filtered.
 PRUNE_CANDIDATES_SQL = """
-SELECT schema_name FROM public.release
-WHERE status = 'inactive' ORDER BY deactivated_at DESC NULLS LAST, id DESC OFFSET 1
+SELECT schema_name FROM (
+  SELECT schema_name, deactivated_at FROM public.release
+  WHERE status = 'inactive' ORDER BY deactivated_at DESC NULLS LAST, id DESC OFFSET 1
+) AS older
+WHERE deactivated_at IS NULL OR deactivated_at <= now() - %(grace)s::interval
 """
 DROPPED_SQL = """
 UPDATE public.release SET status = 'dropped' WHERE schema_name = %(schema)s::text
@@ -293,16 +311,23 @@ def _check_may_go_live(conn: Connection, manifest_sha256: str, done: tuple | Non
     if done is not None and done[1] == "active":
         return
     was_live = conn.execute(WAS_LIVE_SQL, {"manifest": manifest_sha256}).fetchone()
-    since = conn.execute(ACTIVATED_SINCE_SQL, {"schema": done[0]}).fetchone() if done else None
+    if done is not None:
+        since = conn.execute(ACTIVATED_SINCE_SQL, {"schema": done[0]}).fetchone()
+    else:
+        since = conn.execute(ACTIVATED_SINCE_START_SQL, {"manifest": manifest_sha256}).fetchone()
     if was_live is None and since is None:
         return
     row = conn.execute(ACTIVE_SQL).fetchone()
     active = row[0] if row else TEMPLATE_SCHEMA
     if done is None:
+        why = (
+            f"was live before as {was_live[0]}, since dropped"
+            if was_live
+            else f"was first tried before {since[0]} was activated and never finished loading"
+        )
         raise ReleaseError(
-            f"this bundle was live before as {was_live[0]}, since dropped; import does not put "
-            f"it back live (active now: {active}). To serve it again: `bundle import` with "
-            "--no-activate, then `bundle activate` the new schema"
+            f"this bundle {why}; import does not put it live (active now: {active}). To serve "
+            "it: `bundle import` with --no-activate, then `bundle activate` the new schema"
         )
     why = "was live before" if was_live else f"was imported before {since[0]} was activated"
     raise ReleaseError(
@@ -447,9 +472,10 @@ def _activate(conn: Connection, schema: str, actor: str) -> dict[str, Any]:
 
 
 def _prune(conn: Connection, actor: str) -> list[str]:
-    """Keep the active release and the one before it; drop older inactive ones."""
+    """Keep the active release and the one before it; drop older inactive ones, unless they
+    were live within PRUNE_GRACE."""
     dropped = []
-    for (schema,) in conn.execute(PRUNE_CANDIDATES_SQL).fetchall():
+    for (schema,) in conn.execute(PRUNE_CANDIDATES_SQL, {"grace": PRUNE_GRACE}).fetchall():
         conn.execute(DROP_SQL, {"schema": schema})
         conn.execute(DROPPED_SQL, {"schema": schema})
         _event(conn, schema, "dropped", actor, reason="older than the previous release")
