@@ -18,7 +18,15 @@ echo "$*" >>"$STUB/calls"
 case "$1" in
   ps) for a in "$@"; do case "$a" in *service=*) s="\${a##*=}"; [ -e "$STUB/no-$s" ] || echo "id-$s" ;; esac; done ;;
   image) exit 0 ;;
-  stop) echo exited >"$STUB/llm" ;;
+  stop)
+    # slow-stop: the daemon stops llm in its own time, whatever happens to this client.
+    if [ -e "$STUB/slow-stop" ] && grep -q running "$STUB/llm"; then
+      if [ ! -e "$STUB/stopping" ]; then
+        touch "$STUB/stopping"
+        setsid bash -c 'sleep 2; echo exited >"$STUB/llm"; rm "$STUB/stopping"' &
+      fi
+      while [ -e "$STUB/stopping" ]; do sleep 0.1; done
+    else echo exited >"$STUB/llm"; fi ;;
   start) echo running >"$STUB/llm" ;;
   inspect)
     id="\${!#}"
@@ -32,13 +40,14 @@ case "$1" in
   run)
     [ ! -e "$STUB/slow" ] || exec sleep 30
     [ ! -e "$STUB/oom" ] || exit 137
+    [ ! -e "$STUB/load-ends" ] || case "$*" in *"--cpuset-cpus 1-3"*) sleep 4 ;; esac
     echo '{"n_threads": 3, "n_prompt": 366, "n_gen": 0, "avg_ts": 41.256, "stddev_ts": 0.504, "samples_ts": [ 1, 2 ]}'
     echo '{"n_threads": 3, "n_prompt": 0, "n_gen": 32, "avg_ts": 8.111, "stddev_ts": 0.02, "samples_ts": [ 1, 2 ]}' ;;
   exec)
     case "$*" in
       *VmHWM*) cat "$STUB/hwm" ;;
       *memory.stat*) echo "104857600 209715200 0" ;;
-      *python*) cat >/dev/null; echo "load: stub done" ;;
+      *python*) [ ! -e "$STUB/load-ends" ] || exec sleep 5; cat >/dev/null; echo "load: stub done" ;;
       *psql*) cat >"$STUB/sql" ;;
     esac ;;
 esac
@@ -150,6 +159,34 @@ test('bench: a dropped connection (SIGHUP) still starts llm again', async () => 
   p.kill('SIGHUP');
   assert.equal(await exit, 130);
   assert.equal(s.llm(), 'running');
+  s.done();
+});
+
+test('bench: Ctrl-C while llm is being stopped still ends with llm running', async () => {
+  const s = setup({ flags: ['slow-stop'] });
+  const p = spawn('bash', [join(HERE, 'vps-bench.sh'), 'p', '--pause-llm', '--out', join(s.dir, 'out')], {
+    env: s.env,
+    stdio: 'ignore',
+    detached: true, // its own process group: a terminal signals the docker client too
+  });
+  const exit = new Promise((r) => p.on('exit', r));
+  while (!existsSync(join(s.dir, 'stopping'))) await new Promise((r) => setTimeout(r, 20));
+  process.kill(-p.pid, 'SIGINT');
+  assert.equal(await exit, 130);
+  while (existsSync(join(s.dir, 'stopping'))) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(s.llm(), 'running');
+  assert.ok(!started(s, 'run'));
+  s.done();
+});
+
+test('bench: a load that ends before the bench marks the case', () => {
+  const s = setup({ flags: ['load-ends'] });
+  const r = s.run('vps-bench.sh', 'p', '--pause-llm', '--out', join(s.dir, 'out'));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /WARNING: the search load ended/);
+  const summary = readFileSync(join(s.dir, 'out', 'summary.md'), 'utf8');
+  assert.match(summary, /\| pinned \| load ended early \|/);
+  assert.match(summary, /\| unpinned \| load \|/);
   s.done();
 });
 

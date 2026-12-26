@@ -3,6 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   GAPS,
   MAX_ASKS,
@@ -55,6 +60,7 @@ function fakeWeb({ ask = () => ({ done: 'answered' }), search = () => 200, llm =
     if (url.pathname === '/api/search') {
       const b = JSON.parse(body);
       const status = search(seen.searches.push(b) - 1, b);
+      if (status === 'reset') return req.socket.destroy();
       return status === 200
         ? json(200, { config: b.config, results: [{}], timingsMs: { total: 12 } })
         : json(status, { code: 'busy' }, { 'retry-after': '1' });
@@ -193,10 +199,10 @@ test('refuses to start when llm is down, sends nothing on a dry run', async () =
 });
 
 test('the TTFT rule gives a verdict only for a remote stack', () => {
-  const at = (ms) => summarize([], [{ k: 3, outcome: 'answered', timings: timings(ms) }]);
+  const at = (ms) => Array(8).fill({ k: 3, outcome: 'answered', timings: timings(ms) });
   assert.equal(ttftRule('https://example.org', at(15_000)).verdict, 'pass');
   assert.equal(ttftRule('https://example.org', at(15_001)).verdict, 'FAIL');
-  assert.equal(ttftRule('https://example.org', summarize([], [])).verdict, 'not measured');
+  assert.equal(ttftRule('https://example.org', []).verdict, 'not measured');
 });
 
 test('merge pools samples and refuses different runs', () => {
@@ -213,4 +219,73 @@ test('merge pools samples and refuses different runs', () => {
   assert.equal(m.summary.ask.k3.ttftMs.n, 2);
   assert.throws(() => mergeReports([report('idle', 1), report('load', 1)]), /cannot pool/);
   assert.throws(() => mergeReports([report('idle', 1), report('idle', 1)]), /given twice/);
+});
+
+test('the TTFT verdict counts timeouts, needs enough samples and uses the true median', () => {
+  const rule = (asks) => ttftRule('https://example.org', asks);
+  const ok = (ms) => ({ k: 3, outcome: 'answered', timings: timings(ms) });
+  const late = { k: 3, outcome: 'timeout' };
+  const r = rule([ok(12_000), ok(13_000), ok(13_500), late, late, late, late, late]);
+  assert.equal(r.verdict, 'FAIL');
+  assert.equal(r.p50, null);
+  assert.match(r.rule, /8 asks, 5 timed out/);
+  // Cut off while writing the answer: its first token was in time.
+  assert.equal(rule(Array(8).fill({ ...late, clientFirstTokenMs: 9000 })).verdict, 'pass');
+  assert.match(rule([ok(1000)]).verdict, /not enough samples \(1 of 8\)/);
+  const even = [10, 11, 12, 14, 17, 18, 19, 20].map((s) => ok(s * 1000));
+  assert.equal(rule(even).p50, 15_500);
+  assert.equal(rule(even).verdict, 'FAIL');
+});
+
+test('a search without a response is a failed search, three in a row stop the run', async () => {
+  await withFake({ search: (i) => (i === 4 ? 'reset' : 200) }, async (base) => {
+    const r = await runMeasure(parseArgs([base, '--no-ask', '--search-n', '3']), quiet, FAST);
+    assert.equal(r.searches.length, 9);
+    assert.equal(r.searches[4].code, 'network_error');
+    assert.equal(r.summary.search[r.searches[4].config].failed, 1);
+    assert.equal(r.stopped, null);
+  });
+  await withFake({ search: () => 'reset' }, async (base, seen) => {
+    const r = await runMeasure(parseArgs([base, '--search-n', '3']), quiet, FAST);
+    assert.match(r.stopped, /3 searches in a row/);
+    assert.equal(seen.asks.length, 0, 'no generation spent on a site that does not answer');
+  });
+});
+
+test('an interrupted run keeps its records in the report file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'measure-'));
+  const out = join(dir, 'r.json');
+  await withFake({}, async (base) => {
+    const script = fileURLToPath(new URL('./measure-prod.mjs', import.meta.url));
+    const p = spawn(process.execPath, [script, base, '--no-ask', '--out', out], { stdio: 'ignore' });
+    const exit = new Promise((r) => p.on('exit', r));
+    const saved = () => {
+      try {
+        return JSON.parse(readFileSync(out, 'utf8'));
+      } catch {
+        return null;
+      }
+    };
+    while (!saved()?.searches.length) await new Promise((r) => setTimeout(r, 50));
+    p.kill('SIGINT');
+    await exit;
+    assert.equal(saved().stopped, 'interrupted');
+    assert.equal(saved().searches[0].status, 200);
+  });
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('--merge takes files up to the next option, and refuses different prompts', () => {
+  const o = parseArgs(['--merge', 'a.json', 'b.json', '--out', 'c.json']);
+  assert.deepEqual([o.merge, o.out], [['a.json', 'b.json'], 'c.json']);
+  const report = (n) => ({
+    tool: 'measure-prod/1',
+    base: 'https://example.org',
+    started: `run ${n}`,
+    label: null,
+    settings: { config: 'dense', subset: 'dev2000' },
+    searches: [],
+    asks: [{ k: 3, outcome: 'answered', timings: timings(1), promptVersion: `v${n}` }],
+  });
+  assert.throws(() => mergeReports([report(1), report(2)]), /different prompts/);
 });

@@ -25,7 +25,7 @@
 //
 // The timings are the server's own (done.timings: llama-server's rates, the api's TTFT from
 // sending the request to the first token), so your home connection does not change them.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { takeFrames } from './smoke.mjs';
 
@@ -36,6 +36,7 @@ export const SEARCH_CONFIGS = ['fts', 'dense', 'hybrid'];
 export const GAPS = { askMs: 16_000, searchMs: 2_500 };
 /** Below this many samples a p95 would just be the maximum, so it is not printed. */
 export const MIN_FOR_P95 = 20;
+const MIN_FOR_VERDICT = 8; // the default --n
 /** ADR-028: change the generator if VPS TTFT p50 at k_gen 3 is above this. */
 export const TTFT_RULE_MS = 15_000;
 
@@ -82,7 +83,8 @@ export function parseArgs(argv) {
   while (args.length) {
     const a = args.shift();
     if (a === '--merge') {
-      opts.merge = args.splice(0);
+      opts.merge = [];
+      while (args.length && !args[0].startsWith('--')) opts.merge.push(args.shift());
       if (opts.merge.length < 2) throw new Error('--merge needs at least two report files');
     } else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--no-ask') opts.ask = false;
@@ -139,11 +141,19 @@ export function percentile(xs, p) {
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1))];
 }
 
+/** Interpolated, like percentile_cont in vps-slo.sh. Infinity (no first token) is allowed. */
+export function median(xs) {
+  const s = xs.filter((x) => typeof x === 'number' && !Number.isNaN(x)).sort((a, b) => a - b);
+  if (s.length === 0) return null;
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
 export function stats(xs) {
   const n = xs.filter((x) => typeof x === 'number' && Number.isFinite(x)).length;
   return {
     n,
-    p50: percentile(xs, 50),
+    p50: median(xs),
     p95: n >= MIN_FOR_P95 ? percentile(xs, 95) : null,
     min: percentile(xs, 0),
     max: percentile(xs, 100),
@@ -182,13 +192,30 @@ export function summarize(searches, asks) {
 
 const isLocal = (base) => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname);
 
-/** The TTFT part of ADR-028. It is defined for the VPS, so a local run gets no verdict. */
-export function ttftRule(base, summary) {
-  const p50 = summary.ask.k3?.ttftMs.p50 ?? null;
-  const rule = `ADR-028: VPS TTFT p50 at k_gen 3 <= ${TTFT_RULE_MS / 1000} s`;
+const TIMEOUTS = ['timeout', 'client_timeout'];
+
+/**
+ * The TTFT part of ADR-028. It is defined for the VPS, so a local run gets no verdict.
+ * An ask that timed out counts too, or the slowest asks would drop out of the median: with
+ * the first token as this client saw it, or as infinitely slow if none came.
+ */
+export function ttftRule(base, asks) {
+  const k3 = asks.filter((a) => a.k === 3);
+  const timedOut = k3.filter((a) => TIMEOUTS.includes(a.outcome));
+  const values = [
+    ...k3.filter((a) => a.outcome === 'answered').map((a) => a.timings?.ttftMs),
+    ...timedOut.map((a) => a.clientFirstTokenMs ?? Infinity),
+  ].filter((x) => typeof x === 'number');
+  const m = median(values);
+  const p50 = Number.isFinite(m) ? m : null; // JSON has no Infinity
+  const rule =
+    `ADR-028: VPS TTFT p50 at k_gen 3 <= ${TTFT_RULE_MS / 1000} s ` +
+    `(${values.length} asks, ${timedOut.length} timed out)`;
   if (isLocal(base)) return { rule, p50, verdict: 'not applicable (local stack, not the VPS)' };
-  if (p50 === null) return { rule, p50, verdict: 'not measured' };
-  return { rule, p50, verdict: p50 <= TTFT_RULE_MS ? 'pass' : 'FAIL' };
+  if (m === null) return { rule, p50, verdict: 'not measured' };
+  if (values.length < MIN_FOR_VERDICT)
+    return { rule, p50, verdict: `not enough samples (${values.length} of ${MIN_FOR_VERDICT})` };
+  return { rule, p50, verdict: m <= TTFT_RULE_MS ? 'pass' : 'FAIL' };
 }
 
 const cell = (v) => (v === null || v === undefined ? '-' : String(Math.round(v * 10) / 10));
@@ -269,23 +296,31 @@ async function questions(opts, count) {
   return out.slice(0, count);
 }
 
+const failureCode = (err) => (err?.name === 'TimeoutError' ? 'client_timeout' : 'network_error');
+
 async function oneSearch(opts, q, config) {
   const t0 = performance.now();
-  const res = await post(
-    `${opts.base}/api/search`,
-    { question: q.text, questionId: q.id, config, k: 10 },
-    'application/json',
-    15_000,
-  );
-  const rec = { config, questionId: q.id, status: res.status };
-  if (res.status === 200) {
-    const body = await res.json();
+  const rec = { config, questionId: q.id, status: null };
+  try {
+    const res = await post(
+      `${opts.base}/api/search`,
+      { question: q.text, questionId: q.id, config, k: 10 },
+      'application/json',
+      15_000,
+    );
+    if (res.status === 200) {
+      const body = await res.json();
+      rec.clientMs = Math.round(performance.now() - t0);
+      rec.serverMs = body.timingsMs?.total ?? null;
+      rec.stagesMs = body.timingsMs ?? null;
+    } else {
+      rec.code = await bodyCode(res);
+      rec.retryAfterS = Number(res.headers.get('retry-after')) || null;
+    }
+    rec.status = res.status; // last: a body that never arrived is a failed search
+  } catch (err) {
+    rec.code = failureCode(err);
     rec.clientMs = Math.round(performance.now() - t0);
-    rec.serverMs = body.timingsMs?.total ?? null;
-    rec.stagesMs = body.timingsMs ?? null;
-  } else {
-    rec.code = await bodyCode(res);
-    rec.retryAfterS = Number(res.headers.get('retry-after')) || null;
   }
   return rec;
 }
@@ -324,14 +359,17 @@ async function oneAsk(opts, q, k) {
     }
     rec.outcome ??= 'stream_ended_early';
   } catch (err) {
-    rec.outcome = err?.name === 'TimeoutError' ? 'client_timeout' : 'network_error';
+    rec.outcome = failureCode(err);
   }
   rec.clientTotalMs = Math.round(performance.now() - t0);
   return rec;
 }
 
-/** Runs the plan; `gaps` and `log` are parameters for the tests only. */
-export async function runMeasure(opts, log = console.log, gaps = GAPS) {
+/**
+ * Runs the plan. `save` gets the report so far before the first request and after every
+ * record, so an interrupted run keeps the day's generations. `gaps` and `log` are for tests.
+ */
+export async function runMeasure(opts, log = console.log, gaps = GAPS, save = () => {}) {
   const nQuestions = Math.max(opts.ask ? opts.n + 1 : 0, opts.search ? opts.searchN : 0);
   const schedule = opts.ask ? askSchedule(opts.ks, opts.n) : [];
   log(
@@ -360,6 +398,30 @@ export async function runMeasure(opts, log = console.log, gaps = GAPS) {
   const searches = [];
   const asks = [];
   let stopped = null;
+  const report = (finished) => {
+    const summary = summarize(searches, asks);
+    return {
+      tool: 'measure-prod/1',
+      started,
+      finished,
+      label: opts.label,
+      base: opts.base,
+      settings: {
+        ks: opts.ks,
+        n: opts.n,
+        searchN: opts.searchN,
+        config: opts.config,
+        subset: opts.subset,
+        offset: opts.offset,
+      },
+      stopped: finished ? stopped : 'interrupted',
+      summary,
+      ttftRule: ttftRule(opts.base, asks),
+      searches,
+      asks,
+    };
+  };
+  save(report(null));
 
   /** Starts `fn` at least gapMs after the previous start; one retry when asked to wait. */
   let last = 0;
@@ -378,8 +440,10 @@ export async function runMeasure(opts, log = console.log, gaps = GAPS) {
   };
 
   if (opts.search) {
-    for (let i = 0; i < opts.searchN; i++) {
+    let silent = 0;
+    for (let i = 0; i < opts.searchN && !stopped; i++) {
       for (const config of SEARCH_CONFIGS) {
+        if (stopped) break;
         searches.push(
           await paced(
             gaps.searchMs,
@@ -387,12 +451,15 @@ export async function runMeasure(opts, log = console.log, gaps = GAPS) {
             (r) => r.status === 429 || (r.status === 503 && r.code === 'busy'),
           ),
         );
+        save(report(null));
+        silent = searches.at(-1).status === null ? silent + 1 : 0;
+        if (silent >= 3) stopped = '3 searches in a row without a response';
       }
     }
     log(`searches done: ${searches.filter((s) => s.status === 200).length}/${searches.length} ok`);
   }
 
-  if (opts.ask) {
+  if (opts.ask && !stopped) {
     const doAsk = (q, k) => paced(gaps.askMs, () => oneAsk(opts, q, k), (r) => WAIT_CODES.includes(r.outcome));
     const print = (name, a) =>
       log(
@@ -408,36 +475,17 @@ export async function runMeasure(opts, log = console.log, gaps = GAPS) {
       if (stopped) break;
       const a = await doAsk(qs[q], k);
       asks.push(a);
+      save(report(null));
       print(`${i + 1}/${schedule.length}`, a);
       failures = a.timings ? 0 : failures + 1;
       // "stored": the global budget is gone, nothing more will be generated today.
       if (STOP_CODES.includes(a.outcome) || a.outcome === 'stored') stopped = a.outcome;
       else if (failures >= 3) stopped = '3 failures in a row';
     }
-    if (stopped) log(`stopped early: ${stopped}. The report holds what was measured.`);
   }
+  if (stopped) log(`stopped early: ${stopped}. The report holds what was measured.`);
 
-  const summary = summarize(searches, asks);
-  return {
-    tool: 'measure-prod/1',
-    started,
-    finished: new Date().toISOString(),
-    label: opts.label,
-    base: opts.base,
-    settings: {
-      ks: opts.ks,
-      n: opts.n,
-      searchN: opts.searchN,
-      config: opts.config,
-      subset: opts.subset,
-      offset: opts.offset,
-    },
-    stopped,
-    summary,
-    ttftRule: ttftRule(opts.base, summary),
-    searches,
-    asks,
-  };
+  return report(new Date().toISOString());
 }
 
 /** Pools reports of the same target and settings; refuses to mix labels or corpora. */
@@ -450,11 +498,14 @@ export function mergeReports(reports) {
   }
   if (new Set(reports.map((r) => r.started)).size !== reports.length)
     throw new Error('the same run is given twice');
+  const prompts = new Set(reports.flatMap((r) => r.asks.map((a) => a.promptVersion)).filter(Boolean));
+  if (prompts.size > 1) throw new Error(`cannot pool different prompts: ${[...prompts].join(', ')}`);
+  const asks = reports.flatMap((r) => r.asks);
   const summary = summarize(
     reports.flatMap((r) => r.searches),
-    reports.flatMap((r) => r.asks),
+    asks,
   );
-  return { summary, ttftRule: ttftRule(reports[0].base, summary) };
+  return { summary, ttftRule: ttftRule(reports[0].base, asks) };
 }
 
 async function main() {
@@ -465,18 +516,24 @@ async function main() {
     console.error(`measure-prod: ${err.message}`);
     return 2;
   }
+  // Renamed into place, so an interruption while writing never leaves half a report.
+  const save = (r) => {
+    if (!opts.out) return;
+    writeFileSync(`${opts.out}.tmp`, `${JSON.stringify(r, null, 2)}\n`);
+    renameSync(`${opts.out}.tmp`, opts.out);
+  };
   let report;
   try {
     report = opts.merge
       ? mergeReports(opts.merge.map((f) => JSON.parse(readFileSync(f, 'utf8'))))
-      : await runMeasure(opts);
+      : await runMeasure(opts, console.log, GAPS, save);
   } catch (err) {
     console.error(`measure-prod: ${err.message}`);
     return 1;
   }
   if (!report) return 0;
   if (opts.out) {
-    writeFileSync(opts.out, `${JSON.stringify(report, null, 2)}\n`);
+    save(report);
     console.log(`report: ${opts.out}`);
   }
   console.log(`\n${markdown(report.summary)}`);

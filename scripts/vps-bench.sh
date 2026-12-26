@@ -16,6 +16,7 @@
 # whole memory limit plus the 0.5 GB floor of ADR-028 is free, and refuses otherwise.
 # Search, the Eval lab and the site stay up. Ask answers 503 until llm is back.
 set -uo pipefail
+start_dir=$PWD
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 2
 # shellcheck source=scripts/vps-lib.sh
 . ./vps-lib.sh
@@ -86,18 +87,27 @@ fi
 docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull -q "$IMAGE" || die "could not pull the llama.cpp image"
 
 out="${out:-$HOME/rag-eval-lab-bench-$(date -u +%Y%m%dT%H%M%SZ)}"
+case "$out" in /*) ;; *) out="$start_dir/$out" ;; esac
 mkdir -p "$out" || die "cannot write to $out"
 bench="$project-llama-bench"
-load_pid="" VMSTAT_PID="" stopped=0
+load_pid="" run_pid="" VMSTAT_PID="" stopped=0
 
 # shellcheck disable=SC2329 # called by the traps below
 cleanup() {
   trap '' INT TERM HUP PIPE # finish this even if the terminal is gone
   [ -z "$load_pid" ] || kill "$load_pid" 2>/dev/null
   [ -z "$VMSTAT_PID" ] || kill "$VMSTAT_PID" 2>/dev/null
+  # The client first (KILL: it would pass TERM on and wait), or it could still create the bench.
+  if [ -n "$run_pid" ]; then
+    kill -KILL "$run_pid" 2>/dev/null
+    wait "$run_pid" 2>/dev/null
+  fi
   docker rm -f "$bench" >/dev/null 2>&1
   if [ "$stopped" = 1 ]; then
     echo "starting llm again"
+    # Interrupted during `docker stop`, only the client died: the daemon still stops llm, and a
+    # start before that is done does nothing. This stop waits for the pending one.
+    docker stop "$llm" >/dev/null 2>&1
     if docker start "$llm" >/dev/null; then
       for _ in $(seq 60); do
         [ "$(docker inspect -f '{{.State.Health.Status}}' "$llm" 2>/dev/null)" = healthy ] && break
@@ -117,12 +127,12 @@ if [ "$llm_up" = 1 ]; then
   stopped=1
   docker stop "$llm" >/dev/null || die "could not stop llm"
 fi
-check_memory || die "not enough free memory, refusing to start (docs/runbook.md)"
 
 rows=""
 run_case() { # <layout> <cpuset> <threads> <idle|load>
-  local name="$1-$4" rc n st stm si so idle avail low
+  local name="$1-$4" host="$4" rc n st stm si so idle avail low
   echo "== $name: cpuset $2, -t $3 ($(date -u +%T) UTC)"
+  check_memory || die "not enough free memory, refusing to start (docs/runbook.md)"
   if [ "$4" = load ]; then
     bash ./vps-search-load.sh "$project" --seconds 1800 --rps "$rps" >"$out/$name.load.txt" 2>&1 &
     load_pid=$!
@@ -137,19 +147,24 @@ run_case() { # <layout> <cpuset> <threads> <idle|load>
     -v "$volume:/gguf:ro" --entrypoint /app/llama "$IMAGE" bench \
     -m "$MODEL" -t "$3" -p "$prompt" -n "$gen" -r "$reps" -b 512 -ub 256 -lm none -fa auto \
     -o jsonl >"$out/$name.jsonl" 2>"$out/$name.err.txt" &
-  local pid=$!
+  run_pid=$!
   low=$(mem_available_mb)
-  while kill -0 "$pid" 2>/dev/null; do
+  while kill -0 "$run_pid" 2>/dev/null; do
     avail=$(mem_available_mb)
     [ "$avail" -lt "$low" ] && low=$avail
     sleep 1
   done
-  wait "$pid"
+  wait "$run_pid"
   rc=$?
+  run_pid=""
   kill "$VMSTAT_PID" 2>/dev/null
   wait "$VMSTAT_PID" 2>/dev/null
   VMSTAT_PID=""
   if [ "$4" = load ]; then
+    if ! kill -0 "$load_pid" 2>/dev/null; then
+      host="load ended early"
+      echo "   WARNING: the search load ended before the bench did; do not use this case"
+    fi
     kill -TERM "$load_pid" 2>/dev/null
     wait "$load_pid" 2>/dev/null
     load_pid=""
@@ -165,7 +180,7 @@ run_case() { # <layout> <cpuset> <threads> <idle|load>
     threads=$(field n_threads "$l") np=$(field n_prompt "$l") ng=$(field n_gen "$l")
     ts=$(field avg_ts "$l") sd=$(field stddev_ts "$l")
     if [ "$ng" = 0 ]; then test="pp$np"; else test="tg$ng"; fi
-    rows+="| $1 | $4 | $threads | $test | $(printf '%.2f' "$ts") | $(printf '%.2f' "$sd") | $st / $stm | $si / $so | $low |"$'\n'
+    rows+="| $1 | $host | $threads | $test | $(printf '%.2f' "$ts") | $(printf '%.2f' "$sd") | $st / $stm | $si / $so | $low |"$'\n'
   done <"$out/$name.jsonl"
 }
 field() { sed -n "s/.*\"$1\": *\"\{0,1\}\([^,\"}]*\).*/\1/p" <<<"$2"; }

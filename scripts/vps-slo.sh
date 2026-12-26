@@ -63,14 +63,15 @@ SELECT count(*) FILTER (WHERE status IN ('answered', 'stored', 'low_relevance', 
 FROM public.request_timing
 WHERE created_at > now() - make_interval(days => :days)
   AND status NOT IN ('aborted', 'daily_limit', 'daily_budget_reached');
-\echo generations by k_gen
-SELECT k, count(*) AS n,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY (timings->>'ttftMs')::numeric)) AS ttft_p50_ms,
-       round(percentile_cont(0.95) WITHIN GROUP (ORDER BY (timings->>'ttftMs')::numeric)) AS ttft_p95_ms,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY (timings->>'queueMs')::numeric)) AS queue_p50_ms,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY (timings->>'genTokS')::numeric)::numeric, 1) AS gen_tok_s_p50
+\echo generations by k_gen (percentiles leave timeouts out: more timeouts = slower than shown)
+SELECT k, count(*) FILTER (WHERE status = 'answered') AS n,
+       count(*) FILTER (WHERE status = 'timeout') AS timeouts,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY (timings->>'ttftMs')::numeric) FILTER (WHERE status = 'answered')) AS ttft_p50_ms,
+       round(percentile_cont(0.95) WITHIN GROUP (ORDER BY (timings->>'ttftMs')::numeric) FILTER (WHERE status = 'answered')) AS ttft_p95_ms,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY (timings->>'queueMs')::numeric) FILTER (WHERE status = 'answered')) AS queue_p50_ms,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY (timings->>'genTokS')::numeric) FILTER (WHERE status = 'answered')::numeric, 1) AS gen_tok_s_p50
 FROM public.request_timing
-WHERE created_at > now() - make_interval(days => :days) AND status = 'answered'
+WHERE created_at > now() - make_interval(days => :days) AND status IN ('answered', 'timeout')
 GROUP BY k ORDER BY k;
 \echo retrieval inside asks
 SELECT config, count(*) AS n,

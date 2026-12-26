@@ -9,6 +9,7 @@
 // DURATION is capped at 10 minutes. The question list costs 1 read per run.
 import http from 'k6/http';
 import { check } from 'k6';
+import exec from 'k6/execution';
 
 const BASE = (__ENV.BASE_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const SUBSET = __ENV.SUBSET || 'dev2000';
@@ -62,9 +63,11 @@ export function setup() {
 }
 
 export default function (questions) {
-  // __ITER counts per VU; with this rate one VU does nearly everything, so configs rotate.
-  const config = CONFIGS[__ITER % CONFIGS.length];
-  const q = questions[Math.floor(__ITER / CONFIGS.length) % questions.length];
+  // Counted over all VUs. __ITER is per VU: two VUs would send every search twice, the second
+  // time to warm caches.
+  const i = exec.scenario.iterationInTest;
+  const config = CONFIGS[i % CONFIGS.length];
+  const q = questions[Math.floor(i / CONFIGS.length) % questions.length];
   const res = http.post(
     `${BASE}/api/search`,
     JSON.stringify({ question: q.text, questionId: q.id, config, k: 10 }),
