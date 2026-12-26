@@ -454,7 +454,9 @@ jobs:
         run: |
           for img in db api web ml migrate llm; do
             u=$(docker image inspect "rag-eval-lab/$img:dev" --format '{{.Config.User}}')
-            echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
+            echo "$img user=$u"
+            # Not `a && b && c`: bash -e ignores a failure before the last command of a list.
+            case "$u" in ""|root|root:*|0|0:*) echo "::error::$img runs as root"; exit 1 ;; esac
           done
       - name: llm image smoke (threat model SC-12, CFG-6, EXP-9; no model, no network)
         # The binary and its libraries load on the runner; the entrypoint fails closed
@@ -469,7 +471,8 @@ jobs:
             -e LLAMA_ARG_HOST=0.0.0.0 "$img"; llama_arg=$?
           set -e
           echo "exit codes: no key $no_key, LLAMA_ARG_* $llama_arg (64 expected)"
-          test "$no_key" = 64 && test "$llama_arg" = 64
+          test "$no_key" = 64
+          test "$llama_arg" = 64
           # As root: the image user (nobody) cannot read every directory, find then exits 1
           # and set -e fails the step, and the unread directories would go unchecked.
           found=$(docker run --rm --network none --user 0 --entrypoint bash "$img" -c \
@@ -532,7 +535,9 @@ jobs:
         run: |
           for img in $IMAGES; do
             u=$(docker image inspect "rag-eval-lab/$img:dev" --format '{{.Config.User}}')
-            echo "$img user=$u"; test -n "$u" && test "$u" != "root" && test "$u" != "0"
+            echo "$img user=$u"
+            # Not `a && b && c`: bash -e ignores a failure before the last command of a list.
+            case "$u" in ""|root|root:*|0|0:*) echo "::error::$img runs as root"; exit 1 ;; esac
           done
       - name: Trivy image scan (fixable high and critical; same script and waivers as the images job)
         run: |
