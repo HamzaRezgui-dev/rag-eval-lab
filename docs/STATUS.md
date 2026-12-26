@@ -1,12 +1,13 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-23 (M5 devops: audit fixes M-1, M-2, L-1, L-2, I-3 and dev2000 in
+**Last updated**: 2026-12-26 (M5 review done, no blockers, should-fix findings fixed; see "Next").
+Before that, 2026-12-23 (M5 devops: audit fixes M-1, M-2, L-1, L-2, I-3 and dev2000 in
 production, local commits; see "Next". Before that, 2026-12-22, M5 data-engineer step done locally: release bundle
 export/import, ADR-022 accepted with an amendment, ADR-051; see "Next" item M5
 data-engineer. Before that, 2026-12-13, M5 devops step done locally: GHCR publish job, `docker-compose.prod.yml`, `docs/deploy.md`, smoke/pin/vps-check scripts, ADR-050; earlier the same day test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
 
 **Current stage**: M5 deploy: devops, bundles, the security audit (`docs/security-report.md`)
-and its fixes done locally (not pushed); reviewer, then push (Hamza), then sre. (Before: M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
+and its fixes, sre tools and the final review are done; **Hamza deploys next** (`docs/deploy.md`). (Before: M1 to M3 done and pushed; M4 built, reviewed at `6b5dd0b`, review fixes **pushed** up to `3c20721` with CI and eval gate green (runs 49032693229, 49032693245); all pushed at `b639b30`, CI green; **M4 closed 2026-12-13, M5 next**)
 
 > Resume check 2026-12-24: everything up to `9d5f7a5` was pushed on 2026-12-23, so items below
 > marked "local, not pushed" up to that commit are in fact pushed. CI run 51447074723 is green
@@ -71,7 +72,22 @@ and its fixes done locally (not pushed); reviewer, then push (Hamza), then sre. 
 
 ## Next
 M5 (deploy). Order: devops (done) -> data-engineer bundle export/import (ADR-022, done) ->
-security pre-deploy audit -> sre measurement script, llama-bench, k6 smoke -> Hamza deploys.
+security pre-deploy audit (done) -> sre measurement tools (done) -> review (done) -> **Hamza deploys**.
+
+- **M5 sre: done (2026-12-24)** (`39677c2`, `5aeba4f`, `1d10bc7`, `4c6a001`; ADR-054): `make measure`,
+  `make loadtest`, `scripts/vps-{watch,bench,search-load,slo}.sh`, `docs/runbook.md`, `docs/slo.md`,
+  empty tables in `docs/vps-measurements.md`. No VPS number exists yet.
+- **M5 review of `b639b30..97d2b38`: done (2026-12-26), no blockers.** An earlier pass (S2, N3, the CSP
+  on 404 pages; fixed 2026-12-24) had not been recorded here. All 10 should-fix findings are fixed
+  by the main session: bundle retries and pruning (ADR-051), measurement tools and bench (ADR-054),
+  the CI non-root check, k6 repeats, the rollback command and `--no-deps` in deploy.md. The fixes
+  themselves have tests but no second review.
+  - Tests: api 470 unit + 171 e2e, web 501, scripts 61, ml 1083 passed / 26 skipped; lint clean.
+  - Nits left open: `/_next/image` 404 page has no CSP; repeating `bundle activate rag` logs a
+    switch that did not happen; activate and rollback do not compare the migration version; a killed
+    `bundle fetch` leaves a `.part` file; `ready` releases that are never activated are never dropped.
+- **For Hamza**: swapfile, GHCR packages public, data release dev2000, deploy, then `docs/runbook.md`.
+- Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 
 - **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,
   `f49f273`, `31f3841`, `558ee61`): H-1 (Next.js 16.5.2, HEAD on /api is 405), I-1 (CSP also

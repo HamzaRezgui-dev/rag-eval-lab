@@ -22,7 +22,7 @@ License and vulnerability scans in CI, and what each one covers:
 | PostgreSQL | main database | PostgreSQL License | 17.12 (inside the pgvector image below) | https://www.postgresql.org |
 | pgvector | vector type, HNSW index | PostgreSQL License | image `pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c485...bd8fd` (M1) | https://github.com/pgvector/pgvector |
 | dbmate | SQL migrations (one-shot `migrate`) | MIT | image `amacneil/dbmate:2.38.2@sha256:fb4fe7ca...e909` (M1) | https://github.com/amacneil/dbmate |
-| llama.cpp (`llama-server`) | LLM inference server | MIT | image `ghcr.io/ggml-org/llama.cpp:server-b<NNNN>`, build to pin at implementation (must support Granite 4.0) | https://github.com/ggml-org/llama.cpp |
+| llama.cpp (`llama-server`) | LLM inference server | MIT | image `ghcr.io/ggml-org/llama.cpp:server-b13119@sha256:e8da32ac...dd41` (M4, ADR-040) | https://github.com/ggml-org/llama.cpp |
 | Ollama | documented fallback runtime for local dev only | MIT | to pin if used | https://github.com/ollama/ollama |
 | Node.js | runtime for `api` and `web` | MIT | image `node:24.23.0-bookworm-slim@sha256:f3690d9d...b48f` (M1) | https://nodejs.org |
 | Python | runtime for `ml` | PSF-2.0 | image `python:3.12.16-slim-bookworm@sha256:44cf1793...e8c64` (M1) | https://www.python.org |

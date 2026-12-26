@@ -17,6 +17,7 @@ What is left out, and why:
   opens (busy, breaker open) are only in the api log, not in the table. So 3 looks better than
   reality while llm is down; the monitor on `/api/health` covers that case.
 - 4 does not include waiting in the queue. `vps-slo.sh` prints the queue time next to it.
+- The percentiles of 4 leave timeouts out. `vps-slo.sh` prints their number: count them as misses.
 
 Limits of the data: the api log starts again at every deploy and holds at most 30 MB, so run
 `vps-slo.sh` before a deploy and note the search numbers. `request_timing` survives deploys and

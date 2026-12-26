@@ -1751,6 +1751,12 @@ All four recommendations accepted. The implementer of each item writes the ADR.
     `import --no-activate`, then `activate`.
   - An import whose activation failed or was interrupted stays `ready`; running the same
     import again activates it. The active release stays a no-op (exit 0).
+- Amendment (2026-12-26, M5 review): two gaps closed.
+  - An import that never finished loading is refused too if another release went live after its
+    first attempt started. Before, rerunning the old command replaced the later release.
+  - Pruning spares releases that were live in the last 2 minutes. Two quick switches used to drop
+    a schema that pooled connections (60 s max lifetime) could still read. Cost: one more
+    release on disk until the next activation.
   - Exit 1 now only means "a verification failed", which includes rows the database
     rejects. File, network and database problems exit 4, a refused export exits 5, a bug
     exits 70 with its traceback. Each ends in one JSON line on stderr.
@@ -1856,3 +1862,7 @@ All four recommendations accepted. The implementer of each item writes the ADR.
 - Consequences: Ask is down during the bench. "Pinned or not" in the real server is inferred from
   the bench; if unpinned wins, one more deploy and ask run must confirm it.
 - Revisit when: a second person operates this, or an incident cannot be explained with logs.
+- Amendment (2026-12-26, M5 review): the ADR-028 verdict needs at least 8 asks at k_gen 3, uses the
+  interpolated median (as `vps-slo.sh` does) and counts timeouts as over the limit. The report is
+  saved after every request. "llm is started again on every way out" was not true for a signal
+  during `docker stop`; it is now (lessons.md 2026-12-26).

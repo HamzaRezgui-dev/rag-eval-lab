@@ -1377,3 +1377,23 @@ and settings (threads, context size, k).
 - The plan asked for `-tb 3` against `-tb 4` in llama-bench, which has no such option. Prompt
   processing at 4 threads and generation at 3 say the same.
 - Lesson: a check that can be skipped must say so, or it counts as passed.
+
+### 2026-12-26: the bench said "llm is running, healthy", and llm was down
+- Milestone: M5 review of the measurement tools and the release bundles.
+- What happened: Ctrl-C during `docker stop` kills the docker client, not the stop. The cleanup ran
+  `docker start` on a container that was still running (which does nothing), read the old
+  `healthy` state, and then the stop completed. Ask would have stayed down.
+- Why the tests missed it: they sent the signal later, in mid-bench, and only to the script.
+  A terminal signals the whole process group.
+- Fix: the cleanup runs `docker stop` again, which waits for the pending one, then starts. The new
+  test signals the process group during the stop and fails on the old script.
+- Same review, same kind of mistake (a check that reports success without having checked):
+  - the TTFT verdict left out timed-out asks, so the slowest ones improved the median, and it
+    said `pass` on a single sample;
+  - the CI non-root check was `a && b && c` in a loop: `bash -e` ignores a failure before the last
+    command of such a list, so only the last image could fail the step;
+  - k6 sent every search twice, because `__ITER` counts per virtual user: half were warm-cache hits.
+- Also: making `rollback --to` mandatory (S2) broke the command in the deploy guide. Nobody ran the
+  documented command after the change.
+- Lesson: when a command's arguments change, search the docs for it; when a check passes, make it
+  fail once on purpose.

@@ -73,7 +73,8 @@ Quiet hours. Two UTC days, because of the 20 generations per day.
 
 More samples: repeat day 1 with `--offset 20` and the same label, then
 `node scripts/measure-prod.mjs --merge idle-day1.json idle-day2.json`. From 20 samples per
-k_gen it also prints a p95.
+k_gen it also prints a p95. The ADR-028 verdict needs at least 8 asks at k_gen 3; asks that
+timed out count as over the limit. `--out` is written after every request, so Ctrl-C keeps it.
 
 ## 3. How to read the results
 
@@ -85,7 +86,10 @@ k_gen it also prints a p95.
 - **ADR-020, pinning**: production is `pinned`, tg and pp at 3 threads. The alternative
   (`-t 3 -tb 4`) is `unpinned`, tg at 3 and pp at 4. Compare the two in the **load** rows,
   and the search latency printed under each load case. The faster one under load wins. A
-  difference smaller than the stddev column is no difference.
+  difference smaller than the stddev column is no difference. The layouts run one after the
+  other, so a change of steal in between looks like a layout effect: repeat the sweep before
+  you act on a small difference. pp drives TTFT, tg the speed of the answer; if they disagree,
+  TTFT has the target (ADR-028). A row marked `load ended early` does not count.
 - **`-t 2`**: if tg at 2 threads is as fast as at 3, memory bandwidth is the limit, not cores.
 - **k_gen 5** stays off as the default whatever its TTFT: it did not improve answers (ADR-026).
 - **Steal** is CPU time the host gave to other customers. If it is above a few percent, repeat
@@ -122,7 +126,7 @@ how to set it up. Start with `bash scripts/vps-check.sh "$P"`, `free -m` and `do
 | Shows | Diagnose | Fix |
 |---|---|---|
 | HTTP 503, `db: down` | `docker logs --tail 50 <db>`, `df -h /` | free disk space if it is full; restart db |
-| `ml: degraded` | `docker logs <ml> \| grep -E 'model\|warm'` | no active data release: `docs/deploy.md` step 11; `model_load_failed`: check models-init, then restart ml |
+| `ml: degraded` | `docker logs <ml> 2>&1 \| grep -E 'model\|warm'` | no active data release: `docs/deploy.md` step 11; `model_load_failed`: check models-init, then restart ml |
 | `ml: down` | `docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' <ml>` | restart ml; if it was out of memory, run `vps-watch.sh` and compare |
 | `llm: down` | is a bench running or was it killed? `docker ps -a \| grep llm`, `docker logs --tail 50 <llm>` | `docker start <llm>`; exit 64 is a key problem (`docs/deploy.md` step 13) |
 | `llm: degraded` | three failures in a row opened the breaker; read llm's log | it closes at the next ask that succeeds; if that fails too, restart llm |

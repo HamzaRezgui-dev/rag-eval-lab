@@ -278,11 +278,12 @@ the Coolify one-shot invocation (assumption A3).
 
 ## M5 measurement tools (sre, 2026-12-24; ADR-054)
 
-- `scripts/measure-prod.test.mjs` (12 tests, a fake web origin): the plan stays under every
+- `scripts/measure-prod.test.mjs` (16 tests, a fake web origin): the plan stays under every
   production limit, stops at the daily caps, leaves out the warm-up and stored answers, keeps
-  question and answer text out of the report.
-- `scripts/vps-tools.test.mjs` (10 tests, a stub `docker`): the bench never runs beside llm or
-  with too little memory, and llm is started again after a refusal, an out-of-memory kill and a
-  SIGHUP; memory rules, log parsing, rate bounds. Both files run in CI, as does shellcheck.
+  question and answer text out of the report, survives a lost search and an interruption, and
+  gives no verdict on too few samples or without the timeouts.
+- `scripts/vps-tools.test.mjs` (12 tests, a stub `docker`): the bench never runs beside llm or
+  with too little memory, and llm is started again after a refusal, an out-of-memory kill, a
+  SIGHUP and a Ctrl-C during `docker stop`; memory rules, log parsing, rate bounds. Both files run in CI, as does shellcheck.
 - `loadtest/search-smoke.js` (k6) is run by hand, not in CI: it needs a running stack.
 - By hand on a real engine: `docs/runbook.md` section 5.

@@ -107,7 +107,7 @@ open for the HTTP challenge).
    gh run list --workflow ci --branch main --limit 3          # pick the green run
    gh run download <run id> -n prod-images -D /tmp/prod-images
    node scripts/pin-prod-images.mjs /tmp/prod-images/prod-images.json
-   git diff docker-compose.prod.yml                            # 9 image lines, one commit
+   git diff docker-compose.prod.yml                            # 10 image lines, one commit
    make lint                                                   # includes the prod compose check
    ```
 
@@ -179,8 +179,8 @@ fresh volume (this concerns local volumes; production has none yet).
    `HamzaRezgui-dev/rag-eval-lab`, otherwise **Public Repository** with
    `https://github.com/HamzaRezgui-dev/rag-eval-lab` (the repo is public). Server
    `localhost`, branch `main`.
-3. Build pack: **Docker Compose** (not Dockerfile: this is seven services with their own
-   networks, limits and one-shots, ADR-024). Base Directory `/`, Docker Compose Location
+3. Build pack: **Docker Compose** (not Dockerfile: this is ten services, eight of them
+   started by a deploy, with their own networks, limits and one-shots, ADR-024). Base Directory `/`, Docker Compose Location
    `/docker-compose.prod.yml`. Coolify only pulls images; the file has no `build:`.
 4. Save, then **Reload Compose File** if Coolify does not list the services. It should
    show db, migrate, models-init, ml, api, web, llm, llm-init (ops is in the `tools`
@@ -407,10 +407,10 @@ SHA=<the 64 hex characters from releases/r1.sha256>
 # 1. download (egress, no credentials); stored as /bundles/<sha256>.tar
 docker compose -p "$P" --profile tools run --rm bundle-fetch "$URL" "$SHA"
 # 2. verify, load into a new schema rag_rN, check, then activate (ops, needs no egress)
-docker compose -p "$P" --profile tools run --rm ops \
+docker compose -p "$P" --profile tools run --rm --no-deps ops \
   bundle import "/bundles/$SHA.tar" "$SHA" --by hamza
 # 3. what is active now, and the release log
-docker compose -p "$P" --profile tools run --rm ops bundle status
+docker compose -p "$P" --profile tools run --rm --no-deps ops bundle status
 ```
 
 What `import` does (system-design 6.5, threat model DB-4), and stops at the first
@@ -427,14 +427,25 @@ failure without touching the live release:
    row says `failed` with the reason;
 4. activation: `api_ro` and `ml_ro` get `search_path = rag_rN, public`; new connections
    use it, both pools roll over within 60 s (no restart); then releases older than the
-   previous one are dropped.
+   previous one are dropped, unless they were live in the last 2 minutes (open connections
+   may still read them; the next activation drops them).
 
 The JSON it prints has the measured parity, the load, index and verify times. Paste the
 first one into lessons.md (VPS import time: not measured yet; dev machine: STATUS.md).
-Running it twice is safe: the same bundle is reported as `already imported`. Exit codes:
-2 = bundle refused (`refused` says why), 3 = release state (e.g. another import running),
-1 = a verification failed. `--no-activate` imports and verifies only; then
-`bundle activate rag_rN --by hamza`.
+`--no-deps`: the stack is up already, and Compose must not recreate db or migrate for a one-shot.
+
+Running it twice is safe: the bundle is reported as `already imported`, or refused with exit 3
+if another release went live in between (the message names the command to use instead).
+`--no-activate` imports and verifies only; then `bundle activate rag_rN --by hamza`.
+
+| Exit code | Means |
+|---|---|
+| 1 | a verification failed |
+| 2 | bundle refused (`refused` in the JSON says why), or a mistyped command (usage text, no JSON) |
+| 3 | the release state does not allow it, e.g. another import running or a later release live |
+| 4 | file, network or database problem; nothing was judged |
+| 5 | export refused |
+| 70 | a bug, with a traceback |
 
 Afterwards: `docker volume rm` is not needed; the bundle file can stay in the `bundles`
 volume (about the bundle's size) or be deleted with
@@ -455,10 +466,16 @@ release.
   commit that added a file in `db/migrations/`, check that the older code works with the
   newer schema (`git diff <old>..<new> -- db/migrations`); if not, do not roll back
   without a plan.
-- **Data release**: the previous release schema is kept until the next activation.
-  `docker compose -p "$P" --profile tools run --rm ops bundle rollback --by hamza`
-  activates the release that was active before (pools follow within 60 s); `bundle
-  activate rag_rN --by hamza` picks one explicitly; `bundle status` shows both and the
+- **Data release**: the previous release schema is kept until the next activation. Look up its
+  name, then name it (pools follow within 60 s; running it twice changes nothing):
+
+  ```sh
+  docker compose -p "$P" --profile tools run --rm --no-deps ops bundle status
+  docker compose -p "$P" --profile tools run --rm --no-deps ops bundle rollback --to rag_rN --by hamza
+  ```
+
+  `rollback` only accepts a release that was live before; `bundle activate rag_rN --by hamza`
+  takes any imported one. `bundle status` also shows the
   log. `bundle activate rag` points the site at the empty template (search answers 503
   until a release is activated again). Every switch is recorded in
   `public.release_event`.
@@ -540,11 +557,10 @@ Verified on 2026-12-23, on Docker 29.7.2 with Compose v5.4.0:
   network, egress open and closed. No dummy secret appeared in its output.
 - `migrate` applied every migration with a read-only rootfs.
 - Trivy with the CI script passes on all six rebuilt images.
+- The `publish` job ran green on GitHub on 2026-12-23 (run 51447074723).
 
 Not verified (needs GitHub or the VPS):
 
-- The `publish` job on GitHub (login, push, digests from a real push, `imagetools
-  inspect`) and its wall time (not measured).
 - Coolify: that it keeps `traefik.enable=false`, `internal: true`, `cpuset`,
   `oom_score_adj`, `memswap_limit`, `read_only`, `shm_size`, the `depends_on` conditions
   and the json-file log options; which network it attaches Traefik to; the domain-with-port
