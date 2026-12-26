@@ -1377,17 +1377,3 @@ and settings (threads, context size, k).
 - The plan asked for `-tb 3` against `-tb 4` in llama-bench, which has no such option. Prompt
   processing at 4 threads and generation at 3 say the same.
 - Lesson: a check that can be skipped must say so, or it counts as passed.
-
-### 2026-12-24: what the measurement tools got wrong before they measured anything
-- Milestone: M5 (sre; ADR-054). Found on a throwaway stack with the fake llm; no VPS number yet.
-- Stopping `docker exec` does not stop the process inside the container. A search load ended
-  that way would have gone on in ml. The loop now ends when its input closes; checked with TERM
-  and with `kill -9`.
-- `vps-watch.sh` passed on a stack without llm: the rule about llm's memory was skipped without
-  a word. A container that is not running now fails the check.
-- A direct local client has no `X-Forwarded-For`, so it shares the bucket of unknown clients (10
-  requests a minute). The k6 test at 20 a minute would have failed locally for a reason that
-  does not exist in production. Both tools send one fixed address, on localhost only.
-- The plan asked for `-tb 3` against `-tb 4` in llama-bench, which has no such option. Prompt
-  processing at 4 threads and generation at 3 say the same.
-- Lesson: a check that can be skipped must say so, or it counts as passed.
