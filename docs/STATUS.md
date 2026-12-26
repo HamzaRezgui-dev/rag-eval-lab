@@ -92,9 +92,12 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
   the retrieval runs), with the four retrieval runs redone at `7cdf112`; scores match
   `eval/reports/dev2000/summary.md` (hybrid both_hit@10 0.5815 against 0.5810, the rest equal).
   Rehearsed on an empty stack: import 20.5 s, ANN overlap 0.99525, FTS replay 50/50, smoke green.
-- **For Hamza**: deploy the pin commit that contains `releases/r1.sha256`, run deploy.md 11.3 on the VPS,
-  then `docs/runbook.md`.
-- **Next after the data**: web redesign asked for by Hamza (home page, Eval lab charts, Ask and Search
+- **Data live on the VPS since 2026-12-26** (pin `7dd1900`): `data-r1` imported and active as `rag_r1` in
+  27.14 s, ANN overlap 0.9954, FTS replay 50/50, `make smoke` 7/7 including one Ask. The one-shots
+  run from Coolify's compose directory (assumption A3 holds; deploy.md 11.3).
+- **For Hamza**: `docs/runbook.md` measurements on the VPS (one Ask had a TTFT of 12.0 s at the client;
+  a single sample, not a result).
+- **Next**: web redesign asked for by Hamza (home page, Eval lab charts, Ask and Search
   layouts, visual identity). Preview first, build after his approval.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 

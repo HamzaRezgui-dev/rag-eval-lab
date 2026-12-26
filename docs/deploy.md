@@ -393,14 +393,16 @@ deploy and the activation, search is unavailable, because the active release has
 
 ### 11.3 On the VPS: fetch, import, activate (quiet hour)
 
-The one-shots run from the compose file Coolify deployed. **Verify** where Coolify keeps
-it (assumption A3): usually `/data/coolify/applications/<resource uuid>/` with
-`docker-compose.yml` and the `.env` holding your variables. Use the project name of the
-running stack (`docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u`).
+The one-shots run from the compose file Coolify deployed. On Coolify 4.7.13 (checked
+2026-12-26, assumption A3 holds) that is `/data/coolify/applications/<resource uuid>/docker-compose.yaml`,
+next to the `.env` holding your variables, and the project name is the resource uuid
+(`docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u`). Wait until the
+deployment says Finished: containers are replaced during it. The folder is readable by root
+only, so use a root shell (`sudo -i`).
 
 ```sh
-cd /data/coolify/applications/<uuid>
-P=<project name>
+P=<resource uuid>
+cd "/data/coolify/applications/$P"
 URL=https://github.com/hamzarezgui-dev/rag-eval-lab/releases/download/data-r1/rag-eval-lab-r1.tar
 SHA=<the 64 hex characters from releases/r1.sha256>
 
@@ -431,7 +433,7 @@ failure without touching the live release:
    may still read them; the next activation drops them).
 
 The JSON it prints has the measured parity, the load, index and verify times. Paste the
-first one into lessons.md (VPS import time: not measured yet; dev machine: STATUS.md).
+first one into lessons.md (r1 on the VPS: 27.14 s; dev machine: STATUS.md).
 `--no-deps`: the stack is up already, and Compose must not recreate db or migrate for a one-shot.
 
 Running it twice is safe: the bundle is reported as `already imported`, or refused with exit 3
@@ -529,6 +531,7 @@ The digests are in `docker-compose.prod.yml` at the pin commit.
 | Date | Pin commit | Images from commit | Notes |
 |---|---|---|---|
 | 2026-12-26 | `7cdf112` | `0a2cb41` | first deploy, Coolify 4.7.13; `/api/health`: db ok, llm ok, ml degraded (no data yet) |
+| 2026-12-26 | `7dd1900` | `c0e570b` | trusts data release r1; `data-r1` (dev2000) imported and active as `rag_r1` at 21:15 UTC; full smoke 7/7 |
 
 ## What is verified, and what is not
 

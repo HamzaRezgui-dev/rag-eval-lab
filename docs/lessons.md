@@ -1397,3 +1397,14 @@ and settings (threads, context size, k).
   documented command after the change.
 - Lesson: when a command's arguments change, search the docs for it; when a check passes, make it
   fail once on purpose.
+
+### 2026-12-26: first data import on the VPS
+- Milestone: M5, deploy.md 11.3, bundle `data-r1` (dev2000, 48.5 MB).
+- Result: 27.14 s in total on the VPS (load 4.35 s, foreign keys + HNSW + ANALYZE 5.96 s, verify
+  16.23 s), against 20.46 s in the rehearsal on the dev machine. ops peak 111 MB. ANN overlap 0.9954
+  on 2,000 questions, FTS replay 50/50 identical.
+- What went wrong first: the commands to find the compose directory were run while Coolify was still
+  deploying, so the container they had just found was gone a moment later. Then a `sudo ls dir/*/`
+  failed because the shell expands `*` before `sudo`, as a user who cannot read the folder.
+- Lesson: wait for "Finished" before inspecting a deployment, and use a root shell for globs in a
+  root-only folder.
