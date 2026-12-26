@@ -528,7 +528,7 @@ The digests are in `docker-compose.prod.yml` at the pin commit.
 
 | Date | Pin commit | Images from commit | Notes |
 |---|---|---|---|
-| | | | |
+| 2026-12-26 | `7cdf112` | `0a2cb41` | first deploy, Coolify 4.7.13; `/api/health`: db ok, llm ok, ml degraded (no data yet) |
 
 ## What is verified, and what is not
 

@@ -86,7 +86,16 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
   - Nits left open: `/_next/image` 404 page has no CSP; repeating `bundle activate rag` logs a
     switch that did not happen; activate and rollback do not compare the migration version; a killed
     `bundle fetch` leaves a `.part` file; `ready` releases that are never activated are never dropped.
-- **For Hamza**: swapfile, GHCR packages public, data release dev2000, deploy, then `docs/runbook.md`.
+- **First deploy: live since 2026-12-26** (pin `7cdf112`), swapfile set, no data yet.
+- **Data release `data-r1` (dev2000): exported 2026-12-26**, sha256 in `releases/r1.sha256`. Source: a
+  throwaway copy of the m4 database (the default local one lacks the generation runs, the m4 one
+  the retrieval runs), with the four retrieval runs redone at `7cdf112`; scores match
+  `eval/reports/dev2000/summary.md` (hybrid both_hit@10 0.5815 against 0.5810, the rest equal).
+  Rehearsed on an empty stack: import 20.5 s, ANN overlap 0.99525, FTS replay 50/50, smoke green.
+- **For Hamza**: deploy the pin commit that contains `releases/r1.sha256`, run deploy.md 11.3 on the VPS,
+  then `docs/runbook.md`.
+- **Next after the data**: web redesign asked for by Hamza (home page, Eval lab charts, Ask and Search
+  layouts, visual identity). Preview first, build after his approval.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 
 - **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,
