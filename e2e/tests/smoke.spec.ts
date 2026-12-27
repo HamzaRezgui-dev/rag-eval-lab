@@ -19,7 +19,7 @@ test('home page renders with attribution and security headers', async ({ page })
 });
 
 test('a dataset question shows gold paragraphs highlighted', async ({ page }) => {
-  await page.goto(`/?qid=${QID}&config=fts`);
+  await page.goto(`/search?qid=${QID}&config=fts`);
   await expect(page.getByTestId('picked')).toContainText('Jean-Pierre Jeunet');
   const gold = page.locator('[data-testid="result"][data-gold="true"]');
   await expect(gold).toHaveCount(1);
@@ -31,7 +31,7 @@ test('a dataset question shows gold paragraphs highlighted', async ({ page }) =>
 });
 
 test('random question button runs a search', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/search');
   await page.getByTestId('config').selectOption('fts');
   await page.getByTestId('type-filter').selectOption('comparison');
   await page.getByTestId('random').click();
@@ -41,7 +41,7 @@ test('random question button runs a search', async ({ page }) => {
 });
 
 test('free-text search works and the question never lands in the URL', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/search');
   await page.getByTestId('config').selectOption('fts');
   const q = 'Which film director was born in San Francisco?';
   await page.getByTestId('question-input').fill(q);

@@ -7,11 +7,11 @@ import { DENSE, HYBRID, mockRuns } from './support/mock-runs';
 // CI stack stores none) and are checked again on real runs in real-runs.spec.ts.
 
 test('axe: search page, empty and with results', async ({ page }, testInfo) => {
-  await page.goto('/');
+  await page.goto('/search');
   await expect(page.getByRole('button', { name: 'Random HotpotQA question' })).toBeEnabled();
   await expectNoAxeViolations(page, testInfo, 'search-empty');
 
-  await page.goto(`/?qid=${QID}`);
+  await page.goto(`/search?qid=${QID}`);
   await expect(page.getByTestId('meta')).toContainText('gold found: 2/2');
   await page.getByRole('button', { name: 'Show gold answer' }).click();
   await expectNoAxeViolations(page, testInfo, 'search-results');
@@ -20,7 +20,7 @@ test('axe: search page, empty and with results', async ({ page }, testInfo) => {
 test('axe: Eval lab pages (mocked runs)', async ({ page }, testInfo) => {
   await mockRuns(page);
   await page.goto('/eval');
-  await expect(page.getByTestId('run-row')).toHaveCount(2);
+  await expect(page.getByTestId('run-row')).toHaveCount(3);
   await page.getByText('What the metrics mean').click();
   await expectNoAxeViolations(page, testInfo, 'eval');
 

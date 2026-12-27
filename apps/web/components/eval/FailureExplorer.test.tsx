@@ -73,7 +73,7 @@ describe('FailureExplorer', () => {
     render(<FailureExplorer runId={RUN_DENSE} initial={DEFAULT_RESULTS_FILTERS} />);
     const [first] = await screen.findAllByTestId('open-in-search');
     // dense is the default config, so no config parameter is needed.
-    expect(first.getAttribute('href')).toBe(`/?qid=${QID}`);
+    expect(first.getAttribute('href')).toBe(`/search?qid=${QID}`);
   });
 
   it('offline-only runs link to the default live config and say why', async () => {
@@ -84,7 +84,7 @@ describe('FailureExplorer', () => {
     );
     render(<FailureExplorer runId={RUN_RERANK} initial={{ ...DEFAULT_RESULTS_FILTERS, k: 5 }} />);
     const [first] = await screen.findAllByTestId('open-in-search');
-    expect(first.getAttribute('href')).toBe(`/?qid=${QID}&k=5`);
+    expect(first.getAttribute('href')).toBe(`/search?qid=${QID}&k=5`);
     expect(screen.getByTestId('offline-badge')).toBeTruthy();
     expect(screen.getByText(/Evaluated offline only/)).toBeTruthy();
     expect(screen.getAllByRole('columnheader', { name: 'reranker score' }).length).toBeGreaterThan(
@@ -98,7 +98,7 @@ describe('FailureExplorer', () => {
     );
     render(<FailureExplorer runId={RUN_DENSE} initial={{ ...DEFAULT_RESULTS_FILTERS, k }} />);
     const [first] = await screen.findAllByTestId('open-in-search');
-    expect(first.getAttribute('href')).toBe(`/?qid=${QID}&k=${k}`);
+    expect(first.getAttribute('href')).toBe(`/search?qid=${QID}&k=${k}`);
   });
 
   it('filters by type, missed and k, resetting to page 1 and updating the URL', async () => {

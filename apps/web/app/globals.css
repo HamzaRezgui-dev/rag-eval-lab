@@ -1,38 +1,82 @@
-/* Every text/background pair used below is listed in lib/contrast.test.ts, which checks
-   WCAG AA contrast (4.5:1) from the values in this block. Keep colors in variables. */
+/* Every text/background pair used below and in site.css is listed in lib/contrast.test.ts,
+   which checks WCAG AA contrast (4.5:1) from the values in the two blocks below, light and
+   dark. Keep colors in variables. */
 :root {
-  --fg: #1d2330;
-  --muted: #5b6475;
-  --bg: #f7f8fa;
+  color-scheme: light dark;
+  --fg: #14172b;
+  --muted: #565b75;
+  --bg: #ffffff;
   --card: #ffffff;
-  --accent: #2456c7;
+  --soft: #eef1fd;
+  --bar-bg: #ffffff;
+  --accent: #2f4fe0;
   --on-accent: #ffffff;
-  --accent-soft: #e3ebfb;
-  --gold: #8a5a00;
-  --gold-bg: #fff6df;
-  --border: #dde1e8;
-  --badge-bg: #e8ecf5;
-  --live-fg: #17663a;
-  --live-bg: #e6f4ea;
-  --pos: #1a7f37;
+  --accent-soft: #e3e9ff;
+  --band: #2f4fe0;
+  --band-line: #a5b4f7;
+  --on-band: #ffffff;
+  --band-soft: #e8ecff;
+  --hi: #ffe14d;
+  --on-hi: #14172b;
+  --sheet-muted: #565b75;
+  --gold: #6f5000;
+  --gold-bg: #fff3b8;
+  --border: #d9ddf0;
+  --badge-bg: #e9ecfa;
+  --live-fg: #0b6350;
+  --live-bg: #def5ee;
+  --pos: #0b6b4f;
   --neg: #b42318;
   --error-fg: #a12020;
   --error-bg: #fdecec;
   --warn-fg: #7a4100;
   --warn-bg: #fff4e5;
-  --focus: #2456c7;
+  --focus: #2f4fe0;
+  --c-dense: #2f4fe0;
+  --c-hybrid: #e8622a;
+  --c-fts: #009b83;
   --space: 16px;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  --body: 'Figtree Variable', 'Segoe UI', sans-serif;
+  --display: 'Gabarito Variable', 'Trebuchet MS', sans-serif;
+  font-family: var(--body);
   color: var(--fg);
   background: var(--bg);
-  line-height: 1.45;
+  line-height: 1.5;
 }
-* {
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #eceefa;
+    --muted: #a5aac4;
+    --bg: #11131b;
+    --card: #1a1c26;
+    --soft: #1a1c26;
+    --bar-bg: #262a3a;
+    --accent: #93a9ff;
+    --on-accent: #14172b;
+    --accent-soft: #263059;
+    --band: #2238a8;
+    --band-line: #8c9ce6;
+    --gold: #ffe14d;
+    --gold-bg: #3a3414;
+    --border: #33374a;
+    --badge-bg: #2a2e40;
+    --live-fg: #7fe0c4;
+    --live-bg: #143a32;
+    --pos: #6fdcb4;
+    --neg: #ff9d92;
+    --error-fg: #ffb3ab;
+    --error-bg: #4a1f1f;
+    --warn-fg: #ffd08a;
+    --warn-bg: #42300f;
+    --focus: #93a9ff;
+    --c-dense: #6283f5;
+    --c-hybrid: #e0662f;
+    --c-fts: #12a88f;
+  }
+}
+*,
+::before,
+::after {
   box-sizing: border-box;
 }
 body {
@@ -48,12 +92,23 @@ a {
 code {
   font-size: 0.9em;
 }
-main,
-.top,
-.footer {
-  max-width: 1120px;
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 700;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+h1 {
+  margin: 0;
+}
+/* Page content under the band. */
+.app,
+.eval {
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 0 var(--space);
+  padding: 24px clamp(16px, 4vw, 40px) 0;
 }
 .skip {
   position: absolute;
@@ -67,50 +122,8 @@ main,
   z-index: 10;
 }
 
-/* Header and tabs */
-.top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 24px;
-  padding-bottom: 16px;
-}
-.brand {
-  max-width: 680px;
-}
-.top h1 {
-  margin: 0 0 4px;
-  font-size: 1.6rem;
-  letter-spacing: -0.01em;
-}
-.top p {
-  margin: 0;
-  color: var(--muted);
-}
-.tabs {
-  display: flex;
-  gap: 4px;
-  background: var(--badge-bg);
-  padding: 4px;
-  border-radius: 8px;
-}
-.tab {
-  padding: 6px 14px;
-  border-radius: 6px;
-  color: var(--fg);
-  text-decoration: none;
-  font-weight: 500;
-}
-.tab[aria-current='page'] {
-  background: var(--card);
-  color: var(--accent);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
-}
-
 h2 {
-  font-size: 1.3rem;
+  font-size: 1.6rem;
   margin: 8px 0 8px;
 }
 .h3,
@@ -124,7 +137,7 @@ h3 {
   font: inherit;
   padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 12px;
   resize: vertical;
   background: var(--card);
 }
@@ -149,11 +162,11 @@ h3 {
 .button {
   font: inherit;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--fg);
-  min-height: 36px;
+  min-height: 44px;
 }
 .primary,
 .controls button.primary {
@@ -186,7 +199,7 @@ button:disabled {
   color: var(--error-fg);
   background: var(--error-bg);
   padding: 8px 12px;
-  border-radius: 6px;
+  border-radius: 12px;
   margin: 8px 0;
 }
 .warning {
@@ -194,7 +207,7 @@ button:disabled {
   background: var(--warn-bg);
   border: 1px solid var(--warn-fg);
   padding: 8px 12px;
-  border-radius: 6px;
+  border-radius: 12px;
 }
 .loading,
 .empty {
@@ -206,7 +219,7 @@ button:disabled {
 .picked {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 12px;
   padding: 10px 12px;
   margin-bottom: 12px;
 }
@@ -227,7 +240,7 @@ button:disabled {
 .timings .stage {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 12px;
   padding: 4px 10px;
   display: flex;
   gap: 6px;
@@ -251,8 +264,8 @@ button:disabled {
 .passage {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px 12px;
+  border-radius: 16px;
+  padding: 14px 18px;
   margin-bottom: 10px;
 }
 .passage.gold {
@@ -296,11 +309,6 @@ button:disabled {
   line-height: 1.5;
   white-space: pre-wrap;
 }
-.passage-text mark {
-  background: var(--gold-bg);
-  color: inherit;
-  padding: 0 2px;
-}
 .license {
   margin: 0;
   font-size: 0.75rem;
@@ -342,7 +350,7 @@ button.link {
 .note {
   color: var(--warn-fg);
   background: var(--warn-bg);
-  border-radius: 6px;
+  border-radius: 12px;
   padding: 8px 12px;
   font-size: 0.9rem;
   margin: 0 0 6px;
@@ -360,7 +368,7 @@ button.link {
 .answer-card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 16px;
   padding: 12px 16px;
   margin-bottom: 12px;
 }
@@ -489,14 +497,8 @@ button.link {
 }
 
 /* Eval lab */
-.eval-intro p {
-  color: var(--muted);
-  max-width: 760px;
-  margin-top: 0;
-}
 .crumbs {
-  font-size: 0.9rem;
-  color: var(--muted);
+  font-size: 0.95rem;
   margin: 0;
 }
 .table-wrap {
@@ -506,7 +508,7 @@ button.link {
   overflow-x: auto;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 16px;
   margin: 8px 0 12px;
 }
 table {
@@ -609,11 +611,14 @@ caption .sub {
   justify-content: space-between;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 16px;
   padding: 8px 12px;
+  color: var(--muted);
+}
+/* Follows the reader only once a run is picked: before that it would cover the charts. */
+.compare-bar.picking {
   position: sticky;
   bottom: 8px;
-  color: var(--muted);
 }
 .glossary {
   margin: 16px 0;
@@ -645,7 +650,7 @@ caption .sub {
 .qcard {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 16px;
   padding: 12px;
 }
 .run-card-label {
@@ -762,8 +767,10 @@ abbr {
 }
 
 .footer {
-  margin: 32px auto 24px;
-  font-size: 0.8rem;
+  margin-top: 48px;
+  padding: 24px 0 36px;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
   color: var(--muted);
 }
 .sr-only {
@@ -776,16 +783,13 @@ abbr {
 }
 
 @media (max-width: 640px) {
-  .top {
-    align-items: flex-start;
-  }
   .qcard-cols {
     grid-template-columns: 1fr;
   }
   .desc {
     max-width: 240px;
   }
-  .compare-bar {
+  .compare-bar.picking {
     position: static;
   }
 }

@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
 import { AskApp } from '@/components/ask/AskApp';
+import { PageHead } from '@/components/PageHead';
 
-export const metadata: Metadata = { title: 'Ask - rag-eval-lab' };
+export const metadata: Metadata = { title: 'Ask' };
 
 export default function AskPage() {
-  return <AskApp />;
+  return (
+    <>
+      <PageHead title="Ask" />
+      <AskApp />
+    </>
+  );
 }

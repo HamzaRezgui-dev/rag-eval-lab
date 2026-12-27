@@ -5,30 +5,47 @@ import type { Page } from '@playwright/test';
 // shapes). The numbers are arbitrary test data; QID is a real ci-fixture question.
 export const DENSE = '0b6f3c4e-1d2a-4f5b-9c8d-7e6f5a4b3c2d';
 export const HYBRID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+const FTS = '5c4d3e2f-6a7b-4c8d-9e0f-1a2b3c4d5e6f';
 export const QID = '5adde3a45542997545bbbdc2';
 const LICENSE = { spdx: 'CC-BY-SA-4.0', attribution: 'HotpotQA (Yang et al., 2018), CC BY-SA 4.0' };
 
 const group = (n: number, v: number) => ({
   n,
+  'both_hit@2': v - 0.2,
+  'both_hit@5': v - 0.1,
   'both_hit@10': v,
+  'both_hit@20': v + 0.1,
   'recall@10': v,
   'hit@10': v,
   mrr: v,
   'ndcg@10': v,
 });
-const run = (id: string, configName: string, retriever: string, v: number) => ({
+const run = (
+  id: string,
+  configName: string,
+  retriever: string,
+  v: number,
+  p50: number,
+  searchMode = 'hnsw',
+) => ({
   id,
   kind: 'retrieval',
   configName,
-  config: { name: configName, retriever, search_mode: 'hnsw' },
+  config: { name: configName, retriever, search_mode: searchMode },
   configHash: 'h',
-  searchMode: 'hnsw',
+  searchMode,
   subset: 'dev2000',
   corpusSize: 100,
   corpusHash: 'c',
   nQuestions: 2,
   liveAvailable: true,
-  metrics: { overall: group(2, v), bridge: group(1, v), comparison: group(1, v), depth: 100 },
+  metrics: {
+    overall: group(2, v),
+    bridge: group(1, v),
+    comparison: group(1, v),
+    depth: 100,
+    latency_ms: { p50, p95: p50 * 2, mean: p50, host_label: 'e2e' },
+  },
   codeVersion: 'test',
   host: { label: 'e2e' },
   createdAt: '2026-12-06T00:00:00.000Z',
@@ -39,12 +56,14 @@ const run = (id: string, configName: string, retriever: string, v: number) => ({
 });
 
 export async function mockRuns(page: Page) {
-  const dense = run(DENSE, 'dense:bge', 'dense', 0.75);
-  const hybrid = run(HYBRID, 'hybrid', 'hybrid', 0.5);
+  // All three methods, every cutoff and times: the home finding and both charts are drawn.
+  const dense = run(DENSE, 'dense:bge', 'dense', 0.75, 3);
+  const hybrid = run(HYBRID, 'hybrid', 'hybrid', 0.5, 110);
+  const fts = run(FTS, 'fts', 'fts', 0.25, 100, 'fts');
   await page.route('**/api/runs/**', async (route) => {
     const url = new URL(route.request().url());
     let body: unknown;
-    if (url.pathname === '/api/runs/latest') body = { items: [hybrid, dense] };
+    if (url.pathname === '/api/runs/latest') body = { items: [fts, hybrid, dense] };
     else if (url.pathname === '/api/runs/compare')
       body = {
         a: dense,

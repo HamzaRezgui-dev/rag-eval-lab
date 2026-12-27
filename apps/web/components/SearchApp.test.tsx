@@ -115,7 +115,7 @@ describe('SearchApp', () => {
   });
 
   it('a deep link loads the question with the linked config and marks gold paragraphs', async () => {
-    window.history.replaceState(null, '', `/?qid=${QID}&config=fts`);
+    window.history.replaceState(null, '', `/search?qid=${QID}&config=fts`);
     const fetch = mockFetch((url) =>
       url.pathname === `/api/questions/${QID}` ? json(questionDetail) : json(searchFts),
     );
@@ -135,7 +135,7 @@ describe('SearchApp', () => {
   });
 
   it('a deep link keeps its k in the URL and sends it (k 2 is offered)', async () => {
-    window.history.replaceState(null, '', `/?qid=${QID}&config=fts&k=2`);
+    window.history.replaceState(null, '', `/search?qid=${QID}&config=fts&k=2`);
     const fetch = mockFetch((url) =>
       url.pathname === `/api/questions/${QID}` ? json(questionDetail) : json(searchFts),
     );

@@ -63,6 +63,8 @@ Exact versions in `apps/web/package-lock.json` (committed).
 |---|---|---|---|
 | Next.js | MIT | 16.5.2 | https://github.com/vercel/next.js |
 | React, React DOM | MIT | 19.3.1 | https://github.com/facebook/react |
+| Figtree (`@fontsource-variable/figtree`), body font, self-hosted (license text served at `/licenses/`) | OFL-1.1 | 6.0.0 | https://github.com/fontsource/font-files |
+| Gabarito (`@fontsource-variable/gabarito`), heading font, self-hosted (license text served at `/licenses/`) | OFL-1.1 | 6.0.0 | https://github.com/fontsource/font-files |
 | sharp + libvips (optional dependency of next, unused: `images.unoptimized`) | Apache-2.0 (sharp), LGPL-3.0-or-later (libvips binaries) | 0.35.6 | https://github.com/lovell/sharp |
 | caniuse-lite (browser data used by the Next.js build) | CC-BY-4.0 (data) | via next | https://github.com/browserslist/caniuse-lite |
 | eslint-config-next (dev) | MIT | 16.5.2 | https://github.com/vercel/next.js |

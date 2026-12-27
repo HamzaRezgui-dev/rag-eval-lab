@@ -36,7 +36,7 @@ test('hostile passage content renders as text, never as HTML', async ({ page }) 
     });
   });
 
-  await page.goto('/');
+  await page.goto('/search');
   await page.getByTestId('question-input').fill('hostile fixture');
   await page.getByTestId('search').click();
 

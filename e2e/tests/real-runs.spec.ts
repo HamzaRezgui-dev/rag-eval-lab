@@ -130,7 +130,7 @@ test('open a missed question (dense, missed one, k 10) in the search page', asyn
 
   await card.getByRole('link', { name: 'Open this question in the search page' }).click();
   // dense:bge is the default live config, so the link carries no config and no k (10).
-  await expect(page).toHaveURL(new RegExp(`/\\?qid=${item.questionId}$`));
+  await expect(page).toHaveURL(new RegExp(`/search\\?qid=${item.questionId}$`));
   await expect(page.getByRole('combobox', { name: /^Retrieval/ })).toHaveValue('dense');
   await expect(page.getByTestId('picked')).toContainText(item.questionId);
   await expectSearchMatchesStored(page, item, 10);
@@ -161,7 +161,7 @@ test('open a missed question (fts, missed both, k 5) in the search page', async 
   );
 
   await card.getByRole('link', { name: 'Open this question in the search page' }).click();
-  await expect(page).toHaveURL(new RegExp(`/\\?qid=${item.questionId}&config=fts&k=5$`));
+  await expect(page).toHaveURL(new RegExp(`/search\\?qid=${item.questionId}&config=fts&k=5$`));
   await expect(page.getByRole('combobox', { name: /^Retrieval/ })).toHaveValue('fts');
   await expect(page.getByTestId('result')).toHaveCount(5);
   await expectSearchMatchesStored(page, item, 5);
@@ -211,7 +211,7 @@ test('keyboard only through the Eval lab: select two runs, compare, failures, se
   await expect(open).toBeVisible();
   await tabTo(page, open, 60);
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/\?qid=[0-9a-f]{24}&config=hybrid$/);
+  await expect(page).toHaveURL(/\/search\?qid=[0-9a-f]{24}&config=hybrid$/);
   await expect(page.getByTestId('meta')).toContainText('config hybrid - gold found:');
 });
 

@@ -12,7 +12,7 @@ test('capture search, Eval lab, compare and failure explorer', async ({ page, re
   const dense = requireRun(runs, 'dense:bge', 'exact');
   const fts = requireRun(runs, 'fts', 'fts');
 
-  await page.goto(`/?qid=${QID}&config=hybrid`);
+  await page.goto(`/search?qid=${QID}&config=hybrid`);
   await expect(page.getByTestId('meta')).toContainText('gold found: 2/2');
   await page.screenshot({ path: `${DIR}/search-hybrid.png` });
 
@@ -33,7 +33,7 @@ test('capture search, Eval lab, compare and failure explorer', async ({ page, re
     .screenshot({ path: `${DIR}/failure-card.png` });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/?qid=${QID}`);
+  await page.goto(`/search?qid=${QID}`);
   await expect(page.getByTestId('meta')).toContainText('gold found: 2/2');
   await page.screenshot({ path: `${DIR}/search-390.png` });
 });

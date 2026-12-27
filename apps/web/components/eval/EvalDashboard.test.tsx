@@ -117,6 +117,63 @@ describe('EvalDashboard', () => {
     expect(calls(fetch)[1]).toEqual(['GET', '/api/runs/latest?subset=full']);
   });
 
+  it('the cutoff buttons drive the charts and the table; other metrics keep the cutoff', async () => {
+    mockFetch(() => json(latestRuns));
+    renderDashboard();
+    await screen.findByRole('table');
+    const user = userEvent.setup();
+    const pressed = () =>
+      within(screen.getByRole('group', { name: 'Results read' }))
+        .getAllByRole('button')
+        .filter((b) => b.getAttribute('aria-pressed') === 'true')
+        .map((b) => b.textContent);
+    expect(pressed()).toEqual(['Top 10']);
+    await user.click(screen.getByRole('button', { name: 'Top 5' }));
+    expect(pressed()).toEqual(['Top 5']);
+    expect(window.location.search).toBe('?subset=dev2000&metric=both_hit%405');
+    expect(screen.getByRole('table').querySelector('caption')?.textContent).toContain('both-hit@5');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Metric' }), 'mrr');
+    expect(pressed()).toEqual(['Top 5']);
+  });
+
+  it('the charts give their values as text, for the picked question type', async () => {
+    mockFetch(() => json(latestRuns));
+    renderDashboard();
+    const charts = await screen.findByTestId('eval-charts');
+    // Fixture values of dense:bge at both_hit@10: overall 0.7, bridge 0.65, comparison 0.9.
+    expect(charts.textContent).toContain('top 10 70.0%');
+    expect(charts.textContent).toContain('65.0%');
+    expect(charts.textContent).toContain('90.0%');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Bridge' }));
+    expect(charts.textContent).toContain('top 10 65.0%');
+  });
+
+  it('claims a winner only when the stored runs show one at every cutoff', async () => {
+    mockFetch(() => json(latestRuns));
+    renderDashboard();
+    await screen.findByRole('table');
+    // The fixture does not hold every cutoff, so there is nothing to claim.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Compare the search methods',
+    );
+  });
+
+  it('says that meaning wins when it leads at every cutoff, without a claim about speed', async () => {
+    const items = latestRuns.items.map((r) => {
+      const v = r.metrics.overall?.['both_hit@10'] ?? 0;
+      const all = { 'both_hit@2': v - 0.02, 'both_hit@5': v - 0.01, 'both_hit@20': v + 0.01 };
+      return { ...r, metrics: { ...r.metrics, overall: { ...r.metrics.overall, ...all } } };
+    });
+    mockFetch(() => json({ items }));
+    renderDashboard();
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Search by meaning wins' });
+    expect(h1.parentElement?.textContent).toContain('at every cutoff.');
+    expect(document.body.textContent).not.toContain('fastest');
+    // The times leave out the question vector, and the chart itself has to say so.
+    const speed = screen.getByRole('region', { name: 'Quality against speed' });
+    expect(speed.textContent).toContain('these times leave out');
+  });
+
   it('a 503 db_timeout shows a retryable error', async () => {
     let n = 0;
     mockFetch(() =>

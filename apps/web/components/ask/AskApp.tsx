@@ -233,7 +233,6 @@ export function AskApp() {
 
   return (
     <div className="app ask">
-      <h2 className="sr-only">Ask</h2>
       <form className="search" onSubmit={onSubmit} aria-label="Ask a question">
         <label htmlFor="ask-question" className="sr-only">
           Question

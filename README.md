@@ -1,4 +1,4 @@
-# rag-eval-lab
+# RAG Evaluation Lab
 
 Retrieval-augmented question answering over HotpotQA, with an evaluation lab that
 measures how well each retrieval configuration finds the evidence a multi-hop question
@@ -245,7 +245,7 @@ open http://localhost:3000      # or: xdg-open / start
 ```
 
 Click "Random HotpotQA question", or open a known question:
-<http://localhost:3000/?qid=5adde3a45542997545bbbdc2>.
+<http://localhost:3000/search?qid=5adde3a45542997545bbbdc2>.
 
 Health of every service (also `make health`):
 

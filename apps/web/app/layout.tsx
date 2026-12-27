@@ -1,12 +1,18 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import Link from 'next/link';
 import { Nav } from '@/components/Nav';
+// Self-hosted fonts (OFL-1.1): the CSP allows fonts from this origin only.
+import '@fontsource-variable/figtree/wght.css';
+import '@fontsource-variable/gabarito/wght.css';
 import './globals.css';
+import './site.css';
 
 export const metadata: Metadata = {
-  title: 'rag-eval-lab',
+  title: { default: 'RAG Evaluation Lab', template: '%s - RAG Evaluation Lab' },
   description:
-    'Retrieval evaluation lab over HotpotQA, running on open-weight models on a CPU box.',
+    'Which search method finds both passages a question needs? Measured on 2,000 HotpotQA ' +
+    'questions with open-weight models on a CPU.',
   referrer: 'strict-origin-when-cross-origin',
 };
 
@@ -20,24 +26,27 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
         <header className="top">
-          <div className="brand">
-            <h1>rag-eval-lab</h1>
-            <p>
-              Multi-hop retrieval over HotpotQA, measured with stored and reproducible eval runs.
-              Open-weight models on a CPU-only box: Postgres full-text search, dense (bge-small,
-              ONNX) and hybrid (RRF) live, plus cited answers from a 3B model on llama.cpp.
-            </p>
+          <div className="wrap">
+            <Link href="/" className="brand">
+              RAG <span>Evaluation</span> Lab
+            </Link>
+            <Nav />
           </div>
-          <Nav />
         </header>
         <main id="main">{children}</main>
         <footer className="footer" data-testid="attribution">
-          Questions and paragraphs from HotpotQA (Yang et al., 2018), licensed{' '}
-          <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">
-            CC BY-SA 4.0
-          </a>
-          ; paragraph text from Wikipedia, CC BY-SA. Modified: paragraphs deduplicated and merged
-          into a single pool. Code: MIT.
+          <p className="wrap">
+            Questions and paragraphs from HotpotQA (Yang et al., 2018), licensed{' '}
+            <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">
+              CC BY-SA 4.0
+            </a>
+            ; paragraph text from Wikipedia, CC BY-SA. Modified: paragraphs deduplicated and merged
+            into a single pool. Code: MIT. Built by{' '}
+            <a href="https://hamzabuilds.dev" rel="noopener noreferrer">
+              Hamza Rezgui
+            </a>
+            .
+          </p>
         </footer>
       </body>
     </html>

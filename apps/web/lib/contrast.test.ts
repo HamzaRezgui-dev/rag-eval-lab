@@ -3,9 +3,14 @@ import { describe, expect, it } from 'vitest';
 
 /** WCAG 2.x AA contrast for every text/background pair used in app/globals.css. */
 const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
-const vars = Object.fromEntries(
-  [...css.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1], m[2]]),
-);
+const read = (block: string) =>
+  Object.fromEntries(
+    [...block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1], m[2]]),
+  );
+const [lightCss, darkCss = ''] = css.split('@media (prefers-color-scheme: dark)');
+const light = read(lightCss);
+/** Dark mode overrides some variables and keeps the rest. */
+const dark = { ...light, ...read(darkCss) };
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -43,17 +48,51 @@ const PAIRS: [string, string][] = [
   ['neg', 'card'],
   ['error-fg', 'error-bg'],
   ['warn-fg', 'warn-bg'],
+  ['fg', 'soft'],
+  ['muted', 'soft'],
+  ['fg', 'bar-bg'],
+  ['on-band', 'band'],
+  ['band-soft', 'band'],
+  ['on-hi', 'hi'],
+  ['on-hi', 'on-band'],
+  ['sheet-muted', 'on-band'],
+  ['bg', 'fg'],
+];
+
+/** Marks that carry meaning need 3:1 (WCAG 1.4.11). */
+const MARKS: [string, string][] = [
+  ['c-dense', 'bg'],
+  ['c-hybrid', 'bg'],
+  ['c-fts', 'bg'],
+  ['c-dense', 'bar-bg'],
+  ['c-hybrid', 'bar-bg'],
+  ['c-fts', 'bar-bg'],
+  // The lines cross the highlighted cutoff in the Eval lab chart.
+  ['c-dense', 'gold-bg'],
+  ['c-hybrid', 'gold-bg'],
+  ['c-fts', 'gold-bg'],
+  ['focus', 'bg'],
+  ['hi', 'band'],
+  ['band-line', 'band'],
 ];
 
 describe('color contrast (WCAG AA, 4.5:1 for text)', () => {
   it('reads the palette from globals.css', () => {
-    expect(Object.keys(vars).length).toBeGreaterThan(15);
+    expect(Object.keys(light).length).toBeGreaterThan(25);
+    expect(Object.keys(read(darkCss)).length).toBeGreaterThan(15);
   });
 
-  it.each(PAIRS)('--%s on --%s', (fg, bg) => {
-    expect(vars[fg], fg).toBeDefined();
-    expect(vars[bg], bg).toBeDefined();
-    expect(contrast(vars[fg], vars[bg])).toBeGreaterThanOrEqual(4.5);
+  describe.each([
+    ['light', light],
+    ['dark', dark],
+  ])('%s', (_, vars) => {
+    const check = (min: number) => (fg: string, bg: string) => {
+      expect(vars[fg], fg).toBeDefined();
+      expect(vars[bg], bg).toBeDefined();
+      expect(contrast(vars[fg], vars[bg])).toBeGreaterThanOrEqual(min);
+    };
+    it.each(PAIRS)('text --%s on --%s', check(4.5));
+    it.each(MARKS)('mark --%s on --%s', check(3));
   });
 });
 

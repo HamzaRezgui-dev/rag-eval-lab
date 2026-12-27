@@ -16,7 +16,7 @@ test('ml down: search says retry, the Retry button keeps the question @ml-down',
   const health = await request.get('/api/health');
   expect((await health.json()).deps.ml).toBe('down');
 
-  await page.goto(`/?qid=${QID}`);
+  await page.goto(`/search?qid=${QID}`);
   // The question comes from the api and the database, so it still loads.
   await expect(page.getByTestId('picked')).toContainText('Delmer Daves');
   // The app's error banner (role=alert). Next.js also renders a role=alert route announcer.
@@ -49,7 +49,7 @@ test('no vector index: dense is "not served", no retry; fts still answers @no-in
   expect(res.headers()['retry-after']).toBeUndefined();
   expect((await res.json()).code).toBe('config_unavailable');
 
-  await page.goto(`/?qid=${QID}`);
+  await page.goto(`/search?qid=${QID}`);
   // The app's error banner (role=alert). Next.js also renders a role=alert route announcer.
   const alert = page.getByTestId('error');
   await expect(alert).toHaveAttribute('role', 'alert');

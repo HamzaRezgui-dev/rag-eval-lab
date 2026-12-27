@@ -9,7 +9,7 @@ import { DENSE, HYBRID, QID, mockRuns } from './support/mock-runs';
 test('compare two runs from the Eval lab table', async ({ page }) => {
   await mockRuns(page);
   await page.goto('/eval');
-  await expect(page.getByTestId('run-row')).toHaveCount(2);
+  await expect(page.getByTestId('run-row')).toHaveCount(3);
   await page.getByRole('checkbox', { name: /Select dense:bge/ }).check();
   await page.getByRole('checkbox', { name: /Select hybrid/ }).check();
   await page.getByTestId('compare-link').click();
@@ -32,6 +32,6 @@ test('open a missed question from the failure explorer in the search page', asyn
   // run's live config (dense, the default, so no config parameter); the picked question
   // shows even if dense search is not ready in a stack without embeddings.
   await card.getByTestId('open-in-search').click();
-  await expect(page).toHaveURL(new RegExp(`/\\?qid=${QID}$`));
+  await expect(page).toHaveURL(new RegExp(`/search\\?qid=${QID}$`));
   await expect(page.getByTestId('picked')).toContainText('Delmer Daves');
 });

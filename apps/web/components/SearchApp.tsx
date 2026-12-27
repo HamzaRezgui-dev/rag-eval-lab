@@ -125,7 +125,7 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
     if (last.current) void runSearch(last.current.text, last.current.questionId);
   }
 
-  // Deep link: /?qid=<HotpotQA id>[&config=...] loads that question on first render.
+  // Deep link: /search?qid=<HotpotQA id>[&config=...] loads that question on first render.
   useEffect(() => {
     const qid = new URLSearchParams(window.location.search).get('qid');
     if (!qid || !QUESTION_ID.test(qid)) return;
@@ -152,7 +152,6 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
 
   return (
     <div className="app">
-      <h2 className="sr-only">Search</h2>
       <form className="search" onSubmit={onSubmit} aria-label="Search">
         <label htmlFor="question" className="sr-only">
           Question

@@ -1866,3 +1866,33 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   interpolated median (as `vps-slo.sh` does) and counts timeouts as over the limit. The report is
   saved after every request. "llm is started again on every way out" was not true for a signal
   during `docker stop`; it is now (lessons.md 2026-12-26).
+
+## ADR-055: Web redesign: a home page at `/`, search at `/search`, self-hosted fonts, recorded examples
+- Date: 2026-12-26
+- Status: Accepted (Hamza approved the preview)
+- Context: the site opened on an empty search form and showed its results only as a table. A visitor
+  could not tell what the project shows. A first preview in the style of hamzabuilds.dev was
+  rejected: the project needs its own look.
+- Decision (name): the site says "RAG Evaluation Lab". Domain, repository and images stay
+  `rag-eval-lab`.
+- Decision (routes): `/` is a home page and search moves to `/search`. A link in the old form
+  (`/?qid=...`) is redirected; only validated parameters are passed on.
+- Options considered (home examples): search live on each visit (spends the visitor's 30 searches a
+  minute, and fails with ml); fetch on the server (all visitors would share one client's limit);
+  write them by hand (invented results). Decision: `scripts/home-examples.mjs` records four real
+  questions from the live site into `apps/web/lib/home-examples.json`, and the page gives the date.
+  Cons: it must be run again after a release that changes the corpus or a method. The four were
+  picked to be readable, so they are illustrations; the measured shares come from the stored runs.
+- Decision (claims): headlines such as "Search by meaning wins" are computed from the stored runs
+  (`lib/methods.ts`) and fall back to neutral text when the numbers do not support them. After the
+  review (2026-12-27): the newest run of each method is used; no claim if the runs differ in corpus
+  size or number of questions; "made the results worse" needs a drop of at least 5 points (a chosen
+  margin, not a significance test); no claim about speed, because the stored times leave out
+  computing the question vector.
+- Decision (charts): hand-written SVG, no chart library: three simple charts. Values are also given
+  as text, and the table of runs stays. Series colors were checked for color blindness.
+- Decision (fonts): Figtree and Gabarito (OFL-1.1) from npm, served by us. The CSP keeps
+  `font-src 'self'` and no visitor data goes to a font host.
+- Decision (dark mode): follows the system setting, no switch. `lib/contrast.test.ts` checks every
+  text pair (4.5:1) and chart color (3:1) in both modes.
+- Revisit when: a data release changes the served corpus (record the examples again).

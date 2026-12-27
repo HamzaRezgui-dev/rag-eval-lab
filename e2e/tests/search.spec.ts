@@ -14,7 +14,7 @@ const stages = (page: Page) => page.getByTestId('timings').locator('[data-stage]
 test('dense is the default; hybrid and fts re-run the same question with their own scores', async ({
   page,
 }) => {
-  await page.goto(`/?qid=${QID}`);
+  await page.goto(`/search?qid=${QID}`);
   await expect(retrieval(page)).toHaveValue('dense');
   await expect(page.getByTestId('picked')).toContainText('Delmer Daves');
   await expect(page.getByTestId('meta')).toContainText(
@@ -51,7 +51,7 @@ test('dense is the default; hybrid and fts re-run the same question with their o
 });
 
 test('offline-only configs are listed but cannot be picked', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/search');
   for (const name of [/reranker: evaluated offline only/, /granite\): evaluated offline only/]) {
     await expect(retrieval(page).getByRole('option', { name })).toBeDisabled();
   }
@@ -60,7 +60,7 @@ test('offline-only configs are listed but cannot be picked', async ({ page }) =>
 test('deep link with qid, config and k loads that question with those settings', async ({
   page,
 }) => {
-  await page.goto(`/?qid=${QID}&config=hybrid&k=5`);
+  await page.goto(`/search?qid=${QID}&config=hybrid&k=5`);
   await expect(retrieval(page)).toHaveValue('hybrid');
   await expect(kSelect(page)).toHaveValue('5');
   await expect(page.getByTestId('result')).toHaveCount(5);
@@ -70,20 +70,20 @@ test('deep link with qid, config and k loads that question with those settings',
 });
 
 test('a deep link keeps its k in the address bar, so it can be shared again', async ({ page }) => {
-  await page.goto(`/?qid=${QID}&config=fts&k=5`);
+  await page.goto(`/search?qid=${QID}&config=fts&k=5`);
   await expect(page.getByTestId('result')).toHaveCount(5);
   await expect(page).toHaveURL(new RegExp(`\\?qid=${QID}&config=fts&k=5$`), { timeout: 2_000 });
 });
 
 test('random question of a type runs a dense search and gets a shareable URL', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/search');
   await page.getByRole('combobox', { name: /^Type/ }).selectOption('comparison');
   await page.getByRole('button', { name: 'Random HotpotQA question' }).click();
   await expect(page.getByTestId('picked')).toContainText('comparison');
   await expect(page.getByTestId('meta')).toContainText('10 paragraphs, config dense - gold found:');
   await expect(page.getByTestId('result')).toHaveCount(10);
   // Dense is the default, so it is not in the URL; the question text never is (PRIV-2).
-  expect(page.url()).toMatch(/\/\?qid=[0-9a-f]{24}$/);
+  expect(page.url()).toMatch(/\/search\?qid=[0-9a-f]{24}$/);
   const shown = page.getByRole('button', { name: 'Show gold answer' });
   await shown.click();
   await expect(page.getByRole('button', { name: 'Hide gold answer' })).toHaveAttribute(
@@ -94,7 +94,7 @@ test('random question of a type runs a dense search and gets a shareable URL', a
 });
 
 test('keyboard only: skip link, type a question, search, change config', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/search');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
 
@@ -120,7 +120,7 @@ test.describe('390 px wide (phone)', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('search results fit the width, the controls stay usable', async ({ page }) => {
-    await page.goto(`/?qid=${QID}&config=fts`);
+    await page.goto(`/search?qid=${QID}&config=fts`);
     await expect(page.getByTestId('meta')).toContainText('gold found: 1/2');
     await expect(page.getByRole('button', { name: 'Random HotpotQA question' })).toBeInViewport();
     await expect(

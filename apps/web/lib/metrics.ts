@@ -16,7 +16,9 @@ export const GROUP_LABEL: Record<Group, string> = {
 /** Metrics offered in the dashboard's metric picker, headline first. */
 export const HEADLINE_METRICS = [
   'both_hit@10',
+  'both_hit@2',
   'both_hit@5',
+  'both_hit@20',
   'recall@10',
   'hit@10',
   'mrr',

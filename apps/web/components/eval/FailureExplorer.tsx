@@ -23,6 +23,7 @@ import {
 import { wikipediaUrl } from '@/lib/text';
 import type { QuestionType, RunDetail, RunResultItem, RunResultsPage } from '@/lib/types';
 import { ErrorNotice } from '../ErrorNotice';
+import { PageHead } from '../PageHead';
 import { OFFLINE_NOTE, RunName, hostLabel } from './RunBadges';
 
 const PAGE_SIZE = 10;
@@ -193,239 +194,244 @@ export function FailureExplorer({ runId, initial }: { runId: string; initial: Re
   const scoreLabel = runData ? scoreKind(runData.config) : 'Score';
   // Any k in 1..20 is carried over, so the search page shows the same gold status.
   const searchHref = (qid: string) =>
-    `/?${searchPageQuery(qid, live ?? DEFAULT_CONFIG, filters.k)}`;
+    `/search?${searchPageQuery(qid, live ?? DEFAULT_CONFIG, filters.k)}`;
   const totalPages =
     results.status === 'ready'
       ? Math.max(1, Math.ceil(results.data.total / results.data.pageSize))
       : 1;
 
   return (
-    <div className="eval">
-      <p className="crumbs">
-        <Link href="/eval">Eval lab</Link> / Failure explorer
-      </p>
-      <h2>Failure explorer</h2>
-
-      {run.status === 'loading' && (
-        <p role="status" className="loading">
-          Loading run...
-        </p>
-      )}
-      {run.status === 'error' && (
-        <ErrorNotice error={run.error} onRetry={retry} testId="run-error" />
-      )}
-      {runData && (
-        <section aria-label="Run" className="run-head" data-testid="run-head">
-          <RunName run={runData} />
-          {typeof runData.config.description === 'string' && (
-            <p className="desc">{runData.config.description}</p>
-          )}
-          <p className="sub">
-            {runData.subset}, {runData.nQuestions} questions, {runData.corpusSize} paragraphs,{' '}
-            <code>{runData.codeVersion}</code>,{' '}
-            <time dateTime={runData.createdAt}>{fmtDate(runData.createdAt)}</time>
-            {hostLabel(runData.host) && <> on {hostLabel(runData.host)}</>}
-          </p>
-          {!runData.liveAvailable && <p className="hint">{OFFLINE_NOTE}</p>}
-          <div
-            className="table-wrap"
-            role="region"
-            aria-labelledby="run-metrics-caption"
-            tabIndex={0}
-          >
-            <table className="metrics-by-type" data-testid="run-metrics">
-              <caption id="run-metrics-caption">Metrics by question type</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Metric</th>
-                  {GROUPS.map((g) => (
-                    <th scope="col" key={g} className="num">
-                      {GROUP_LABEL[g]}
-                      {typeof groupValue(runData.metrics, g, 'n') === 'number' && (
-                        <span className="sub">n = {groupValue(runData.metrics, g, 'n')}</span>
-                      )}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {RUN_METRICS.map((m) => (
-                  <tr key={m}>
-                    <th scope="row">{metricLabel(m)}</th>
-                    {GROUPS.map((g) => (
-                      <td key={g} className="num">
-                        {fmtMetric(groupValue(runData.metrics, g, m))}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      <section aria-labelledby="questions-heading">
-        <h2 id="questions-heading" className="h3">
-          Questions
-        </h2>
-        <form
-          className="controls"
-          aria-label="Filter questions"
-          onSubmit={(e) => e.preventDefault()}
-        >
-          <label>
-            Type
-            <select
-              value={filters.type}
-              onChange={(e) => update({ type: e.target.value as QuestionType | '' })}
-              data-testid="filter-type"
-            >
-              <option value="">bridge and comparison</option>
-              <option value="bridge">bridge</option>
-              <option value="comparison">comparison</option>
-            </select>
-          </label>
-          <label>
-            Show
-            <select
-              value={filters.missed}
-              onChange={(e) => update({ missed: e.target.value as Missed | '' })}
-              data-testid="filter-missed"
-            >
-              <option value="one">missed one gold paragraph</option>
-              <option value="both">missed both gold paragraphs</option>
-              <option value="">all questions</option>
-            </select>
-          </label>
-          <label>
-            Cutoff k
-            <select
-              value={filters.k}
-              onChange={(e) => update({ k: Number(e.target.value) })}
-              data-testid="filter-k"
-            >
-              {(CUTOFF_KS.includes(filters.k)
-                ? CUTOFF_KS
-                : [...CUTOFF_KS, filters.k].sort((x, y) => x - y)
-              ).map((k) => (
-                <option key={k} value={k}>
-                  {k}
-                </option>
-              ))}
-            </select>
-          </label>
-        </form>
-
-        {results.status === 'loading' && (
+    <>
+      <PageHead
+        title="Failure explorer"
+        crumbs={
+          <>
+            <Link href="/eval">Eval lab</Link> / Failure explorer
+          </>
+        }
+      />
+      <div className="eval">
+        {run.status === 'loading' && (
           <p role="status" className="loading">
-            Loading questions...
+            Loading run...
           </p>
         )}
-        {results.status === 'error' && <ErrorNotice error={results.error} onRetry={retry} />}
-        {results.status === 'ready' && (
-          <>
+        {run.status === 'error' && (
+          <ErrorNotice error={run.error} onRetry={retry} testId="run-error" />
+        )}
+        {runData && (
+          <section aria-label="Run" className="run-head" data-testid="run-head">
+            <RunName run={runData} />
+            {typeof runData.config.description === 'string' && (
+              <p className="desc">{runData.config.description}</p>
+            )}
+            <p className="sub">
+              {runData.subset}, {runData.nQuestions} questions, {runData.corpusSize} paragraphs,{' '}
+              <code>{runData.codeVersion}</code>,{' '}
+              <time dateTime={runData.createdAt}>{fmtDate(runData.createdAt)}</time>
+              {hostLabel(runData.host) && <> on {hostLabel(runData.host)}</>}
+            </p>
+            {!runData.liveAvailable && <p className="hint">{OFFLINE_NOTE}</p>}
             <div
               className="table-wrap"
               role="region"
-              aria-labelledby="summary-caption"
+              aria-labelledby="run-metrics-caption"
               tabIndex={0}
             >
-              <table className="summary" data-testid="missed-summary">
-                <caption id="summary-caption">
-                  Gold paragraphs found in the top {results.data.k}, by question type (all questions
-                  of the run)
-                </caption>
+              <table className="metrics-by-type" data-testid="run-metrics">
+                <caption id="run-metrics-caption">Metrics by question type</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Type</th>
-                    <th scope="col" className="num">
-                      Questions
-                    </th>
-                    <th scope="col" className="num">
-                      Found both
-                    </th>
-                    <th scope="col" className="num">
-                      Missed one
-                    </th>
-                    <th scope="col" className="num">
-                      Missed both
-                    </th>
+                    <th scope="col">Metric</th>
+                    {GROUPS.map((g) => (
+                      <th scope="col" key={g} className="num">
+                        {GROUP_LABEL[g]}
+                        {typeof groupValue(runData.metrics, g, 'n') === 'number' && (
+                          <span className="sub">n = {groupValue(runData.metrics, g, 'n')}</span>
+                        )}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {results.data.summary.map((s) => (
-                    <tr key={s.type}>
-                      <th scope="row">{s.type}</th>
-                      <td className="num">{s.n}</td>
-                      <td className="num">{s.foundAll}</td>
-                      <td className="num">{s.missedOne}</td>
-                      <td className="num">{s.missedBoth}</td>
+                  {RUN_METRICS.map((m) => (
+                    <tr key={m}>
+                      <th scope="row">{metricLabel(m)}</th>
+                      {GROUPS.map((g) => (
+                        <td key={g} className="num">
+                          {fmtMetric(groupValue(runData.metrics, g, m))}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-
-            <p role="status" className="meta" data-testid="results-count">
-              {results.data.total} matching questions
-              {results.data.total > 0 && (
-                <>
-                  , page {results.data.page} of {totalPages}
-                </>
-              )}
-              .
-            </p>
-
-            {results.data.items.length === 0 ? (
-              <p className="empty" data-testid="results-empty">
-                No question matches these filters at k = {results.data.k}.
-              </p>
-            ) : (
-              <ol className="qlist">
-                {results.data.items.map((item) => (
-                  <QuestionCard
-                    key={item.questionId}
-                    item={item}
-                    k={results.data.k}
-                    depth={depth}
-                    searchHref={searchHref(item.questionId)}
-                    scoreLabel={scoreLabel}
-                  />
-                ))}
-              </ol>
-            )}
-
-            {totalPages > 1 && (
-              <nav className="pager" aria-label="Pages">
-                <button
-                  type="button"
-                  disabled={filters.page <= 1}
-                  onClick={() => update({ page: filters.page - 1 })}
-                  data-testid="prev-page"
-                >
-                  Previous
-                </button>
-                <span>
-                  Page {results.data.page} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={filters.page >= Math.min(totalPages, 500)}
-                  onClick={() => update({ page: filters.page + 1 })}
-                  data-testid="next-page"
-                >
-                  Next
-                </button>
-              </nav>
-            )}
-
-            <p className="license" data-testid="results-license">
-              {results.data.license.attribution} ({results.data.license.spdx})
-            </p>
-          </>
+          </section>
         )}
-      </section>
-    </div>
+
+        <section aria-labelledby="questions-heading">
+          <h2 id="questions-heading" className="h3">
+            Questions
+          </h2>
+          <form
+            className="controls"
+            aria-label="Filter questions"
+            onSubmit={(e) => e.preventDefault()}
+          >
+            <label>
+              Type
+              <select
+                value={filters.type}
+                onChange={(e) => update({ type: e.target.value as QuestionType | '' })}
+                data-testid="filter-type"
+              >
+                <option value="">bridge and comparison</option>
+                <option value="bridge">bridge</option>
+                <option value="comparison">comparison</option>
+              </select>
+            </label>
+            <label>
+              Show
+              <select
+                value={filters.missed}
+                onChange={(e) => update({ missed: e.target.value as Missed | '' })}
+                data-testid="filter-missed"
+              >
+                <option value="one">missed one gold paragraph</option>
+                <option value="both">missed both gold paragraphs</option>
+                <option value="">all questions</option>
+              </select>
+            </label>
+            <label>
+              Cutoff k
+              <select
+                value={filters.k}
+                onChange={(e) => update({ k: Number(e.target.value) })}
+                data-testid="filter-k"
+              >
+                {(CUTOFF_KS.includes(filters.k)
+                  ? CUTOFF_KS
+                  : [...CUTOFF_KS, filters.k].sort((x, y) => x - y)
+                ).map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </form>
+
+          {results.status === 'loading' && (
+            <p role="status" className="loading">
+              Loading questions...
+            </p>
+          )}
+          {results.status === 'error' && <ErrorNotice error={results.error} onRetry={retry} />}
+          {results.status === 'ready' && (
+            <>
+              <div
+                className="table-wrap"
+                role="region"
+                aria-labelledby="summary-caption"
+                tabIndex={0}
+              >
+                <table className="summary" data-testid="missed-summary">
+                  <caption id="summary-caption">
+                    Gold paragraphs found in the top {results.data.k}, by question type (all
+                    questions of the run)
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Type</th>
+                      <th scope="col" className="num">
+                        Questions
+                      </th>
+                      <th scope="col" className="num">
+                        Found both
+                      </th>
+                      <th scope="col" className="num">
+                        Missed one
+                      </th>
+                      <th scope="col" className="num">
+                        Missed both
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {results.data.summary.map((s) => (
+                      <tr key={s.type}>
+                        <th scope="row">{s.type}</th>
+                        <td className="num">{s.n}</td>
+                        <td className="num">{s.foundAll}</td>
+                        <td className="num">{s.missedOne}</td>
+                        <td className="num">{s.missedBoth}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p role="status" className="meta" data-testid="results-count">
+                {results.data.total} matching questions
+                {results.data.total > 0 && (
+                  <>
+                    , page {results.data.page} of {totalPages}
+                  </>
+                )}
+                .
+              </p>
+
+              {results.data.items.length === 0 ? (
+                <p className="empty" data-testid="results-empty">
+                  No question matches these filters at k = {results.data.k}.
+                </p>
+              ) : (
+                <ol className="qlist">
+                  {results.data.items.map((item) => (
+                    <QuestionCard
+                      key={item.questionId}
+                      item={item}
+                      k={results.data.k}
+                      depth={depth}
+                      searchHref={searchHref(item.questionId)}
+                      scoreLabel={scoreLabel}
+                    />
+                  ))}
+                </ol>
+              )}
+
+              {totalPages > 1 && (
+                <nav className="pager" aria-label="Pages">
+                  <button
+                    type="button"
+                    disabled={filters.page <= 1}
+                    onClick={() => update({ page: filters.page - 1 })}
+                    data-testid="prev-page"
+                  >
+                    Previous
+                  </button>
+                  <span>
+                    Page {results.data.page} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={filters.page >= Math.min(totalPages, 500)}
+                    onClick={() => update({ page: filters.page + 1 })}
+                    data-testid="next-page"
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
+
+              <p className="license" data-testid="results-license">
+                {results.data.license.attribution} ({results.data.license.spdx})
+              </p>
+            </>
+          )}
+        </section>
+      </div>
+    </>
   );
 }

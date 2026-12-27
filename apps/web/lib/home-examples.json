@@ -1,0 +1,309 @@
+{
+  "capturedAt": "2026-12-26",
+  "source": "https://rag-eval-lab.hamzabuilds.dev",
+  "items": [
+    {
+      "id": "5a7a3bed5542996c55b2dd45",
+      "label": "A band and its album",
+      "question": "Which California band, whose debut album Adrenaline appeared in 1995, has been referred to as \"the Radiohead of metal\"?",
+      "answer": "Deftones",
+      "passages": [
+        {
+          "title": "Adrenaline (album)",
+          "sentences": [
+            "Adrenaline is the debut studio album by American alternative metal band Deftones, released in 1995 by Maverick Records.",
+            " A hidden track on the album, \"Fist\", was produced by Ross Robinson, while the rest of the album was produced by Terry Date."
+          ],
+          "sentIds": [0]
+        },
+        {
+          "title": "Deftones",
+          "sentences": [
+            "Deftones is an American alternative metal band from Sacramento, California, U.S. Formed in 1988, the band was founded by Chino Moreno (lead vocals, rhythm guitar), Stephen Carpenter (lead guitar), Abe Cunningham (drums) and Dominic Garcia (bass).",
+            " During the group's first five years, the band's lineup changed several times, but stabilized in 1993 when Cunningham rejoined the group after his departure in 1990; by this time, Chi Cheng was the band's bassist.",
+            " The lineup remained stable for fifteen years, with the exception of keyboardist and turntablist Frank Delgado being added in 1999.",
+            " The band is known as one of the most experimental groups to have come from the alternative metal music scene.",
+            " They are sometimes dubbed \"the Radiohead of metal\" by critics."
+          ],
+          "sentIds": [0, 4]
+        }
+      ],
+      "methods": {
+        "dense": {
+          "totalMs": 56,
+          "results": [
+            { "title": "Adrenaline (album)", "gold": true },
+            { "title": "Deftones", "gold": true },
+            { "title": "Godspeed (band)", "gold": false },
+            { "title": "Panic! at the Disco", "gold": false },
+            { "title": "The Dead Weather", "gold": false },
+            { "title": "Horse the Band", "gold": false },
+            { "title": "Bad Animals", "gold": false },
+            { "title": "Judas Priest", "gold": false },
+            { "title": "Polar Bears (band)", "gold": false },
+            { "title": "Y&T", "gold": false }
+          ]
+        },
+        "hybrid": {
+          "totalMs": 295,
+          "results": [
+            { "title": "Steve Miller Band", "gold": false },
+            { "title": "List of Billboard 200 number-one albums of 2002", "gold": false },
+            { "title": "Adrenaline (album)", "gold": true },
+            { "title": "The Hellacopters discography", "gold": false },
+            { "title": "Deftones", "gold": true },
+            { "title": "Katatonia", "gold": false },
+            { "title": "Godspeed (band)", "gold": false },
+            { "title": "Let There Be Love (1953 Joni James album)", "gold": false },
+            { "title": "Panic! at the Disco", "gold": false },
+            { "title": "The Dead Weather", "gold": false }
+          ]
+        },
+        "fts": {
+          "totalMs": 275,
+          "results": [
+            { "title": "List of Billboard 200 number-one albums of 2002", "gold": false },
+            { "title": "The Hellacopters discography", "gold": false },
+            { "title": "Katatonia", "gold": false },
+            { "title": "Let There Be Love (1953 Joni James album)", "gold": false },
+            { "title": "Strid (band)", "gold": false },
+            { "title": "Nelly Furtado discography", "gold": false },
+            { "title": "Trisha Yearwood discography", "gold": false },
+            { "title": "Steve Miller Band", "gold": false },
+            { "title": "Sinner (Drowning Pool album)", "gold": false },
+            { "title": "Dust (Peatbog Faeries album)", "gold": false }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5a73626b55429901807db01e",
+      "label": "A mountain in Hong Kong",
+      "question": "Mount Austin Barracks is located near the Peak Tram terminus at what mountain that is also known as Mount Austin?",
+      "answer": "Victoria Peak",
+      "passages": [
+        {
+          "title": "Mount Austin Barracks",
+          "sentences": [
+            "Mount Austin Barracks was a British Army base in Hong Kong during British rule.",
+            " It was acquired in 1897 and developed from the former Mount Austin Hotel.",
+            " It is named after John Gardiner Austin, former Hong Kong Colonial Secretary.",
+            " It was located near the Peak Tram terminus at Victoria Peak."
+          ],
+          "sentIds": [0, 3]
+        },
+        {
+          "title": "Victoria Peak",
+          "sentences": [
+            "Victoria Peak (, or previously ) is a mountain in the western half of Hong Kong Island.",
+            " It is also known as Mount Austin, and locally as The Peak.",
+            " With an elevation of 552 m , it is the highest mountain on Hong Kong island, ranked 31 in terms of elevation in the Hong Kong Special Administrative Region (Tai Mo Shan is the highest point in the Hong Kong Special Administrative Region with an elevation of 957 m)."
+          ],
+          "sentIds": [1]
+        }
+      ],
+      "methods": {
+        "dense": {
+          "totalMs": 29,
+          "results": [
+            { "title": "Mount Austin Barracks", "gold": true },
+            { "title": "The Peak (Peak Tram)", "gold": false },
+            { "title": "Peak Tower", "gold": false },
+            { "title": "Victoria Gap", "gold": false },
+            { "title": "Victoria Peak", "gold": true },
+            { "title": "Gate Lodge", "gold": false },
+            { "title": "San Antonio", "gold": false },
+            { "title": "American Border Peak", "gold": false },
+            { "title": "Bear Mountain (Connecticut)", "gold": false },
+            { "title": "Sand Mountain (Alabama)", "gold": false }
+          ]
+        },
+        "hybrid": {
+          "totalMs": 449,
+          "results": [
+            { "title": "Mount Austin Barracks", "gold": true },
+            { "title": "Peak Tower", "gold": false },
+            { "title": "Bear Mountain (Connecticut)", "gold": false },
+            { "title": "The Peak (Peak Tram)", "gold": false },
+            { "title": "Pico Peak", "gold": false },
+            { "title": "Mount Lu", "gold": false },
+            { "title": "Mount Hubley (Alaska)", "gold": false },
+            { "title": "Victoria Peak", "gold": true },
+            { "title": "Sumas Peak", "gold": false },
+            { "title": "American Border Peak", "gold": false }
+          ]
+        },
+        "fts": {
+          "totalMs": 475,
+          "results": [
+            { "title": "Nashville Terminal Subdivision", "gold": false },
+            { "title": "Mount Harwood", "gold": false },
+            { "title": "Gile Mountain", "gold": false },
+            { "title": "Bear Mountain (Connecticut)", "gold": false },
+            { "title": "Coast Mountains", "gold": false },
+            { "title": "Piedmont Mountains", "gold": false },
+            { "title": "New York Mountain Trail", "gold": false },
+            { "title": "Mount Austin Barracks", "gold": true },
+            { "title": "Mount Hubley (Alaska)", "gold": false },
+            { "title": "Peak Tower", "gold": false }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5a775f8a5542994aec3b72ba",
+      "label": "A singer and a soundtrack",
+      "question": "Who is the American singer-songwriter, who won an award for Best Female Video at the 2009 MTV Video Music Awards, and wrote a song for the 'AT&T Team USA Soundtrack'?",
+      "answer": "Taylor Swift",
+      "passages": [
+        {
+          "title": "Taylor Swift videography",
+          "sentences": [
+            "American singer-songwriter Taylor Swift has released four video albums and has appeared in thirty-eight music videos, five films and three television shows.",
+            " From her eponymous debut album (2006), she released music videos for the singles \"Tim McGraw\", \"Teardrops on My Guitar\", \"Our Song\", and \"Picture to Burn\", all directed by Trey Fanjoy and released from 2006–08.",
+            " For the second of these, she earned an MTV Video Music Award for Best New Artist nomination.",
+            " She followed with three other music videos in 2008—\"Beautiful Eyes\" from her extended play of the same name, \"Change\" from the \"AT&T Team USA Soundtrack\" and \"Love Story\" from her second album \"Fearless\" (2008).",
+            " The latter was nominated for two awards at the 2009 CMT Music Awards—Video of the Year and Female Video of the Year.",
+            " For the video of \"You Belong with Me\" she won Best Female Video at the 2009 MTV Video Music Awards.",
+            " During her acceptance speech, she was interrupted by rapper Kanye West, which sparked controversy and received much media attention."
+          ],
+          "sentIds": [0, 5]
+        },
+        {
+          "title": "Change (Taylor Swift song)",
+          "sentences": [
+            "\"Change\" is a song performed by American singer-songwriter Taylor Swift.",
+            " Swift self-penned the song and co-produced it alongside Nathan Chapman.",
+            " The song was released on August 8, 2008, with all proceeds being donated to the United States Olympic team.",
+            " \"Change\" was written about Swift's hopes and aspirations in regards to succeeding, although being signed to the smallest record label in Nashville, Tennessee.",
+            " The track was later chosen as one of the themes for the 2008 Summer Olympics and was included on the \"AT&T Team USA Soundtrack\", which was released August 7, 2008.",
+            " The song was later included on Swift's second studio album \"Fearless\", which was released in November 2008.",
+            " \"Change\" is musically pop rock and uses divergent string instruments.",
+            " Lyrically, it speaks of overcoming obstacles and achieving victory."
+          ],
+          "sentIds": [4]
+        }
+      ],
+      "methods": {
+        "dense": {
+          "totalMs": 39,
+          "results": [
+            { "title": "Taylor Swift videography", "gold": true },
+            { "title": "Change (Taylor Swift song)", "gold": true },
+            { "title": "When I Look at You", "gold": false },
+            { "title": "Our Song (Taylor Swift song)", "gold": false },
+            { "title": "Fifteen (song)", "gold": false },
+            { "title": "The Story of Us (song)", "gold": false },
+            { "title": "Dead and Gone", "gold": false },
+            { "title": "Fearless (Taylor Swift song)", "gold": false },
+            { "title": "We Are Never Ever Getting Back Together", "gold": false },
+            { "title": "Adele", "gold": false }
+          ]
+        },
+        "hybrid": {
+          "totalMs": 801,
+          "results": [
+            { "title": "Taylor Swift videography", "gold": true },
+            { "title": "Beyoncé videography", "gold": false },
+            { "title": "Lady Gaga videography", "gold": false },
+            { "title": "Dead and Gone", "gold": false },
+            { "title": "American Country Awards", "gold": false },
+            { "title": "2015 MTV Video Music Awards", "gold": false },
+            { "title": "Frozen (soundtrack)", "gold": false },
+            { "title": "MTV Video Music Award for Best Dance Video", "gold": false },
+            { "title": "Premio Lo Nuestro 2003", "gold": false },
+            { "title": "Change (Taylor Swift song)", "gold": true }
+          ]
+        },
+        "fts": {
+          "totalMs": 679,
+          "results": [
+            { "title": "MTV Video Music Award for Best Dance Video", "gold": false },
+            { "title": "Premio Lo Nuestro 2003", "gold": false },
+            { "title": "Whitney Houston videography", "gold": false },
+            { "title": "Taylor Swift videography", "gold": true },
+            { "title": "MTV Video Music Award for Best Alternative Video", "gold": false },
+            { "title": "Musical composition", "gold": false },
+            { "title": "Kelly Clarkson videography", "gold": false },
+            { "title": "Lady Gaga videography", "gold": false },
+            { "title": "List of Good Charlotte awards and nominations", "gold": false },
+            { "title": "MTV Video Music Brazil", "gold": false }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5a7296815542991f9a20c515",
+      "label": "Coffee in space",
+      "question": "Who brewed the first espresso coffee in space, Patrick Baudry or Samantha Cristoforetti?",
+      "answer": "Samantha Cristoforetti",
+      "passages": [
+        {
+          "title": "Samantha Cristoforetti",
+          "sentences": [
+            "Samantha Cristoforetti (] ; born 26 April 1977 in Milan) is an Italian European Space Agency astronaut, Italian Air Force pilot and engineer.",
+            " She holds the record for the longest uninterrupted spaceflight of a European astronaut (199 days, 16 hours), and until June 2017 held the record for the longest single space flight by a woman until this was broken by Peggy Whitson.",
+            " She is also the first Italian woman in space.",
+            " Samantha Cristoforetti is also known as the first person who brewed an espresso coffee in space."
+          ],
+          "sentIds": [0, 3]
+        },
+        {
+          "title": "Patrick Baudry",
+          "sentences": [
+            "Patrick Pierre Roger Baudry (born March 6, 1946 in Cameroon), is a retired Lieutenant Colonel in the French Air Force and a former CNES astronaut.",
+            " In 1985, he became the second French citizen in space, after Jean-Loup Chrétien, when he flew aboard NASA's Space Shuttle mission STS-51-G."
+          ],
+          "sentIds": [0, 1]
+        }
+      ],
+      "methods": {
+        "dense": {
+          "totalMs": 31,
+          "results": [
+            { "title": "Samantha Cristoforetti", "gold": true },
+            { "title": "ISSpresso", "gold": false },
+            { "title": "Patrick Baudry", "gold": true },
+            { "title": "The Thrilling Adventures of Lovelace and Babbage", "gold": false },
+            { "title": "Samuel R. Delany", "gold": false },
+            { "title": "Dafydd Williams", "gold": false },
+            { "title": "Dana Brunetti", "gold": false },
+            { "title": "Julie Delpy", "gold": false },
+            { "title": "Samantha Spiro", "gold": false },
+            { "title": "Valentina Tereshkova", "gold": false }
+          ]
+        },
+        "hybrid": {
+          "totalMs": 249,
+          "results": [
+            { "title": "Samantha Cristoforetti", "gold": true },
+            { "title": "ISSpresso", "gold": false },
+            { "title": "Patrick Baudry", "gold": true },
+            { "title": "Espresso", "gold": false },
+            { "title": "Espresso machine", "gold": false },
+            { "title": "List of Billboard 200 number-one albums of 2002", "gold": false },
+            { "title": "The Thrilling Adventures of Lovelace and Babbage", "gold": false },
+            { "title": "Samuel R. Delany", "gold": false },
+            { "title": "Patrick Henry High School (Ashland, Virginia)", "gold": false },
+            { "title": "Dafydd Williams", "gold": false }
+          ]
+        },
+        "fts": {
+          "totalMs": 196,
+          "results": [
+            { "title": "List of Billboard 200 number-one albums of 2002", "gold": false },
+            { "title": "Samantha Cristoforetti", "gold": true },
+            { "title": "ISSpresso", "gold": false },
+            { "title": "Espresso machine", "gold": false },
+            { "title": "Patrick Henry High School (Ashland, Virginia)", "gold": false },
+            { "title": "Espresso", "gold": false },
+            { "title": "Hollys Coffee", "gold": false },
+            { "title": "Classifying space", "gold": false },
+            { "title": "First National of Nebraska", "gold": false },
+            { "title": "First Folio Theatre", "gold": false }
+          ]
+        }
+      }
+    }
+  ]
+}

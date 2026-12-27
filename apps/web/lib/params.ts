@@ -50,6 +50,15 @@ export function searchPageQuery(qid: string | null, config: LiveConfig, k: numbe
   return qs.toString();
 }
 
+/** Search page URL for a link made when search lived at / (/?qid=...), else null. */
+export function legacySearchUrl(sp: RawParams): string | null {
+  const qid = one(sp.qid);
+  if (sp.qid === undefined && sp.config === undefined && sp.k === undefined) return null;
+  const { config, k } = parseSearchPage(sp);
+  const query = searchPageQuery(qid && QUESTION_ID.test(qid) ? qid : null, config, k);
+  return query ? `/search?${query}` : '/search';
+}
+
 export function parseEvalPage(sp: RawParams): { subset: Subset; metric: string } {
   const subset = one(sp.subset) as Subset;
   const metric = one(sp.metric) ?? '';

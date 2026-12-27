@@ -15,6 +15,7 @@ import {
 } from '@/lib/metrics';
 import type { CompareRow, RunComparison, RunDetail } from '@/lib/types';
 import { ErrorNotice } from '../ErrorNotice';
+import { PageHead } from '../PageHead';
 import { OFFLINE_NOTE, RunName, hostLabel } from './RunBadges';
 
 type State =
@@ -136,57 +137,63 @@ export function CompareView({ ids }: { ids: [string, string] }) {
   }, []);
 
   return (
-    <div className="eval">
-      <p className="crumbs">
-        <Link href="/eval">Eval lab</Link> / Compare
-      </p>
-      <h2>Compare two runs</h2>
-      {state.status === 'loading' && (
-        <p role="status" className="loading">
-          Loading comparison...
-        </p>
-      )}
-      {state.status === 'error' && <ErrorNotice error={state.error} onRetry={retry} />}
-      {state.status === 'ready' && (
-        <>
-          <div className="run-cards">
-            <RunCard label="A" run={state.data.a} />
-            <RunCard label="B" run={state.data.b} />
-          </div>
-          <p>
-            <Link href={`/eval/compare?ids=${b},${a}`} data-testid="swap">
-              Swap A and B
-            </Link>
+    <>
+      <PageHead
+        title="Compare two runs"
+        crumbs={
+          <>
+            <Link href="/eval">Eval lab</Link> / Compare
+          </>
+        }
+      />
+      <div className="eval">
+        {state.status === 'loading' && (
+          <p role="status" className="loading">
+            Loading comparison...
           </p>
-          {!state.data.sameCorpus && (
-            <p className="warning" role="note" data-testid="corpus-warning">
-              <strong>Not comparable:</strong> these runs searched different corpora (different
-              corpus hashes), so their metrics measure different tasks.
+        )}
+        {state.status === 'error' && <ErrorNotice error={state.error} onRetry={retry} />}
+        {state.status === 'ready' && (
+          <>
+            <div className="run-cards">
+              <RunCard label="A" run={state.data.a} />
+              <RunCard label="B" run={state.data.b} />
+            </div>
+            <p>
+              <Link href={`/eval/compare?ids=${b},${a}`} data-testid="swap">
+                Swap A and B
+              </Link>
             </p>
-          )}
-          {(!state.data.a.liveAvailable || !state.data.b.liveAvailable) && (
-            <p className="hint">{OFFLINE_NOTE}</p>
-          )}
-          {state.data.rows.length === 0 ? (
-            <p className="empty" data-testid="compare-empty">
-              These runs share no metric to compare.
-            </p>
-          ) : (
-            <>
-              <p className="hint">
-                Δ is B minus A, computed by the API. Every metric here is higher-is-better, so a
-                positive Δ means B ranks the gold paragraphs better.
+            {!state.data.sameCorpus && (
+              <p className="warning" role="note" data-testid="corpus-warning">
+                <strong>Not comparable:</strong> these runs searched different corpora (different
+                corpus hashes), so their metrics measure different tasks.
               </p>
-              <div className="compare-grid">
-                {GROUPS.map((g) => {
-                  const rows = state.data.rows.filter((r) => r.group === g);
-                  return rows.length > 0 && <GroupTable key={g} group={g} rows={rows} />;
-                })}
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
+            )}
+            {(!state.data.a.liveAvailable || !state.data.b.liveAvailable) && (
+              <p className="hint">{OFFLINE_NOTE}</p>
+            )}
+            {state.data.rows.length === 0 ? (
+              <p className="empty" data-testid="compare-empty">
+                These runs share no metric to compare.
+              </p>
+            ) : (
+              <>
+                <p className="hint">
+                  Δ is B minus A, computed by the API. Every metric here is higher-is-better, so a
+                  positive Δ means B ranks the gold paragraphs better.
+                </p>
+                <div className="compare-grid">
+                  {GROUPS.map((g) => {
+                    const rows = state.data.rows.filter((r) => r.group === g);
+                    return rows.length > 0 && <GroupTable key={g} group={g} rows={rows} />;
+                  })}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }
