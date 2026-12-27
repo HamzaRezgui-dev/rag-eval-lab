@@ -97,7 +97,8 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
   run from Coolify's compose directory (assumption A3 holds; deploy.md 11.3).
 - **For Hamza**: `docs/runbook.md` measurements on the VPS (one Ask had a TTFT of 12.0 s at the client;
   a single sample, not a result).
-- **Web redesign, part 1: built 2026-12-26, reviewed 2026-12-27, not deployed yet** (ADR-055): home
+- **Web redesign, part 1: built 2026-12-26, reviewed and live 2026-12-27** (pin `8d168db`,
+  deployed at `01fc093`; ADR-055): home
   page at `/`, search moved to `/search` (old links redirect), charts in the Eval lab, new look with
   dark mode, name "RAG Evaluation Lab" on the site.
   - Review: no blockers, 5 should-fix, all fixed by the main session (no second review): no claim
@@ -109,7 +110,9 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
     in CI). ml not run: no change in ml or db.
   - Nits left open: line ends in the cutoff chart show a value but no method name (legend, hover and
     the text list have it); README still shows the M1 screenshot and an M3 status line (writer step).
-- **Next**: Hamza redeploys once the images are pinned (no data import needed), then part 2: the
+- **Auto-deploy works since 2026-12-27** (GitHub webhook, deploy.md step 10). Watch Paths in Coolify not
+  confirmed: until then every push to `main` restarts the site, so docs commits wait.
+- **Next**: redesign part 2: the
   layouts of the Search and Ask pages, which so far only have the new colors and fonts.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 

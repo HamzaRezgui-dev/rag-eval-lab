@@ -351,6 +351,12 @@ project, deploy only on pin commits:
   compose resources). Otherwise: auto-deploy **off**, and click Deploy after each pin
   commit.
 - CI never calls Coolify, and GitHub holds no Coolify token (threat model SC-1).
+- As set up on 2026-12-27: Auto deploy "Deploy on push (webhooks)" in Coolify, and a webhook in the
+  GitHub repository (push event only, `application/json`, with a secret that is also in Coolify's
+  Webhooks page). The Auto deploy setting alone does nothing: the first pin after it was not
+  deployed, because nothing told Coolify about the push. To check: repository Settings, Webhooks,
+  Recent Deliveries; a push must show 200 and "Deployment queued".
+- Watch Paths: not confirmed yet. Without it, every push to `main` restarts the stack.
 
 ## 11. Load the data: release bundle (ADR-022, ADR-051)
 
@@ -541,6 +547,7 @@ The digests are in `docker-compose.prod.yml` at the pin commit.
 |---|---|---|---|
 | 2026-12-26 | `7cdf112` | `0a2cb41` | first deploy, Coolify 4.7.13; `/api/health`: db ok, llm ok, ml degraded (no data yet) |
 | 2026-12-26 | `7dd1900` | `c0e570b` | trusts data release r1; `data-r1` (dev2000) imported and active as `rag_r1` at 21:15 UTC; full smoke 7/7 |
+| 2026-12-27 | `01fc093` | `9e399dd` | web redesign part 1; first deploy started by the GitHub webhook; `/search` 503 at 18:23:19 and 200 at 18:23:29 (local time); smoke 9/9 without an ask |
 
 ## What is verified, and what is not
 
