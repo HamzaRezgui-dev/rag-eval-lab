@@ -1902,4 +1902,9 @@ All four recommendations accepted. The implementer of each item writes the ADR.
 - Subset menu (Hamza, 2026-12-27): dev2000 and full only. ci is the test fixture: reachable by link
   (`/eval?subset=ci`, used by the e2e tests), never offered. A subset without runs is listed as "not
   evaluated yet" and cannot be picked, so `full` opens by itself once its runs are released.
+- `full` ships as runs, not as the served corpus (2026-12-27, data release 2): the bundle has
+  `--subset dev2000 --extra-subset full`. Search and Ask keep dev2000, so the relevance gate
+  (ADR-044) and the stored answers (ADR-048) stay valid, the VPS searches the same corpus as before,
+  and `SERVE_SUBSET` does not change. Rejected for now: serving `full` (both re-measured, more
+  memory, search down between the deploy and the import) only to show its results.
 - Revisit when: a data release changes the served corpus (record the examples again).

@@ -115,8 +115,12 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
 - **Redesign part 2: built 2026-12-27, local, not pushed, waiting for Hamza's look** (ADR-055, "Part 2"):
   Search and Ask layouts; the subset menu offers dev2000 and full only. Web 602, Playwright 62/62.
   No reviewer pass yet.
-- **Next**: Hamza approves part 2, then review, push, pin (the pin deploys by itself). Then the VPS
-  measurements (`docs/runbook.md`), then the writer step.
+- **`full` evaluated 2026-12-27** (bge and fts configs; lessons.md, `eval/reports/full/summary.md`). Bundle
+  `bundles/rag-eval-lab-r2.tar` (local, not published): dev2000 served, runs of both; import rehearsed.
+  Database: compose project `rag-eval-lab-r2` (template `rag` has both corpora).
+- **Next**: Hamza approves part 2 and r2. Then: review, publish `data-r2` on GitHub, push, pin, Hamza
+  imports r2 on the VPS (deploy.md 11.3). Then the VPS measurements (`docs/runbook.md`), then the
+  writer step.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 
 - **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,

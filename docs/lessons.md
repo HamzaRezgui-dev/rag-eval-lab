@@ -1435,3 +1435,19 @@ and settings (threads, context size, k).
   and questions required; a full mock, and the tests first assert that both charts are there.
 - Lesson: computing a claim from data does not make it true. Check what the number measures, and
   check that a test sees the thing it is meant to test.
+
+### 2026-12-27: evaluating `full` (7,405 questions, 66,581 paragraphs)
+- Result, dev machine, code `01fc093`, both_hit@10: dense exact 0.676, dense HNSW 0.660, hybrid 0.536,
+  fts 0.041 (dev2000: 0.738, 0.731, 0.582, 0.098). Same order, all lower: 3.4 times more paragraphs
+  compete. HNSW loses more to exact than on dev2000 (0.016 against 0.007) at the same ef_search 200,
+  which was chosen on dev2000. Median search time: 5 ms, 99 ms, 366 ms, 352 ms.
+- Time: embedding and index 25 min, runs 1 min (HNSW), 12 min (exact), 51 min each (fts, hybrid).
+- What went wrong: dev2000 and `full` were put in one database, and the HNSW run refused to start. All
+  corpora of an embedder share one index and are filtered afterwards, so the scores would have been
+  wrong. The guard from M2 caught it after the embedding, before any number was stored.
+- Fix: measure with only `full` in the database, then load the published dev2000 rows from bundle r1.
+  Its scores stay the published ones.
+- Also: the first start "finished" in one second with exit code 0. The command named `cli.py`, which
+  defines the commands but runs nothing. The restart checks the row count after ingest.
+- Bundle r2: 79.4 MB, 10 runs. Import rehearsed: 38.6 s, ops peak 93 MB, all checks passed, smoke 7/7.
+- Lesson: a job that ends much too fast is a failure until its rows are counted.

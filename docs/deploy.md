@@ -381,8 +381,12 @@ cat bundles/rag-eval-lab-r1.tar.sha256          # "<sha256>  rag-eval-lab-r1.tar
 It refuses to write a bundle that would not import (stored hashes differ from the rows,
 no parity run, a corpus not ready).
 
-**Second release (`full`), not now.** `full` is not embedded or evaluated yet. That release
-needs, in order: embed `full` and run its evals on the dev machine; re-measure the relevance
+**Release 2 (`rag-eval-lab-r2.tar`, `releases/r2.sha256`)** adds the runs of `full` to the Eval lab
+and still serves `dev2000`: export with `--subset dev2000 --extra-subset full`. Nothing changes in the
+prod file. An HNSW run needs one embedded corpus per database, so evaluate `full` in a database of
+its own and load the dev2000 rows afterwards (lessons.md, 2026-12-27).
+
+**Serving `full`, not now.** That needs, in order: re-measure the relevance
 gate on it (ADR-044) and re-check how many stored answers still match (ADR-048); export with
 `--subset full --extra-subset dev2000`; set `SERVE_SUBSET: full` in the prod file (ml and
 api) and in `check-compose-prod.mjs`; then publish, pin, deploy and import. Between that

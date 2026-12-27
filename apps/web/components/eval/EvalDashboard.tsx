@@ -31,7 +31,7 @@ type State =
 
 const SUBSET_LABEL: Record<string, string> = {
   dev2000: 'dev2000 (2,000 questions)',
-  full: 'full (validation split)',
+  full: 'full (7,405 questions)',
   ci: 'ci (CI fixture)',
 };
 
