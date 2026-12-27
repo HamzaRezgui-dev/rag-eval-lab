@@ -25,6 +25,19 @@ test('a link from when search lived at / still opens that search', async ({ page
   await expect(page.getByTestId('picked')).toContainText('Delmer Daves');
 });
 
+test('the tab icon: every linked file and /favicon.ico answer with an image', async ({ page }) => {
+  await page.goto('/');
+  const links = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((all) => all.map((l) => (l as HTMLLinkElement).href));
+  expect(links.length).toBeGreaterThanOrEqual(3);
+  for (const url of [...links, '/favicon.ico']) {
+    const res = await page.request.get(url);
+    expect(res.status(), url).toBe(200);
+    expect(res.headers()['content-type'], url).toMatch(/^image\//);
+  }
+});
+
 test('the web fonts load from this origin under the CSP', async ({ page }) => {
   await page.goto('/');
   const loaded = await page.evaluate(async () => {

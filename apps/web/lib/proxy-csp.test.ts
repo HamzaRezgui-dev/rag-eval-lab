@@ -21,12 +21,9 @@ describe('which requests get the CSP', () => {
   });
 
   // These answer with the HTML 404 page, which needs the CSP like any other page.
-  it.each(['/api', '/api-nope', '/healthzz', '/healthz/nope', '/favicon.ico', '/nope'])(
-    '%s, a 404 page',
-    (url) => {
-      expect(matches(url)).toBe(true);
-    },
-  );
+  it.each(['/api', '/api-nope', '/healthzz', '/healthz/nope', '/nope'])('%s, a 404 page', (url) => {
+    expect(matches(url)).toBe(true);
+  });
 
   it.each(['/api/runs', '/healthz', '/_next/static/chunks/a.js', '/_next/image?url=x'])(
     '%s is skipped',

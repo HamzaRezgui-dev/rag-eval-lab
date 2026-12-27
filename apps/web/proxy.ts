@@ -30,6 +30,6 @@ export const config = {
   // The Next.js guide also skips requests with a prefetch header. We do not: any client can
   // send one, and would get a page without a CSP (security report I-1).
   // The exclusions are exact on purpose: a bare `api` prefix also skipped the HTML 404 pages
-  // of /api and /api-nope. There is no favicon file, so /favicon.ico is a 404 page as well.
+  // of /api and /api-nope. The icon files keep the CSP header too, which does no harm.
   matcher: ['/((?!api/|healthz$|_next/static/|_next/image$).*)'],
 };

@@ -121,7 +121,12 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
   Database: compose project `rag-eval-lab-r2` (template `rag` has both corpora).
 - **Part 2 and `full` live since 2026-12-27** (pin `2f5159a`): `data-r2` imported and active as `rag_r2`
   in 44.58 s, ANN overlap 0.99495, FTS replay 50/50, ops peak 153 MB; live smoke 9/9 (no Ask).
-- **Next**: the VPS measurements (`docs/runbook.md`), then the writer step.
+- **Finishing (2026-12-27)**: live latency measured (`docs/vps-measurements.md`: Ask first token p50 8.1 s, dense
+  search 51 ms); Hamza dropped the other VPS measurements (portfolio project). README rewritten, its details
+  moved to `docs/evaluation.md`; `docs/case-study.md` written; tab icon added. `docs/interview-notes.md` is local
+  only (`.git/info/exclude`). Web 608, Playwright 63/63.
+- **Next**: Hamza reads README and case study, then push, pin, and put the case study on hamzabuilds.dev.
+  Later, optional: M6 (second search step), M7. CI goes red when the waivers expire on 2027-01-12.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 
 - **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,
