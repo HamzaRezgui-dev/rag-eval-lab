@@ -413,8 +413,8 @@ only, so use a root shell (`sudo -i`).
 ```sh
 P=<resource uuid>
 cd "/data/coolify/applications/$P"
-URL=https://github.com/hamzarezgui-dev/rag-eval-lab/releases/download/data-r1/rag-eval-lab-r1.tar
-SHA=<the 64 hex characters from releases/r1.sha256>
+URL=https://github.com/hamzarezgui-dev/rag-eval-lab/releases/download/data-r2/rag-eval-lab-r2.tar
+SHA=dd9e2bb7d2d18e6d3d239a554177e6b940cd140819adae678c1ecf577ba636f9   # releases/r2.sha256
 
 # 1. download (egress, no credentials); stored as /bundles/<sha256>.tar
 docker compose -p "$P" --profile tools run --rm bundle-fetch "$URL" "$SHA"

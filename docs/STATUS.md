@@ -113,12 +113,13 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
 - **Auto-deploy works since 2026-12-27** (GitHub webhook, deploy.md step 10). Watch Paths in Coolify not
   confirmed: until then every push to `main` restarts the site, so docs commits wait.
 - **Redesign part 2: built 2026-12-27, local, not pushed, waiting for Hamza's look** (ADR-055, "Part 2"):
-  Search and Ask layouts; the subset menu offers dev2000 and full only. Web 602, Playwright 62/62.
-  No reviewer pass yet.
-- **`full` evaluated 2026-12-27** (bge and fts configs; lessons.md, `eval/reports/full/summary.md`). Bundle
-  `bundles/rag-eval-lab-r2.tar` (local, not published): dev2000 served, runs of both; import rehearsed.
+  Search and Ask layouts; the subset menu offers dev2000 and full only. Web 609, Playwright 62/62.
+  Reviewer pass 2026-12-27: no blockers, 4 should-fix and 5 nits, all fixed (verdict on stale results,
+  search links of `full` runs, streaming text in yellow, a doc number).
+- **`full` evaluated 2026-12-27** (bge and fts configs; lessons.md, `eval/reports/full/summary.md`). Bundle r2
+  published as GitHub release `data-r2`: dev2000 served, runs of both; import rehearsed.
   Database: compose project `rag-eval-lab-r2` (template `rag` has both corpora).
-- **Next**: Hamza approves part 2 and r2. Then: review, publish `data-r2` on GitHub, push, pin, Hamza
+- **Next**: push, pin (approved by Hamza 2026-12-27), then Hamza
   imports r2 on the VPS (deploy.md 11.3). Then the VPS measurements (`docs/runbook.md`), then the
   writer step.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.

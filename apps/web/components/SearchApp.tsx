@@ -48,6 +48,8 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
   const [picked, setPicked] = useState<QuestionDetail | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
   const [response, setResponse] = useState<SearchResponse | null>(null);
+  // The dataset question `response` answers. The verdict must never judge another one.
+  const [answeredId, setAnsweredId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const inflight = useRef<AbortController | null>(null);
@@ -66,6 +68,7 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
         ctrl.signal,
       );
       setResponse(res);
+      setAnsweredId(questionId ?? null);
     } catch (err) {
       if (isAbort(err)) return;
       setResponse(null);
@@ -156,7 +159,8 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
   const rankOf = new Map(
     response?.results.filter((r) => r.gold?.isGold).map((r) => [r.chunkId, r.rank]),
   );
-  const missing = gold.filter((g) => !rankOf.has(g.chunkId));
+  const judged = response !== null && pickedMatches && answeredId === picked.id;
+  const missing = judged ? gold.filter((g) => !rankOf.has(g.chunkId)) : [];
   const nFound = gold.length - missing.length;
   const scoreLabel = response ? scoreKind(response.config) : '';
 
@@ -250,14 +254,14 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
             <div className="split-side">
               {pickedMatches && (
                 <section className="picked" data-testid="picked" aria-label="Picked question">
-                  <h2>{response ? foundTitle(nFound, gold.length) : 'Needed passages'}</h2>
+                  <h2>{judged ? foundTitle(nFound, gold.length) : 'Needed passages'}</h2>
                   <ul className="needed">
                     {gold.map((g) => {
-                      const rank = rankOf.get(g.chunkId);
+                      const rank = judged ? rankOf.get(g.chunkId) : undefined;
                       return (
                         <li key={g.chunkId} className={rank ? 'hit' : undefined}>
                           <span>{g.title}</span>
-                          {response && <span>{rank ? `#${rank}` : 'not found'}</span>}
+                          {judged && <span>{rank ? `#${rank}` : 'not found'}</span>}
                         </li>
                       );
                     })}
@@ -283,7 +287,7 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
                 <div className="search-facts">
                   <p className="meta" data-testid="meta">
                     {response.results.length} paragraphs, config <code>{response.config}</code>
-                    {gold.length > 0 && (
+                    {judged && gold.length > 0 && (
                       <>
                         {' '}
                         - gold found: {nFound}/{gold.length}

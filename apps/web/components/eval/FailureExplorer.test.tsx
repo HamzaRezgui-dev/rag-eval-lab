@@ -121,6 +121,32 @@ describe('FailureExplorer', () => {
     expect(window.location.search).toBe('?type=bridge&missed=all&k=5');
   });
 
+  it('a run on full has no search links and says why: Search serves another corpus', async () => {
+    api({ ...runDenseDetail, subset: 'full' });
+    render(<FailureExplorer runId={RUN_DENSE} initial={DEFAULT_RESULTS_FILTERS} />);
+    await screen.findAllByTestId('question-card');
+    expect((await screen.findByTestId('runs-only-note')).textContent).toContain('dev2000');
+    expect(screen.queryByTestId('open-in-search')).toBeNull();
+  });
+
+  it('says where a long list stops (the api serves 500 pages)', async () => {
+    mockFetch((url) =>
+      json(
+        url.pathname.endsWith('/results')
+          ? { ...resultsPage, total: 7405, page: 500 }
+          : runDenseDetail,
+      ),
+    );
+    render(
+      <FailureExplorer runId={RUN_DENSE} initial={{ ...DEFAULT_RESULTS_FILTERS, page: 500 }} />,
+    );
+    const nav = await screen.findByRole('navigation', { name: 'Pages' });
+    expect(nav.textContent).toContain('Page 500 of 741 (the list stops at page 500)');
+    expect((within(nav).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
   it('pages with Next and Previous', async () => {
     const fetch = api();
     render(<FailureExplorer runId={RUN_DENSE} initial={DEFAULT_RESULTS_FILTERS} />);

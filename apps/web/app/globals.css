@@ -449,9 +449,6 @@ button.link {
   font-size: 0.9rem;
   color: var(--gold);
 }
-.ask-timings h3 {
-  margin: 4px 0 6px;
-}
 .ask-timings .hint {
   margin-top: -4px;
 }

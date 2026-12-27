@@ -24,6 +24,8 @@ export const SEARCH_KS = [1, 2, 5, 10, 20];
 export const DEFAULT_K = 10;
 export const SUBSETS: Subset[] = ['dev2000', 'full', 'ci'];
 export const DEFAULT_SUBSET: Subset = 'dev2000';
+/** Released as stored runs only: Search and Ask never serve this corpus (ADR-055). */
+export const RUNS_ONLY_SUBSET: Subset = 'full';
 export const CUTOFF_KS = [1, 2, 5, 10, 20];
 
 function intIn(v: string | undefined, min: number, max: number, dflt: number): number {

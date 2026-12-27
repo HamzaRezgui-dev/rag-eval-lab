@@ -175,3 +175,68 @@ describe('SearchApp', () => {
     expect(window.location.search).toBe('?config=fts');
   });
 });
+
+describe('SearchApp: the verdict', () => {
+  const deepLink = () => window.history.replaceState(null, '', `/search?qid=${QID}&config=fts`);
+  const picked = () => screen.findByTestId('picked');
+  const heading = (el: HTMLElement) => within(el).getByRole('heading').textContent;
+  const needed = (el: HTMLElement) =>
+    within(el)
+      .getAllByRole('listitem')
+      .map((li) => [...li.querySelectorAll('span')].map((s) => s.textContent));
+  /** Question lookups answer; searches answer from `respond`, called with the request body. */
+  const serve = (respond: (body: Record<string, unknown>) => Response | Promise<Response>) =>
+    mockFetch((url, init) =>
+      url.pathname === '/api/search'
+        ? respond(JSON.parse(String(init?.body)) as Record<string, unknown>)
+        : url.pathname === '/api/questions'
+          ? json({ items: [{ id: QID, text: questionDetail.text, type: 'comparison' }] })
+          : json(questionDetail),
+    );
+
+  it.each([
+    [searchFts, 'Found one of two', ['not found', '#2']],
+    [searchDense, 'Found both', ['#1', '#2']],
+    [{ ...searchDense, results: [] }, 'Found neither', ['not found', 'not found']],
+  ])('case %#: "%s" title and the rank of each needed passage', async (res, title, ranks) => {
+    deepLink();
+    serve(() => json(res));
+    render(<SearchApp initialConfig="fts" />);
+    await waitFor(async () => expect(heading(await picked())).toBe(title));
+    expect(needed(await picked())).toEqual([
+      ['Delmer Daves', ranks[0]],
+      ['Jean-Pierre Jeunet', ranks[1]],
+    ]);
+  });
+
+  it('gives no verdict on a new question from the results of the previous one', async () => {
+    let release: (r: Response) => void = () => undefined;
+    serve((body) =>
+      body.questionId ? new Promise<Response>((r) => (release = r)) : json(searchHybrid),
+    );
+    render(<SearchApp />);
+    const user = await ask('Who directed Alien Resurrection?');
+    await screen.findByTestId('meta');
+    await user.click(screen.getByRole('button', { name: 'Random HotpotQA question' }));
+    expect(heading(await picked())).toBe('Needed passages');
+    expect(needed(await picked())).toEqual([['Delmer Daves'], ['Jean-Pierre Jeunet']]);
+    expect(screen.queryByTestId('missing-gold')).toBeNull();
+    release(json(searchFts));
+    await waitFor(async () => expect(heading(await picked())).toBe('Found one of two'));
+  });
+
+  it('gives no verdict when the picked text comes back after searching another one', async () => {
+    deepLink();
+    serve(() => json(searchDense));
+    render(<SearchApp />);
+    await waitFor(async () => expect(heading(await picked())).toBe('Found both'));
+    const user = userEvent.setup();
+    const box = screen.getByRole('textbox', { name: 'Question' });
+    await user.type(box, 'x');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(screen.getByTestId('meta').textContent).not.toContain('gold'));
+    await user.type(box, '{Backspace}');
+    expect(heading(await picked())).toBe('Needed passages');
+    expect(screen.getByTestId('meta').textContent).not.toContain('gold found');
+  });
+});

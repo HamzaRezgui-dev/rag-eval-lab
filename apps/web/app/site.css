@@ -516,7 +516,7 @@
 .page-head .search textarea {
   display: block;
   padding: 16px 20px;
-  border: 0;
+  border: 1.5px solid var(--band-line);
   border-radius: 20px;
   font: 600 clamp(1.15rem, 2vw, 1.5rem) / 1.3 var(--display);
   color: var(--fg);
@@ -537,7 +537,9 @@
 .page-head .controls select {
   min-width: 0;
 }
-.page-head .controls select,
+.page-head .controls select {
+  border-color: var(--band-line);
+}
 .page-head .controls button {
   border-color: transparent;
 }
@@ -629,17 +631,15 @@
   margin: 8px 0 14px;
   font-size: 0.9rem;
 }
-/* The answer is yellow like on the home page. Uncited model text stays plain. */
-.answer-text:not(.muted) {
+/* The answer is yellow like on the home page. Text still streaming (its citations are not
+   known yet) and uncited model text stay plain. */
+.answer-text:not(.muted, .streaming) {
   margin-bottom: 16px;
   padding: 16px 22px 18px;
   border-radius: 20px;
   background: var(--hi);
   color: var(--on-hi);
   font: 700 clamp(1.25rem, 2.2vw, 1.7rem) / 1.25 var(--display);
-}
-.answer-text .caret {
-  background: var(--on-hi);
 }
 
 @media (max-width: 860px) {

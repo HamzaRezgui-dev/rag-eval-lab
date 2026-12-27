@@ -16,6 +16,8 @@ import {
 import {
   CUTOFF_KS,
   DEFAULT_CONFIG,
+  DEFAULT_SUBSET,
+  RUNS_ONLY_SUBSET,
   searchPageQuery,
   resultsPageQuery,
   type ResultsFilters,
@@ -27,6 +29,8 @@ import { PageHead } from '../PageHead';
 import { OFFLINE_NOTE, RunName, hostLabel } from './RunBadges';
 
 const PAGE_SIZE = 10;
+/** The api serves pages 1 to 500. */
+const MAX_PAGE = 500;
 const RUN_METRICS = ['both_hit@10', 'recall@10', 'hit@10', 'mrr', 'ndcg@10'];
 
 type Load<T> =
@@ -48,7 +52,8 @@ function QuestionCard({
   item: RunResultItem;
   k: number;
   depth: number | null;
-  searchHref: string;
+  /** null: Search does not serve this run's corpus. */
+  searchHref: string | null;
   scoreLabel: string;
 }) {
   const headingId = `q-${item.questionId}`;
@@ -123,11 +128,13 @@ function QuestionCard({
             </div>
           </div>
         </div>
-        <p>
-          <Link href={searchHref} data-testid="open-in-search">
-            Open this question in the search page
-          </Link>
-        </p>
+        {searchHref !== null && (
+          <p>
+            <Link href={searchHref} data-testid="open-in-search">
+              Open this question in the search page
+            </Link>
+          </p>
+        )}
       </article>
     </li>
   );
@@ -192,9 +199,11 @@ export function FailureExplorer({ runId, initial }: { runId: string; initial: Re
   const depth = typeof runData?.metrics.depth === 'number' ? runData.metrics.depth : null;
   const live = runData ? liveSearchConfig(runData) : null;
   const scoreLabel = runData ? scoreKind(runData.config) : 'Score';
-  // Any k in 1..20 is carried over, so the search page shows the same gold status.
+  // Any k in 1..20 is carried over, so the search page shows the same gold status. No link for a
+  // corpus Search does not serve: the question can be missing there, or be easier to answer.
+  const inSearch = runData !== null && runData.subset !== RUNS_ONLY_SUBSET;
   const searchHref = (qid: string) =>
-    `/search?${searchPageQuery(qid, live ?? DEFAULT_CONFIG, filters.k)}`;
+    inSearch ? `/search?${searchPageQuery(qid, live ?? DEFAULT_CONFIG, filters.k)}` : null;
   const totalPages =
     results.status === 'ready'
       ? Math.max(1, Math.ceil(results.data.total / results.data.pageSize))
@@ -232,6 +241,12 @@ export function FailureExplorer({ runId, initial }: { runId: string; initial: Re
               {hostLabel(runData.host) && <> on {hostLabel(runData.host)}</>}
             </p>
             {!runData.liveAvailable && <p className="hint">{OFFLINE_NOTE}</p>}
+            {!inSearch && (
+              <p className="hint" data-testid="runs-only-note">
+                The Search page uses the {DEFAULT_SUBSET} paragraphs, so these questions cannot be
+                opened there.
+              </p>
+            )}
             <div
               className="table-wrap"
               role="region"
@@ -413,10 +428,11 @@ export function FailureExplorer({ runId, initial }: { runId: string; initial: Re
                   </button>
                   <span>
                     Page {results.data.page} of {totalPages}
+                    {totalPages > MAX_PAGE && ` (the list stops at page ${MAX_PAGE})`}
                   </span>
                   <button
                     type="button"
-                    disabled={filters.page >= Math.min(totalPages, 500)}
+                    disabled={filters.page >= Math.min(totalPages, MAX_PAGE)}
                     onClick={() => update({ page: filters.page + 1 })}
                     data-testid="next-page"
                   >

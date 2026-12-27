@@ -260,7 +260,7 @@ Three layers, cheapest first:
   running stack; the template's ci corpus is deleted after activation, so dense search
   through web can only pass if ml and api read `rag_rN`. Rehearsed locally (15 s).
 
-Not automated: `full` (not built yet), the VPS run (Hamza, `docs/deploy.md` step 11),
+Not automated: serving `full` (only its runs are released), the VPS run (Hamza, `docs/deploy.md` step 11),
 the Coolify one-shot invocation (assumption A3).
 
 ## M5 deploy checks (devops, 2026-12-23; ADR-052, ADR-053)

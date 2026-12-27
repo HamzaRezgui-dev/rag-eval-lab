@@ -1440,7 +1440,7 @@ and settings (threads, context size, k).
 - Result, dev machine, code `01fc093`, both_hit@10: dense exact 0.676, dense HNSW 0.660, hybrid 0.536,
   fts 0.041 (dev2000: 0.738, 0.731, 0.582, 0.098). Same order, all lower: 3.4 times more paragraphs
   compete. HNSW loses more to exact than on dev2000 (0.016 against 0.007) at the same ef_search 200,
-  which was chosen on dev2000. Median search time: 5 ms, 99 ms, 366 ms, 352 ms.
+  which was chosen on dev2000. Median search time in the same order: 99 ms, 5 ms, 366 ms, 352 ms.
 - Time: embedding and index 25 min, runs 1 min (HNSW), 12 min (exact), 51 min each (fts, hybrid).
 - What went wrong: dev2000 and `full` were put in one database, and the HNSW run refused to start. All
   corpora of an embedder share one index and are filtered afterwards, so the scores would have been
