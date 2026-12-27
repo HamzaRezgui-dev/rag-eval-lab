@@ -23,6 +23,10 @@ function fakeWeb(overrides = {}) {
       res.end(JSON.stringify(value));
     };
     if (req.url === '/healthz') return json(200, { status: 'ok' });
+    if (['/', '/search', '/eval'].includes(req.url)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html>');
+    }
     if (req.url === '/api/health') {
       return json(200, { status: 'ok', deps: { db: 'ok', ml: 'ok', llm: 'ok' } });
     }
@@ -88,7 +92,16 @@ test('happy path: health, question, search, ask', async () => {
   assert.equal(r.ok, true, r.lines.join('\n'));
   assert.deepEqual(
     r.checks.map((c) => c.name),
-    ['web /healthz', 'api /api/health', 'question lookup', 'dense search', 'ask'],
+    [
+      'web /healthz',
+      'page /',
+      'page /search',
+      'page /eval',
+      'api /api/health',
+      'question lookup',
+      'dense search',
+      'ask',
+    ],
   );
   const ask = r.calls.find((c) => c.url === '/api/ask');
   assert.equal(ask.headers['content-type'], 'application/json');
@@ -120,6 +133,17 @@ test('--no-ask makes no ask request and ignores the llm state', async () => {
   );
   assert.equal(r.ok, true, r.lines.join('\n'));
   assert.ok(!r.calls.some((c) => c.url === '/api/ask'));
+});
+
+test('fails when a page is missing', async () => {
+  const r = await run({
+    'GET /search': (req, res) => {
+      res.writeHead(404, { 'content-type': 'text/html' });
+      res.end();
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.lines.join('\n'), /FAIL page \/search: HTTP 404/);
 });
 
 test('fails when llm is not ok and an ask is planned', async () => {
@@ -222,7 +246,7 @@ test('dry run makes no request', async () => {
     const r = await runSmoke({ ...parseArgs([web.base, '--dry-run']) }, (l) => lines.push(l));
     assert.equal(r.ok, true);
     assert.equal(web.calls.length, 0);
-    assert.equal(lines.filter((l) => l.startsWith('plan ')).length, 5);
+    assert.equal(lines.filter((l) => l.startsWith('plan ')).length, 6);
   } finally {
     await web.close();
   }

@@ -102,6 +102,7 @@ export async function runSmoke(opts, log = console.log) {
   if (opts.dryRun) {
     const plan = [
       `GET  ${base}/healthz`,
+      `GET  ${base}/, /search and /eval`,
       `GET  ${base}/api/health`,
       ...(base.startsWith('https://')
         ? [
@@ -133,6 +134,19 @@ export async function runSmoke(opts, log = console.log) {
     const { res } = await getJson(`${base}/healthz`, 10_000);
     record('web /healthz', res.status === 200, `HTTP ${res.status}`);
   });
+
+  // The pages themselves: /healthz says nothing about them.
+  for (const path of ['/', '/search', '/eval']) {
+    await step(`page ${path}`, async () => {
+      const { res } = await getJson(`${base}${path}`, 10_000);
+      const type = res.headers.get('content-type') ?? '';
+      record(
+        `page ${path}`,
+        res.status === 200 && type.startsWith('text/html'),
+        `HTTP ${res.status}`,
+      );
+    });
+  }
 
   // 2. Readiness through web -> api (db, ml, llm as the api sees them).
   await step('api /api/health', async () => {
