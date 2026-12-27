@@ -552,6 +552,7 @@ The digests are in `docker-compose.prod.yml` at the pin commit.
 | 2026-12-26 | `7cdf112` | `0a2cb41` | first deploy, Coolify 4.7.13; `/api/health`: db ok, llm ok, ml degraded (no data yet) |
 | 2026-12-26 | `7dd1900` | `c0e570b` | trusts data release r1; `data-r1` (dev2000) imported and active as `rag_r1` at 21:15 UTC; full smoke 7/7 |
 | 2026-12-27 | `01fc093` | `9e399dd` | web redesign part 1; first deploy started by the GitHub webhook; `/search` 503 at 18:23:19 and 200 at 18:23:29 (local time); smoke 9/9 without an ask |
+| 2026-12-27 | `2f5159a` | `932508c` | redesign part 2; trusts data release r2; `data-r2` (dev2000 served, runs of `full`) imported and active as `rag_r2`; smoke 9/9 without Ask |
 
 ## What is verified, and what is not
 

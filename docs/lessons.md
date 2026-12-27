@@ -1450,4 +1450,5 @@ and settings (threads, context size, k).
 - Also: the first start "finished" in one second with exit code 0. The command named `cli.py`, which
   defines the commands but runs nothing. The restart checks the row count after ingest.
 - Bundle r2: 79.4 MB, 10 runs. Import rehearsed: 38.6 s, ops peak 93 MB, all checks passed, smoke 7/7.
+  On the VPS: 44.58 s, ops peak 153 MB, ANN overlap 0.99495, FTS replay 50/50.
 - Lesson: a job that ends much too fast is a failure until its rows are counted.
