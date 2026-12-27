@@ -4,7 +4,8 @@
 # - Images only, no `build:`. They are built, scanned and pushed to GHCR by the `publish`
 #   job of .github/workflows/ci.yml, and referenced by tag AND digest (threat model SC-2).
 #   `:unpublished` means "not pinned yet": scripts/pin-prod-images.mjs writes the
-#   tag@digest of a publish run here, and that commit is what gets deployed.
+#   tag@digest of a publish run here, and that commit is what gets deployed: a GitHub
+#   webhook tells Coolify about the push (docs/deploy.md step 10).
 # - Only `web` gets a domain (set in Coolify's UI, nothing here). No service publishes a
 #   port; every other service carries `traefik.enable=false` (EXP-1).
 # - In this file `backend` is internal, and `models-init`, `llm-init` and `bundle-fetch`
