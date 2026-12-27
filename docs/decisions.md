@@ -1895,4 +1895,11 @@ All four recommendations accepted. The implementer of each item writes the ADR.
   `font-src 'self'` and no visitor data goes to a font host.
 - Decision (dark mode): follows the system setting, no switch. `lib/contrast.test.ts` checks every
   text pair (4.5:1) and chart color (3:1) in both modes.
+- Part 2 (2026-12-27, Search and Ask): the form sits on the blue band; below it, the verdict or the
+  answer is next to the passages (one column on a phone), so a citation and its passage are visible
+  together. Yellow means the same as on the home page: a needed passage, or the answer. Uncited
+  model text stays plain.
+- Subset menu (Hamza, 2026-12-27): dev2000 and full only. ci is the test fixture: reachable by link
+  (`/eval?subset=ci`, used by the e2e tests), never offered. A subset without runs is listed as "not
+  evaluated yet" and cannot be picked, so `full` opens by itself once its runs are released.
 - Revisit when: a data release changes the served corpus (record the examples again).

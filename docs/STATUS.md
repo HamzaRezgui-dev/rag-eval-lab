@@ -112,8 +112,11 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
     the text list have it); README still shows the M1 screenshot and an M3 status line (writer step).
 - **Auto-deploy works since 2026-12-27** (GitHub webhook, deploy.md step 10). Watch Paths in Coolify not
   confirmed: until then every push to `main` restarts the site, so docs commits wait.
-- **Next**: redesign part 2: the
-  layouts of the Search and Ask pages, which so far only have the new colors and fonts.
+- **Redesign part 2: built 2026-12-27, local, not pushed, waiting for Hamza's look** (ADR-055, "Part 2"):
+  Search and Ask layouts; the subset menu offers dev2000 and full only. Web 602, Playwright 62/62.
+  No reviewer pass yet.
+- **Next**: Hamza approves part 2, then review, push, pin (the pin deploys by itself). Then the VPS
+  measurements (`docs/runbook.md`), then the writer step.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 
 - **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,

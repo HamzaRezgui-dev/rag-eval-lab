@@ -42,7 +42,7 @@ interface Props {
 }
 
 const LABEL =
-  'Answers here come from a small local model (granite-4.0-micro, 3B) reading the passages below. They can be wrong.';
+  'Answers here come from a small local model (granite-4.0-micro, 3B) reading the passages shown. They can be wrong.';
 
 /**
  * The labeled answer component, the only place model text appears (XSS-4). Every string
@@ -129,9 +129,9 @@ export function AskAnswer({
       aria-busy={streaming}
       data-testid="answer"
     >
-      <h3 id="answer-h" className="h3" tabIndex={-1} ref={headingRef}>
+      <h2 id="answer-h" tabIndex={-1} ref={headingRef}>
         Answer
-      </h3>
+      </h2>
       <p className="answer-label" data-testid="answer-label">
         {LABEL}
       </p>
@@ -145,7 +145,7 @@ export function AskAnswer({
       {body}
       {done && cites.length > 0 && (
         <div className="citations" data-testid="citations">
-          <h4>Cited passages</h4>
+          <h3>Cited passages</h3>
           <ul>
             {cites.map((c) =>
               c.valid && c.result ? (

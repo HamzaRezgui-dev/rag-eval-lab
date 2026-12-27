@@ -6,6 +6,7 @@ import { scoreKind } from '@/lib/metrics';
 import { DEFAULT_CONFIG, DEFAULT_K, QUESTION_ID, SEARCH_KS, searchPageQuery } from '@/lib/params';
 import type { LiveConfig, QuestionDetail, SearchResponse } from '@/lib/types';
 import { ErrorNotice } from './ErrorNotice';
+import { PageHead } from './PageHead';
 import { Passage } from './Passage';
 import { Timings } from './Timings';
 
@@ -27,6 +28,12 @@ const CONFIGS: { value: string; label: string; live: boolean }[] = [
   { value: 'hybrid_rerank', label: 'Hybrid + reranker: evaluated offline only', live: false },
   { value: 'dense:granite', label: 'Dense (granite): evaluated offline only', live: false },
 ];
+
+/** HotpotQA questions need two passages; other counts are said in numbers. */
+function foundTitle(n: number, of: number): string {
+  if (of !== 2) return `Found ${n} of ${of}`;
+  return ['Found neither', 'Found one of two', 'Found both'][n];
+}
 
 interface Props {
   initialConfig?: LiveConfig;
@@ -145,145 +152,177 @@ export function SearchApp({ initialConfig = DEFAULT_CONFIG, initialK = DEFAULT_K
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
 
-  const goldIds = new Set(pickedMatches ? picked.gold.map((g) => g.chunkId) : []);
-  const found = new Set(response?.results.filter((r) => r.gold?.isGold).map((r) => r.chunkId));
-  const missing = pickedMatches ? picked.gold.filter((g) => !found.has(g.chunkId)) : [];
+  const gold = pickedMatches ? picked.gold : [];
+  const rankOf = new Map(
+    response?.results.filter((r) => r.gold?.isGold).map((r) => [r.chunkId, r.rank]),
+  );
+  const missing = gold.filter((g) => !rankOf.has(g.chunkId));
+  const nFound = gold.length - missing.length;
   const scoreLabel = response ? scoreKind(response.config) : '';
 
   return (
-    <div className="app">
-      <form className="search" onSubmit={onSubmit} aria-label="Search">
-        <label htmlFor="question" className="sr-only">
-          Question
-        </label>
-        <textarea
-          id="question"
-          data-testid="question-input"
-          value={question}
-          maxLength={300}
-          rows={2}
-          placeholder="Ask a multi-hop question, or pick a random HotpotQA question"
-          onChange={(e) => onQuestionChange(e.target.value)}
-        />
-        <div className="controls">
-          <label>
-            Retrieval
-            <select
-              value={config}
-              onChange={(e) => onConfigChange(e.target.value as LiveConfig)}
-              data-testid="config"
-              aria-describedby="config-help"
-            >
-              {CONFIGS.map((c) => (
-                <option key={c.value} value={c.value} disabled={!c.live}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            k
-            <select value={k} onChange={(e) => onKChange(Number(e.target.value))} data-testid="k">
-              {(SEARCH_KS.includes(k) ? SEARCH_KS : [...SEARCH_KS, k].sort((x, y) => x - y)).map(
-                (n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ),
-              )}
-            </select>
-          </label>
-          <button
-            type="submit"
-            className="primary"
-            disabled={loading || question.trim().length < 3}
-            data-testid="search"
-          >
-            {loading ? 'Searching...' : 'Search'}
-          </button>
-          <span className="spacer" />
-          <label>
-            Type
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
-              data-testid="type-filter"
-            >
-              <option value="">any</option>
-              <option value="bridge">bridge</option>
-              <option value="comparison">comparison</option>
-            </select>
-          </label>
-          <button type="button" onClick={onRandom} disabled={loading} data-testid="random">
-            Random HotpotQA question
-          </button>
-        </div>
-        <p id="config-help" className="hint">
-          Dense is the default: it ranks gold paragraphs higher than hybrid in the stored evaluation
-          runs (see the Eval lab). Reranking and the granite embedder are evaluated offline only:
-          too expensive for this 4-core CPU.
+    <>
+      <PageHead title="Search the passages">
+        <p>
+          Pick a question or type your own, then see what each method finds. Dataset questions come
+          with the passages they need, so you can check the result.
         </p>
-      </form>
-
-      {error !== null && <ErrorNotice error={error} onRetry={onRetry} />}
-
-      {pickedMatches && (
-        <section className="picked" data-testid="picked" aria-label="Picked question">
-          <span className="badge">{picked.type}</span> HotpotQA question <code>{picked.id}</code>.
-          Gold paragraphs:{' '}
-          {picked.gold.map((g, i) => (
-            <span key={g.chunkId}>
-              {i > 0 && ', '}
-              <strong>{g.title}</strong>
-            </span>
-          ))}
-          .{' '}
-          <button
-            type="button"
-            className="link"
-            aria-expanded={showAnswer}
-            onClick={() => setShowAnswer((v) => !v)}
-          >
-            {showAnswer ? 'Hide' : 'Show'} gold answer
-          </button>
-          {showAnswer && <span data-testid="gold-answer"> {picked.answer}</span>}
-        </section>
-      )}
-
-      {response && (
-        <section aria-label="Results" aria-busy={loading}>
-          <p className="meta" data-testid="meta">
-            {response.results.length} paragraphs, config <code>{response.config}</code>
-            {goldIds.size > 0 && (
-              <>
-                {' '}
-                - gold found: {found.size}/{goldIds.size}
-              </>
-            )}
-          </p>
-          <Timings timings={response.timingsMs} />
-          {missing.length > 0 && (
-            <p className="missing" data-testid="missing-gold">
-              Not in the top {response.k}: {missing.map((g) => g.title).join(', ')}
-            </p>
-          )}
-          {response.results.length === 0 ? (
-            <p data-testid="no-results">No paragraph matches these words.</p>
-          ) : (
-            <>
-              <p className="hint" data-testid="score-note">
-                Score: {scoreLabel}. Each config scores on its own scale; only the order is
-                comparable across configs.
-              </p>
-              <ol className="results">
-                {response.results.map((r) => (
-                  <Passage key={r.chunkId} result={r} scoreLabel={scoreLabel} />
+        <form className="search" onSubmit={onSubmit} aria-label="Search">
+          <label htmlFor="question" className="sr-only">
+            Question
+          </label>
+          <textarea
+            id="question"
+            data-testid="question-input"
+            value={question}
+            maxLength={300}
+            rows={2}
+            placeholder="Type a question, or pick a random one"
+            onChange={(e) => onQuestionChange(e.target.value)}
+          />
+          <div className="controls">
+            <label>
+              Retrieval
+              <select
+                value={config}
+                onChange={(e) => onConfigChange(e.target.value as LiveConfig)}
+                data-testid="config"
+                aria-describedby="config-help"
+              >
+                {CONFIGS.map((c) => (
+                  <option key={c.value} value={c.value} disabled={!c.live}>
+                    {c.label}
+                  </option>
                 ))}
-              </ol>
-            </>
+              </select>
+            </label>
+            <label>
+              k
+              <select value={k} onChange={(e) => onKChange(Number(e.target.value))} data-testid="k">
+                {(SEARCH_KS.includes(k) ? SEARCH_KS : [...SEARCH_KS, k].sort((x, y) => x - y)).map(
+                  (n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="primary"
+              disabled={loading || question.trim().length < 3}
+              data-testid="search"
+            >
+              {loading ? 'Searching...' : 'Search'}
+            </button>
+            <span className="spacer" />
+            <label>
+              Type
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+                data-testid="type-filter"
+              >
+                <option value="">any</option>
+                <option value="bridge">bridge</option>
+                <option value="comparison">comparison</option>
+              </select>
+            </label>
+            <button type="button" onClick={onRandom} disabled={loading} data-testid="random">
+              Random HotpotQA question
+            </button>
+          </div>
+          <p id="config-help" className="hint">
+            Dense is the default: it ranks gold paragraphs higher than hybrid in the stored
+            evaluation runs (see the Eval lab). Reranking and the granite embedder are evaluated
+            offline only: too expensive for this 4-core CPU.
+          </p>
+        </form>
+      </PageHead>
+      <div className="app">
+        {error !== null && <ErrorNotice error={error} onRetry={onRetry} />}
+        {!response && !pickedMatches && error === null && (
+          <p className="empty">The passages found will appear here.</p>
+        )}
+        <div className="split">
+          {(pickedMatches || response) && (
+            <div className="split-side">
+              {pickedMatches && (
+                <section className="picked" data-testid="picked" aria-label="Picked question">
+                  <h2>{response ? foundTitle(nFound, gold.length) : 'Needed passages'}</h2>
+                  <ul className="needed">
+                    {gold.map((g) => {
+                      const rank = rankOf.get(g.chunkId);
+                      return (
+                        <li key={g.chunkId} className={rank ? 'hit' : undefined}>
+                          <span>{g.title}</span>
+                          {response && <span>{rank ? `#${rank}` : 'not found'}</span>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p>
+                    <button
+                      type="button"
+                      className="link"
+                      aria-expanded={showAnswer}
+                      onClick={() => setShowAnswer((v) => !v)}
+                    >
+                      {showAnswer ? 'Hide' : 'Show'} gold answer
+                    </button>
+                    {showAnswer && <strong data-testid="gold-answer"> {picked.answer}</strong>}
+                  </p>
+                  <p className="hint">
+                    <span className="badge">{picked.type}</span> HotpotQA question{' '}
+                    <code>{picked.id}</code>
+                  </p>
+                </section>
+              )}
+              {response && (
+                <div className="search-facts">
+                  <p className="meta" data-testid="meta">
+                    {response.results.length} paragraphs, config <code>{response.config}</code>
+                    {gold.length > 0 && (
+                      <>
+                        {' '}
+                        - gold found: {nFound}/{gold.length}
+                      </>
+                    )}
+                  </p>
+                  {missing.length > 0 && (
+                    <p className="missing" data-testid="missing-gold">
+                      Not in the top {response.k}: {missing.map((g) => g.title).join(', ')}
+                    </p>
+                  )}
+                  <Timings timings={response.timingsMs} />
+                </div>
+              )}
+            </div>
           )}
-        </section>
-      )}
-    </div>
+
+          {response && (
+            <section aria-labelledby="results-h" aria-busy={loading}>
+              <h2 id="results-h">Results</h2>
+              {response.results.length === 0 ? (
+                <p data-testid="no-results">No paragraph matches these words.</p>
+              ) : (
+                <>
+                  <p className="hint" data-testid="score-note">
+                    Score: {scoreLabel}. Each config scores on its own scale; only the order is
+                    comparable across configs.
+                  </p>
+                  <ol className="results">
+                    {response.results.map((r) => (
+                      <Passage key={r.chunkId} result={r} scoreLabel={scoreLabel} />
+                    ))}
+                  </ol>
+                </>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
+    </>
   );
 }

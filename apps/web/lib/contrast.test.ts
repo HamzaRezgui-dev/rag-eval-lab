@@ -50,6 +50,7 @@ const PAIRS: [string, string][] = [
   ['warn-fg', 'warn-bg'],
   ['fg', 'soft'],
   ['muted', 'soft'],
+  ['accent', 'soft'],
   ['fg', 'bar-bg'],
   ['on-band', 'band'],
   ['band-soft', 'band'],

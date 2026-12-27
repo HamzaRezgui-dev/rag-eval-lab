@@ -26,7 +26,7 @@ describe('EvalDashboard', () => {
     renderDashboard();
     expect(screen.getByRole('status').textContent).toContain('Loading runs');
     const table = await screen.findByRole('table');
-    expect(calls(fetch)).toEqual([['GET', '/api/runs/latest?subset=dev2000']]);
+    expect(calls(fetch)).toEqual([['GET', '/api/runs/latest']]);
     expect(rowNames()).toEqual(['dense:bge', 'hybrid_rerank', 'hybrid', 'fts']);
     // Column headers carry the group and its n (same for every run of the subset).
     const headers = within(table)
@@ -106,15 +106,45 @@ describe('EvalDashboard', () => {
     ).toBe(`/eval/runs/${RUN_DENSE}`);
   });
 
-  it('changing the subset refetches; an empty subset has an explicit empty state', async () => {
-    const fetch = mockFetch((url) =>
-      json(url.searchParams.get('subset') === 'full' ? { items: [] } : latestRuns),
+  const subsetOptions = () =>
+    [...(screen.getByRole('combobox', { name: 'Subset' }) as HTMLSelectElement).options].map(
+      (o) => [o.value, o.disabled],
     );
+
+  it('offers dev2000 and full, never ci; a subset without runs cannot be picked', async () => {
+    const ci = { ...latestRuns.items[0], id: 'ci-run', subset: 'ci' };
+    mockFetch(() => json({ items: [...latestRuns.items, ci] }));
+    renderDashboard();
+    await screen.findByRole('table');
+    expect(subsetOptions()).toEqual([
+      ['dev2000', false],
+      ['full', true],
+    ]);
+    expect(screen.getByRole('option', { name: /^full .*: not evaluated yet$/ })).toBeTruthy();
+    // Runs of another subset never mix into the table.
+    expect(screen.getAllByTestId('run-row')).toHaveLength(latestRuns.items.length);
+  });
+
+  it('switching to full shows its runs, without another request', async () => {
+    const full = { ...latestRuns.items[0], id: 'full-run', subset: 'full' };
+    const fetch = mockFetch(() => json({ items: [...latestRuns.items, full] }));
     renderDashboard();
     await screen.findByRole('table');
     await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Subset' }), 'full');
-    expect((await screen.findByTestId('runs-empty')).textContent).toContain('full subset');
-    expect(calls(fetch)[1]).toEqual(['GET', '/api/runs/latest?subset=full']);
+    expect(screen.getAllByTestId('run-row')).toHaveLength(1);
+    expect(window.location.search).toBe('?subset=full&metric=both_hit%4010');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a link to a subset without runs has an explicit empty state and a way out', async () => {
+    mockFetch(() => json(latestRuns));
+    render(<EvalDashboard initialSubset="ci" initialMetric="both_hit@10" />);
+    expect((await screen.findByTestId('runs-empty')).textContent).toContain('ci subset');
+    expect(subsetOptions()).toEqual([
+      ['dev2000', false],
+      ['full', true],
+      ['ci', false],
+    ]);
   });
 
   it('the cutoff buttons drive the charts and the table; other metrics keep the cutoff', async () => {

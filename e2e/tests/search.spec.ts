@@ -127,6 +127,9 @@ test.describe('390 px wide (phone)', () => {
       page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Eval lab' }),
     ).toBeVisible();
     await expectNoPageOverflow(page);
+    // Inside the page margin too, not only inside the window.
+    const menu = await retrieval(page).boundingBox();
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(390 - 16);
     const first = page.getByTestId('result').first();
     const box = await first.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);

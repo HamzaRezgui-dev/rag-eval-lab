@@ -89,14 +89,15 @@ export function EvalDashboard({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    api.latestRuns(subset, ctrl.signal).then(
+    // Every subset at once: the menu has to know which ones have runs.
+    api.latestRuns(undefined, ctrl.signal).then(
       (res) => setState({ status: 'ready', runs: res.items }),
       (error: unknown) => {
         if (!isAbort(error)) setState({ status: 'error', error });
       },
     );
     return () => ctrl.abort();
-  }, [subset, attempt]);
+  }, [attempt]);
 
   const retry = useCallback(() => {
     setState({ status: 'loading' });
@@ -106,7 +107,6 @@ export function EvalDashboard({
   function onSubset(value: Subset) {
     setSubset(value);
     setSelected([]);
-    setState({ status: 'loading' });
     syncUrl(value, metric);
   }
 
@@ -124,7 +124,14 @@ export function EvalDashboard({
     );
   }
 
-  const runs = state.status === 'ready' ? sortRuns(state.runs, metric) : [];
+  const all = state.status === 'ready' ? state.runs : [];
+  const runs = sortRuns(
+    all.filter((r) => r.subset === subset),
+    metric,
+  );
+  // ci is the test fixture: not offered, but a link to it still works.
+  const subsets = SUBSETS.filter((s) => s !== 'ci' || s === subset);
+  const isEmpty = (s: Subset) => state.status === 'ready' && !all.some((r) => r.subset === s);
   const byId = new Map(runs.map((r) => [r.id, r]));
   const best = Object.fromEntries(
     GROUPS.map((g) => [
@@ -153,9 +160,10 @@ export function EvalDashboard({
               onChange={(e) => onSubset(e.target.value as Subset)}
               data-testid="subset"
             >
-              {SUBSETS.map((s) => (
-                <option key={s} value={s}>
+              {subsets.map((s) => (
+                <option key={s} value={s} disabled={isEmpty(s) && s !== subset}>
                   {SUBSET_LABEL[s] ?? s}
+                  {isEmpty(s) && ': not evaluated yet'}
                 </option>
               ))}
             </select>

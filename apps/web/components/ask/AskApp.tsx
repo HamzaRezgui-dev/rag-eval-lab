@@ -14,6 +14,7 @@ import {
 import { scoreKind } from '@/lib/metrics';
 import { DEFAULT_CONFIG, QUESTION_ID } from '@/lib/params';
 import type { LiveConfig, QuestionDetail } from '@/lib/types';
+import { PageHead } from '../PageHead';
 import { Passage } from '../Passage';
 import { fmtMs } from '../Timings';
 import { AskAnswer, passageAnchor, resolveCitations } from './AskAnswer';
@@ -232,171 +233,178 @@ export function AskApp() {
   const truncated = new Set(state.truncated);
 
   return (
-    <div className="app ask">
-      <form className="search" onSubmit={onSubmit} aria-label="Ask a question">
-        <label htmlFor="ask-question" className="sr-only">
-          Question
-        </label>
-        <textarea
-          id="ask-question"
-          ref={inputRef}
-          data-testid="ask-input"
-          value={question}
-          maxLength={300}
-          rows={2}
-          readOnly={busy}
-          aria-describedby="ask-note"
-          placeholder="Ask a question about the HotpotQA Wikipedia paragraphs, or pick a dataset question"
-          onChange={(e) => onQuestionChange(e.target.value)}
-        />
-        <div className="controls">
-          <label>
-            Retrieval
-            <select
-              value={config}
-              disabled={busy}
-              onChange={(e) => setConfig(e.target.value as LiveConfig)}
-              data-testid="ask-config"
-            >
-              {CONFIGS.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+    <>
+      <PageHead title="Ask a question">
+        <p>A small model reads the best passages, writes a short answer and cites its sources.</p>
+        <form className="search" onSubmit={onSubmit} aria-label="Ask a question">
+          <label htmlFor="ask-question" className="sr-only">
+            Question
           </label>
-          <label>
-            Passages
-            <select
-              value={k}
-              disabled={busy}
-              onChange={(e) => setK(Number(e.target.value))}
-              data-testid="ask-k"
+          <textarea
+            id="ask-question"
+            ref={inputRef}
+            data-testid="ask-input"
+            value={question}
+            maxLength={300}
+            rows={2}
+            readOnly={busy}
+            aria-describedby="ask-note"
+            placeholder="Type a question, or pick a random one"
+            onChange={(e) => onQuestionChange(e.target.value)}
+          />
+          <div className="controls">
+            <label>
+              Retrieval
+              <select
+                value={config}
+                disabled={busy}
+                onChange={(e) => setConfig(e.target.value as LiveConfig)}
+                data-testid="ask-config"
+              >
+                {CONFIGS.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Passages
+              <select
+                value={k}
+                disabled={busy}
+                onChange={(e) => setK(Number(e.target.value))}
+                data-testid="ask-k"
+              >
+                {ASK_KS.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="primary"
+              ref={askRef}
+              disabled={busy || question.trim().length < 3}
+              data-testid="ask-submit"
             >
-              {ASK_KS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="submit"
-            className="primary"
-            ref={askRef}
-            disabled={busy || question.trim().length < 3}
-            data-testid="ask-submit"
-          >
-            {busy ? 'Asking...' : 'Ask'}
-          </button>
-          {busy && (
-            <button type="button" ref={cancelRef} onClick={onCancel} data-testid="ask-cancel">
-              Cancel
+              {busy ? 'Asking...' : 'Ask'}
             </button>
-          )}
-          <span className="spacer" />
-          <button
-            type="button"
-            onClick={onRandom}
-            disabled={busy || picking}
-            data-testid="ask-random"
-          >
-            Random HotpotQA question
-          </button>
-        </div>
-        <p id="ask-note" className="note" data-testid="ask-note">
-          Answers come from a small open-weight model (granite-4.0-micro, 3B parameters) running on
-          this server&apos;s CPU with llama.cpp, using only the passages shown. It can be wrong, and
-          a crafted question can steer what it says. Check the cited passages.
-        </p>
-        <p className="hint">
-          Free-text questions far from the corpus get &quot;no confident answer&quot; without
-          running the model; dataset questions always run it. Passages: how many retrieved
-          paragraphs go into the prompt (3 is the measured default).
-        </p>
-      </form>
-
-      {pickedMatches && (
-        <section className="picked" data-testid="ask-picked" aria-label="Picked question">
-          <span className="badge">{picked.type}</span> HotpotQA question <code>{picked.id}</code>.
-          Its gold answer is shown after the model answers.
-        </section>
-      )}
-
-      <p className="ask-status" role="status" data-testid="ask-status">
-        {status}
-        {state.phase === 'done' && <span className="sr-only"> {doneAnnouncement(state)}</span>}
-      </p>
-
-      {problem && <ProblemNotice problem={problem} onRetry={onRetry} noticeRef={problemRef} />}
-
-      {showAnswer && (
-        <AskAnswer
-          phase={state.phase}
-          partial={state.partial}
-          done={state.done}
-          results={state.results}
-          passagesInPrompt={state.passagesInPrompt}
-          onCite={onCite}
-          headingRef={answerRef}
-        />
-      )}
-
-      {state.done && <AskTimings timings={state.done.timings} />}
-
-      {state.results && state.results.length > 0 && (
-        <section aria-labelledby="ask-passages-h" data-testid="ask-passages">
-          <h3 id="ask-passages-h" className="h3">
-            Retrieved passages
-          </h3>
-          <p className="hint">
-            {state.done?.outcome === 'stored'
-              ? 'The model was not run now; the stored answer was generated from the passages marked "in prompt", numbered as it saw them.'
-              : state.done && state.done.outcome !== 'answered'
-                ? 'What retrieval found. The model was not run.'
-                : 'The model sees only the passages marked "in prompt", numbered as it sees them.'}{' '}
-            Score: {scoreLabel}.
+            {busy && (
+              <button type="button" ref={cancelRef} onClick={onCancel} data-testid="ask-cancel">
+                Cancel
+              </button>
+            )}
+            <span className="spacer" />
+            <button
+              type="button"
+              onClick={onRandom}
+              disabled={busy || picking}
+              data-testid="ask-random"
+            >
+              Random HotpotQA question
+            </button>
+          </div>
+          <p id="ask-note" className="note" data-testid="ask-note">
+            Answers come from a small open-weight model (granite-4.0-micro, 3B parameters) running
+            on this server&apos;s CPU with llama.cpp, using only the passages shown. It can be
+            wrong, and a crafted question can steer what it says. Check the cited passages.
           </p>
-          <ol className="results">
-            {state.results.map((r) => {
-              const idx = inPrompt ? inPrompt.indexOf(r.chunkId) : -1;
-              return (
-                <Passage
-                  key={r.chunkId}
-                  result={r}
-                  scoreLabel={scoreLabel}
-                  anchorId={passageAnchor(r.chunkId)}
-                  highlighted={highlight === r.chunkId}
-                  tags={
-                    <>
-                      {idx >= 0 && (
-                        <span className="badge" data-testid="in-prompt">
-                          [{idx + 1}] in prompt
-                        </span>
-                      )}
-                      {inPrompt && idx < 0 && (
-                        <span className="badge offline-badge" data-testid="not-in-prompt">
-                          not in prompt (did not fit)
-                        </span>
-                      )}
-                      {truncated.has(r.chunkId) && (
-                        <span className="badge" data-testid="truncated">
-                          shortened to fit
-                        </span>
-                      )}
-                      {cited.has(r.chunkId) && (
-                        <span className="badge live-badge" data-testid="cited-badge">
-                          cited
-                        </span>
-                      )}
-                    </>
-                  }
-                />
-              );
-            })}
-          </ol>
-        </section>
-      )}
-    </div>
+          <p className="hint">
+            Free-text questions far from the corpus get &quot;no confident answer&quot; without
+            running the model; dataset questions always run it. Passages: how many retrieved
+            paragraphs go into the prompt (3 is the measured default).
+          </p>
+        </form>
+      </PageHead>
+      <div className="app split">
+        <div className="split-side">
+          {pickedMatches && (
+            <section className="picked" data-testid="ask-picked" aria-label="Picked question">
+              <span className="badge">{picked.type}</span> HotpotQA question{' '}
+              <code>{picked.id}</code>. Its gold answer is shown after the model answers.
+            </section>
+          )}
+
+          <p className="ask-status" role="status" data-testid="ask-status">
+            {status}
+            {state.phase === 'done' && <span className="sr-only"> {doneAnnouncement(state)}</span>}
+          </p>
+
+          {problem && <ProblemNotice problem={problem} onRetry={onRetry} noticeRef={problemRef} />}
+
+          {showAnswer && (
+            <AskAnswer
+              phase={state.phase}
+              partial={state.partial}
+              done={state.done}
+              results={state.results}
+              passagesInPrompt={state.passagesInPrompt}
+              onCite={onCite}
+              headingRef={answerRef}
+            />
+          )}
+
+          {state.done && <AskTimings timings={state.done.timings} />}
+          {state.phase === 'idle' && !problem && (
+            <p className="empty">The answer and the passages it used will appear here.</p>
+          )}
+        </div>
+
+        {state.results && state.results.length > 0 && (
+          <section aria-labelledby="ask-passages-h" data-testid="ask-passages">
+            <h2 id="ask-passages-h">Passages</h2>
+            <p className="hint">
+              {state.done?.outcome === 'stored'
+                ? 'The model was not run now; the stored answer was generated from the passages marked "in prompt", numbered as it saw them.'
+                : state.done && state.done.outcome !== 'answered'
+                  ? 'What retrieval found. The model was not run.'
+                  : 'The model sees only the passages marked "in prompt", numbered as it sees them.'}{' '}
+              Score: {scoreLabel}.
+            </p>
+            <ol className="results">
+              {state.results.map((r) => {
+                const idx = inPrompt ? inPrompt.indexOf(r.chunkId) : -1;
+                return (
+                  <Passage
+                    key={r.chunkId}
+                    result={r}
+                    scoreLabel={scoreLabel}
+                    anchorId={passageAnchor(r.chunkId)}
+                    highlighted={highlight === r.chunkId}
+                    tags={
+                      <>
+                        {idx >= 0 && (
+                          <span className="badge" data-testid="in-prompt">
+                            [{idx + 1}] in prompt
+                          </span>
+                        )}
+                        {inPrompt && idx < 0 && (
+                          <span className="badge offline-badge" data-testid="not-in-prompt">
+                            not in prompt (did not fit)
+                          </span>
+                        )}
+                        {truncated.has(r.chunkId) && (
+                          <span className="badge" data-testid="truncated">
+                            shortened to fit
+                          </span>
+                        )}
+                        {cited.has(r.chunkId) && (
+                          <span className="badge live-badge" data-testid="cited-badge">
+                            cited
+                          </span>
+                        )}
+                      </>
+                    }
+                  />
+                );
+              })}
+            </ol>
+          </section>
+        )}
+      </div>
+    </>
   );
 }

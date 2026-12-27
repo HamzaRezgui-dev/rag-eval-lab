@@ -65,9 +65,9 @@ export function AskTimings({ timings }: { timings: AskTimingsData }) {
   if (rows.length === 0) return null;
   return (
     <section className="ask-timings" aria-labelledby="ask-timings-h" data-testid="ask-timings">
-      <h3 id="ask-timings-h" className="h3">
+      <h2 id="ask-timings-h" className="h3">
         Timings
-      </h3>
+      </h2>
       <dl className="timings">
         {rows.map((r) => (
           <div key={r.key} className="stage" data-stage={r.key} data-source={r.source}>

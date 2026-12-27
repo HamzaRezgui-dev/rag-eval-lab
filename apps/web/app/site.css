@@ -509,9 +509,143 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Search and Ask: the form on the band, then the verdict or answer next to the passages */
+.page-head .search {
+  margin-top: 24px;
+}
+.page-head .search textarea {
+  display: block;
+  padding: 16px 20px;
+  border: 0;
+  border-radius: 20px;
+  font: 600 clamp(1.15rem, 2vw, 1.5rem) / 1.3 var(--display);
+  color: var(--fg);
+}
+.page-head .search textarea::placeholder {
+  color: var(--muted);
+  font-weight: 500;
+  opacity: 1;
+}
+.page-head .controls {
+  margin: 14px 0 0;
+}
+.page-head .controls label {
+  color: var(--on-band);
+  font-weight: 600;
+}
+.page-head .controls label,
+.page-head .controls select {
+  min-width: 0;
+}
+.page-head .controls select,
+.page-head .controls button {
+  border-color: transparent;
+}
+.page-head .controls button {
+  padding-inline: 18px;
+  border-radius: 22px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.page-head .controls button.primary {
+  background: var(--hi);
+  color: var(--on-hi);
+}
+.page-head .controls button:disabled {
+  cursor: not-allowed;
+}
+.page-head .search .hint,
+.page-head .search .note {
+  max-width: 95ch;
+  margin: 12px 0 0;
+  font-size: 0.94rem;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: 24px clamp(28px, 4vw, 56px);
+  align-items: start;
+}
+.app.split,
+.app > .split {
+  padding-top: clamp(24px, 3.4vw, 44px);
+}
+.split h2 {
+  margin: 0;
+  font-size: clamp(1.6rem, 2.6vw, 2.1rem);
+}
+.split h2.h3 {
+  margin-bottom: 10px;
+  font-size: 1.2rem;
+}
+.needed {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.needed li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--muted);
+}
+.needed li.hit {
+  background: var(--hi);
+  color: var(--on-hi);
+  font-weight: 700;
+}
+.needed li span + span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.picked p {
+  margin: 0 0 12px;
+}
+.passage {
+  margin-bottom: 14px;
+  padding: 20px 24px;
+  border: 2px solid transparent;
+  border-radius: 20px;
+  background: var(--soft);
+}
+.passage .title {
+  font: 700 1.2rem/1.25 var(--display);
+}
+.passage.gold {
+  border-color: var(--gold);
+}
+.passage.highlighted {
+  border-color: var(--accent);
+}
+.answer-card {
+  margin-bottom: 24px;
+}
+.answer-card .answer-label {
+  margin: 8px 0 14px;
+  font-size: 0.9rem;
+}
+/* The answer is yellow like on the home page. Uncited model text stays plain. */
+.answer-text:not(.muted) {
+  margin-bottom: 16px;
+  padding: 16px 22px 18px;
+  border-radius: 20px;
+  background: var(--hi);
+  color: var(--on-hi);
+  font: 700 clamp(1.25rem, 2.2vw, 1.7rem) / 1.25 var(--display);
+}
+.answer-text .caret {
+  background: var(--on-hi);
+}
+
 @media (max-width: 860px) {
   .home-head .wrap,
   .finding .wrap,
+  .split,
   .chart-pair,
   .doors {
     grid-template-columns: minmax(0, 1fr);
