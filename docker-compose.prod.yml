@@ -29,7 +29,7 @@ name: rag-eval-lab
 
 services:
   db:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-db:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:9af8a5d3660db5af9378728e770a648829aa66e65f93a558cf3aac2600c314c0
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-db:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:73ec665b38b7208f9c9891eb31f6b0838a3b9291c1388f88f6003b338788c2ed
     user: postgres
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -92,7 +92,7 @@ services:
 
   # One-shot: dbmate as rag_owner. Forward-only plain SQL migrations (ADR-015).
   migrate:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-migrate:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:ca0adff521921db009da4e2935f2b5e07c625c01801ac13140c4153e0070195e
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-migrate:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:6aca12cc3ca1da99477a8fc78b18466d3b4a0a0a3a6f17cdba3d04b9c2b46634
     user: "65534:65534"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -124,7 +124,7 @@ services:
   # and re-checks size and sha256 of every file on later starts (no download then).
   # ml reads the volume read-only and checks the sha256 again before loading.
   models-init:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:0540c4caf25466030a51531bd508e27e76eb7fca9e60c053a0477f77ac5e73a6
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:12424b2aaf826ad815c1c794ee0f53e98f14d9d2ba1ef77bb1dbb70fbcf8f9da
     user: "10001:10001"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -154,7 +154,7 @@ services:
         max-file: "3"
 
   ml:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:0540c4caf25466030a51531bd508e27e76eb7fca9e60c053a0477f77ac5e73a6
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:12424b2aaf826ad815c1c794ee0f53e98f14d9d2ba1ef77bb1dbb70fbcf8f9da
     user: "10001:10001"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -214,7 +214,7 @@ services:
         max-file: "3"
 
   api:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-api:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:e7e30d9b4aa1c5d243f9e3556175ffb232bdd747801ea1ffad4eb66dcf6e354a
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-api:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:9cb57b837b986cfb6a5152884bc67de7fa8f7bca12f88eea517584e67ecd0a2d
     user: "1000:1000"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -269,7 +269,7 @@ services:
   # adds the Traefik labels. Liveness only (/healthz): an api problem shows a banner
   # instead of taking the site off the router (system-design 7.2).
   web:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-web:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:4e686a749dd97257efbf23eb9503e258eebbad829aa2837030204a1792df02d8
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-web:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:906d834da207f7f902f60d9c4006fffcfa12a04a36b7e009e4ae19bbd8672bcd
     user: "1000:1000"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -312,7 +312,7 @@ services:
   # Generator (ADR-040). Same command as docker-compose.yml, checked flag by flag by
   # .github/scripts/check-compose-llm.mjs on both files.
   llm:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-llm:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:141861828529c7d6d49f0bd38ffe830425107d76e62cd2949a43d2881f4e0547
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-llm:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:209095813f6a59ee2dfa1c7faee613e8ae1283b1edee6ce9144376ea755dc3ea
     user: "65534:65534"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -401,7 +401,7 @@ services:
   # One-shot: downloads the pinned GGUF (2.1 GB, SC-13) on the first deploy, re-verifies
   # size and sha256 of the existing file on every later start; llm starts only after it.
   llm-init:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:0540c4caf25466030a51531bd508e27e76eb7fca9e60c053a0477f77ac5e73a6
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:12424b2aaf826ad815c1c794ee0f53e98f14d9d2ba1ef77bb1dbb70fbcf8f9da
     user: "10001:10001"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -434,7 +434,7 @@ services:
   # (baked into this image) into the `bundles` volume. Egress, no credentials (ADR-051).
   # Not started by a deploy (profile `tools`); docs/deploy.md step 11.
   bundle-fetch:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:0540c4caf25466030a51531bd508e27e76eb7fca9e60c053a0477f77ac5e73a6
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:12424b2aaf826ad815c1c794ee0f53e98f14d9d2ba1ef77bb1dbb70fbcf8f9da
     user: "10001:10001"
     profiles: [tools]
     cap_drop: [ALL]
@@ -467,7 +467,7 @@ services:
   # rollback|status` (ADR-022, ADR-051). Reads `bundles` read-only, needs no egress. Not
   # started by a deploy (profile `tools`); docs/deploy.md step 11.
   ops:
-    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-c0e570bf8b7691c27cdfd0a2c9944a97e395d962@sha256:0540c4caf25466030a51531bd508e27e76eb7fca9e60c053a0477f77ac5e73a6
+    image: ghcr.io/hamzarezgui-dev/rag-eval-lab-ml:sha-9e399dd1536e8f549827e873e0855180bfdb41e3@sha256:12424b2aaf826ad815c1c794ee0f53e98f14d9d2ba1ef77bb1dbb70fbcf8f9da
     user: "10001:10001"
     profiles: [tools]
     cap_drop: [ALL]
