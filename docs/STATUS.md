@@ -125,8 +125,9 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
   search 51 ms); Hamza dropped the other VPS measurements (portfolio project). README rewritten, its details
   moved to `docs/evaluation.md`; `docs/case-study.md` written; tab icon added. `docs/interview-notes.md` is local
   only (`.git/info/exclude`). Web 608, Playwright 63/63.
-- **Next**: Hamza reads README and case study, then push, pin, and put the case study on hamzabuilds.dev.
-  Later, optional: M6 (second search step), M7. CI goes red when the waivers expire on 2027-01-12.
+- **Finished 2026-12-27**: README, case study and tab icon approved by Hamza, pushed and pinned (`8243028`).
+- **Next, optional**: put the case study on hamzabuilds.dev; M6 (second search step); M7. CI goes red when
+  the waivers expire on 2027-01-12.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 
 - **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,
