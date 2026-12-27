@@ -1,7 +1,7 @@
 # STATUS: rag-eval-lab
 
-**Last updated**: 2026-12-26 (M5 review done, no blockers, should-fix findings fixed; see "Next").
-Before that, 2026-12-23 (M5 devops: audit fixes M-1, M-2, L-1, L-2, I-3 and dev2000 in
+**Last updated**: 2026-12-27 (web redesign part 1 reviewed and fixed; see "Next"). Before that,
+2026-12-26 (M5 review done, first deploy, data live). Before that, 2026-12-23 (M5 devops: audit fixes M-1, M-2, L-1, L-2, I-3 and dev2000 in
 production, local commits; see "Next". Before that, 2026-12-22, M5 data-engineer step done locally: release bundle
 export/import, ADR-022 accepted with an amendment, ADR-051; see "Next" item M5
 data-engineer. Before that, 2026-12-13, M5 devops step done locally: GHCR publish job, `docker-compose.prod.yml`, `docs/deploy.md`, smoke/pin/vps-check scripts, ADR-050; earlier the same day test-engineer: review S4, lane G on `/internal/answer`; reviewer re-check: no blockers, its S1 and nits fixed by backend-dev. Before that, 2026-12-12: backend-dev review fixes, ADR-048, ADR-049; devops orjson waiver, ADR-047)
@@ -97,8 +97,20 @@ security pre-deploy audit (done) -> sre measurement tools (done) -> review (done
   run from Coolify's compose directory (assumption A3 holds; deploy.md 11.3).
 - **For Hamza**: `docs/runbook.md` measurements on the VPS (one Ask had a TTFT of 12.0 s at the client;
   a single sample, not a result).
-- **Next**: web redesign asked for by Hamza (home page, Eval lab charts, Ask and Search
-  layouts, visual identity). Preview first, build after his approval.
+- **Web redesign, part 1: built 2026-12-26, reviewed 2026-12-27, not deployed yet** (ADR-055): home
+  page at `/`, search moved to `/search` (old links redirect), charts in the Eval lab, new look with
+  dark mode, name "RAG Evaluation Lab" on the site.
+  - Review: no blockers, 5 should-fix, all fixed by the main session (no second review): no claim
+    about speed, newest run per method, a minimum gap for "made the results worse", e2e mocks that
+    draw every chart, the home page step in deploy.md 11.3. Also: `make smoke` checks the pages
+    `/`, `/search` and `/eval`, and the font licenses are served.
+  - Tests: web 598, Playwright 62/62 (fresh images, fake llm, real ci runs), api 470 + 171 e2e,
+    scripts 61 of 62 on WSL (the `env_file` test cannot pass with `docker.exe`: Linux path; it runs
+    in CI). ml not run: no change in ml or db.
+  - Nits left open: line ends in the cutoff chart show a value but no method name (legend, hover and
+    the text list have it); README still shows the M1 screenshot and an M3 status line (writer step).
+- **Next**: Hamza redeploys once the images are pinned (no data import needed), then part 2: the
+  layouts of the Search and Ask pages, which so far only have the new colors and fonts.
 - Dependabot PRs on 2026-12-26: 18 green; 14 and 16 fail in Playwright, 17 in api lint. Not looked into.
 
 - **M5 frontend-dev, audit fixes: done (2026-12-23), local commits, not pushed** (`a5d35f5`,

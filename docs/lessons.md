@@ -1408,3 +1408,30 @@ and settings (threads, context size, k).
   failed because the shell expands `*` before `sudo`, as a user who cannot read the folder.
 - Lesson: wait for "Finished" before inspecting a deployment, and use a root shell for globs in a
   root-only folder.
+
+### 2026-12-26: three layout bugs that unit tests could not see
+- Milestone: M5, web redesign (ADR-055).
+- What happened: the charts were cut off or half empty at 1280 px, the home page was 503 px wide in a
+  360 px window, and the "select two runs" bar covered the charts.
+- Root cause: the chart kept its default width until the first resize event; the `.sr-only` labels are
+  `position: absolute` and their scrolling list was not positioned, so they widened the page;
+  the bar was sticky even with nothing selected.
+- Fix: measure before the first paint; `position: relative` on the list; sticky only once a run is
+  picked.
+- Evidence: jsdom has no layout, so 589 unit tests passed with all three. Screenshots showed the
+  first and last, a Playwright test at 360 px the second. `e2e/tests/home.spec.ts` now checks page
+  and chart widths at 360 and 1280 px.
+- Lesson: look at the rendered page before calling a layout done, and test widths in a real browser.
+
+### 2026-12-27: headlines that were computed, and still said too much
+- Milestone: M5, review of the web redesign (ADR-055).
+- What happened: the Eval lab said search by meaning "is the fastest of the three". The number behind
+  it (3 ms) leaves out computing the question vector. The code also took the first dense run in the
+  list, so after a config change an old run could have carried the claim, and the choice could change
+  with the sort order of the table.
+- Also: the e2e mock had no fts run, one cutoff and no times, so the accessibility and width checks
+  passed without the home finding or the speed chart ever being drawn.
+- Fix: no speed claim, and the chart says what its times leave out; newest run per method, same corpus
+  and questions required; a full mock, and the tests first assert that both charts are there.
+- Lesson: computing a claim from data does not make it true. Check what the number measures, and
+  check that a test sees the thing it is meant to test.

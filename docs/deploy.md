@@ -458,6 +458,15 @@ per container (ADR-028 switch rule), the llama-bench sweep, the uptime monitor. 
 answers were measured on `dev2000`, the corpus served; they are re-measured with the second
 release.
 
+If the release changes the served corpus or a search method, the home page is out of date until
+web is deployed again (ADR-055). On the dev machine:
+
+1. `node scripts/home-examples.mjs https://rag-eval-lab.hamzabuilds.dev > /tmp/home-examples.json`,
+   check the file, then copy it over `apps/web/lib/home-examples.json`;
+2. update the number of questions (`apps/web/app/page.tsx`, `apps/web/app/layout.tsx`), the number
+   of passages (`apps/web/app/page.tsx`) and the subset (`apps/web/components/home/HomeFinding.tsx`);
+3. commit, push, pin and deploy (step 1).
+
 ## 12. Rollback
 
 - **Images** (code): the previous pin commit is the previous release. `git revert` the
